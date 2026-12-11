@@ -99,6 +99,15 @@ export const InstallAppGuideDialog: React.FC<{
     }
   };
 
+  const handleCopyUrl = async () => {
+    try {
+      await navigator.clipboard?.writeText(window.location.href);
+      showToast('已复制网址，请粘贴到 Safari 打开');
+    } catch {
+      showToast('请手动复制浏览器地址栏链接');
+    }
+  };
+
   const steps = tab === 'ios' ? IOS_STEPS : tab === 'android' ? ANDROID_STEPS : DESKTOP_STEPS;
 
   return (
@@ -247,9 +256,20 @@ export const InstallAppGuideDialog: React.FC<{
         ))}
       </div>
 
-      {tab === 'ios' && (
-        <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)', lineHeight: 1.5, padding: '0 2px' }}>
-          提示：iOS 主屏幕应用与普通 Safari 标签页的本地数据各自独立，建议添加到主屏幕后再做配置或通过「备份与还原」迁移。
+      {tab === 'ios' && !pwa.isStandalone && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <button
+            type="button"
+            className="m3e-btn m3e-btn-tonal"
+            onClick={handleCopyUrl}
+            style={{ width: '100%', minHeight: 40, fontSize: 13.5 }}
+          >
+            <SymbolIcon name="content_copy" size={17} />
+            <span>复制当前网址（方便在 Safari 打开）</span>
+          </button>
+          <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)', lineHeight: 1.5, padding: '0 2px' }}>
+            提示：iOS 限制网页直接一键安装，需通过 Safari「共享 → 添加到主屏幕」完成；桌面版与普通标签页数据独立，建议添加后再配置或用「备份与还原」迁移。
+          </div>
         </div>
       )}
     </ModalDialog>

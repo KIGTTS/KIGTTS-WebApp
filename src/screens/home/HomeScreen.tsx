@@ -512,7 +512,7 @@ export const HomeScreen: React.FC = () => {
     showInstallBanner ? (
       <div className="install-prompt-bar" data-testid="install-prompt-bar">
         <img src="./assets/icons/apple-touch-icon.png" alt="" className="install-prompt-icon" />
-        <span className="install-prompt-text">添加到桌面，支持全屏与离线使用</span>
+        <span className="install-prompt-text">添加到桌面，全屏秒开体验更佳</span>
         <button
           type="button"
           className="install-prompt-cta"

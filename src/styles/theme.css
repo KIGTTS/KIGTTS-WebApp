@@ -933,6 +933,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 
 .quick-sheet-portrait.is-dragging {
   transition: none !important;
+  will-change: height;
 }
 
 .quick-sheet-portrait.is-open {
@@ -943,6 +944,8 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 .quick-sheet-portrait.is-open.has-backdrop {
   background: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, transparent);
   backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  transform: translateZ(0);
 }
 
 [data-ink-screen='true'] .quick-sheet-portrait.is-open {
@@ -959,11 +962,13 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   display: flex;
   flex-direction: row;
   overflow: hidden;
+  contain: layout style paint;
   transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1), background 200ms ease, border-radius 220ms var(--kigtts-spring);
 }
 
 .quick-sheet-landscape.is-dragging {
   transition: none !important;
+  will-change: width;
 }
 
 .quick-sheet-landscape.is-open {
@@ -973,6 +978,67 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 .quick-sheet-landscape.is-open.has-backdrop {
   background: color-mix(in srgb, var(--md-sys-color-surface-container) 78%, transparent);
   backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  transform: translateZ(0);
+}
+
+.quick-chrome-portrait {
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  transition: height 260ms cubic-bezier(0.4, 0, 0.2, 1), margin-top 260ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.quick-chrome-portrait.is-dragging,
+.quick-chrome-landscape.is-dragging {
+  transition: none !important;
+}
+
+.quick-chrome-landscape {
+  flex-shrink: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  gap: 8px;
+  transition: width 260ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.quick-drag-zone {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.dock-blend-icon-box {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.dock-blend-icon-layer {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.dock-blend-icon-layer.is-dragging {
+  transition: none !important;
 }
 
 [data-ink-screen='true'] .quick-sheet-landscape.is-open {
@@ -1051,16 +1117,20 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   min-height: 0;
   padding: 0;
   scrollbar-width: none;
-  animation: quickModeFade 170ms ease both;
+  contain: layout style;
+  -webkit-overflow-scrolling: touch;
 }
 
-@keyframes quickModeFade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+.quick-phrases-row {
+  display: flex;
+  gap: 4px;
+  height: 100%;
+  align-items: stretch;
+}
+
+.quick-phrases-grid {
+  display: grid;
+  gap: 4px;
 }
 
 .quick-phrases-scroll::-webkit-scrollbar {
@@ -1079,11 +1149,14 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   background: var(--md-sys-color-surface-container-lowest);
   color: var(--md-sys-color-on-surface);
   overflow: hidden;
-  transition: border-radius 220ms var(--kigtts-spring-spatial), filter 140ms ease;
+  contain: layout style paint;
+  transition: border-radius 220ms var(--kigtts-spring-spatial);
 }
 
-.phrase-tile:hover {
-  filter: brightness(0.98);
+@media (hover: hover) {
+  .phrase-tile:hover {
+    filter: brightness(0.98);
+  }
 }
 
 .phrase-tile-title {
@@ -1121,6 +1194,8 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   overflow-x: auto;
   scrollbar-width: none;
   flex-shrink: 0;
+  contain: layout style;
+  -webkit-overflow-scrolling: touch;
 }
 
 .cat-tabs-bar::-webkit-scrollbar {
@@ -1140,6 +1215,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   background: transparent;
   color: var(--md-sys-color-on-surface-variant);
   border: 1px solid var(--md-sys-color-outline-variant);
+  contain: layout style paint;
   transition:
     background 180ms ease,
     color 180ms ease,

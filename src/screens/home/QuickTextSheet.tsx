@@ -1,8 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
-import type { QuickPhrase } from '../../types/app';
+import type { CategoryItem, QuickPhrase } from '../../types/app';
 import { SymbolIcon } from '../../components/BrandMark';
 import { useReorder } from '../../components/useReorder';
 import { hexLuminance } from '../../theme/colorEngine';
@@ -96,6 +96,292 @@ function resolveTabCorners(
   return `${left}px ${right}px ${right}px ${left}px`;
 }
 
+interface ResolvedPhraseMeta {
+  phrase: QuickPhrase;
+  customBg: string | undefined;
+  customFg: string | undefined;
+  badgeIcon: string | null;
+  titleTrim: string;
+  textTrim: string;
+  showTwoLines: boolean;
+}
+
+/**
+ * Memoized phrase grid/row subtree with zero-rerender direct-DOM press-morph.
+ * Keeps DOM nodes mounted when morphing between 1-row peek and multi-row grid.
+ */
+const QuickPhraseList = React.memo<{
+  items: ResolvedPhraseMeta[];
+  gridCols: number;
+  singleRow: boolean;
+  ink: boolean;
+  cornerOuter: number;
+  cornerInner: number;
+  hiddenKey: string | null;
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+  registerItem: (key: string) => (el: HTMLElement | null) => void;
+  onStartReorder: (id: string, e: React.PointerEvent<HTMLButtonElement>) => void;
+  onTileClick: (phrase: QuickPhrase) => void;
+  onTileContextMenu: (phrase: QuickPhrase, x: number, y: number) => void;
+  onEditQuickTexts: () => void;
+}>(({
+  items,
+  gridCols,
+  singleRow,
+  ink,
+  cornerOuter,
+  cornerInner,
+  hiddenKey,
+  scrollRef,
+  registerItem,
+  onStartReorder,
+  onTileClick,
+  onTileContextMenu,
+  onEditQuickTexts,
+}) => {
+  const listWrapRef = useRef<HTMLDivElement | null>(null);
+  const pressedIdxRef = useRef<number | null>(null);
+
+  // Direct-DOM corner morph on ONLY the pressed tile + its immediate neighbors (<= 5 DOM nodes, 0 React re-renders)
+  const applyPressedNeighbors = useCallback(
+    (nextPressed: number | null) => {
+      if (ink) return;
+      const wrap = listWrapRef.current;
+      if (!wrap) return;
+      const prevPressed = pressedIdxRef.current;
+      if (prevPressed === nextPressed) return;
+      pressedIdxRef.current = nextPressed;
+
+      const total = items.length;
+      const touched = new Set<number>();
+      const addWithNeighbors = (idx: number | null) => {
+        if (idx === null || idx < 0 || idx >= total) return;
+        touched.add(idx);
+        if (singleRow) {
+          if (idx > 0) touched.add(idx - 1);
+          if (idx + 1 < total) touched.add(idx + 1);
+        } else {
+          const col = idx % gridCols;
+          if (col > 0) touched.add(idx - 1);
+          if (col + 1 < gridCols && idx + 1 < total) touched.add(idx + 1);
+          if (idx - gridCols >= 0) touched.add(idx - gridCols);
+          if (idx + gridCols < total) touched.add(idx + gridCols);
+        }
+      };
+      addWithNeighbors(prevPressed);
+      addWithNeighbors(nextPressed);
+
+      const children = wrap.children;
+      for (const idx of touched) {
+        const el = children[idx] as HTMLElement | undefined;
+        if (!el) continue;
+        el.style.borderRadius = resolveConnectedTileCorners(
+          idx,
+          total,
+          gridCols,
+          singleRow,
+          nextPressed,
+          ink,
+          cornerOuter,
+          cornerInner,
+        );
+      }
+    },
+    [items.length, gridCols, singleRow, ink, cornerOuter, cornerInner],
+  );
+
+  // Reset pressed ref if layout topology changes
+  useEffect(() => {
+    pressedIdxRef.current = null;
+  }, [items.length, gridCols, singleRow]);
+
+  return (
+    <div
+      ref={scrollRef}
+      className="quick-phrases-scroll"
+      style={{
+        overflowY: singleRow ? 'hidden' : 'auto',
+        overflowX: singleRow ? 'auto' : 'hidden',
+      }}
+    >
+      {items.length === 0 ? (
+        <div
+          style={{
+            height: '100%',
+            minHeight: 72,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            color: 'var(--md-sys-color-on-surface-variant)',
+            fontSize: 13.5,
+          }}
+        >
+          <span>此分组暂无快捷文本</span>
+          <button
+            type="button"
+            className="m3e-btn m3e-btn-tonal"
+            style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
+            onClick={onEditQuickTexts}
+          >
+            去添加
+          </button>
+        </div>
+      ) : (
+        <div
+          ref={listWrapRef}
+          className={singleRow ? 'quick-phrases-row' : 'quick-phrases-grid'}
+          style={singleRow ? undefined : { gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+        >
+          {items.map((meta, idx) => {
+            const { phrase, customBg, customFg, badgeIcon, titleTrim, textTrim, showTwoLines } = meta;
+            const hiddenSlot = hiddenKey === phrase.id;
+            return (
+              <button
+                key={phrase.id}
+                ref={registerItem(phrase.id)}
+                type="button"
+                className="phrase-tile"
+                style={{
+                  borderRadius: resolveConnectedTileCorners(
+                    idx,
+                    items.length,
+                    gridCols,
+                    singleRow,
+                    null,
+                    ink,
+                    cornerOuter,
+                    cornerInner,
+                  ),
+                  height: singleRow ? '100%' : ROW_HEIGHT,
+                  width: singleRow ? 164 : '100%',
+                  flexShrink: 0,
+                  background: customBg,
+                  color: customFg,
+                  opacity: hiddenSlot ? 0 : 1,
+                  pointerEvents: hiddenSlot ? 'none' : undefined,
+                }}
+                onPointerDown={(e) => {
+                  applyPressedNeighbors(idx);
+                  onStartReorder(phrase.id, e);
+                }}
+                onPointerUp={() => applyPressedNeighbors(null)}
+                onPointerLeave={() => {
+                  if (pressedIdxRef.current === idx) applyPressedNeighbors(null);
+                }}
+                onPointerCancel={() => applyPressedNeighbors(null)}
+                onClick={() => onTileClick(phrase)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  onTileContextMenu(phrase, e.clientX, e.clientY);
+                }}
+              >
+                <div
+                  className="phrase-tile-title"
+                  style={{ WebkitLineClamp: showTwoLines ? 1 : 2 }}
+                >
+                  {titleTrim || textTrim}
+                </div>
+                {showTwoLines && <div className="phrase-tile-sub">{textTrim}</div>}
+                {badgeIcon && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      bottom: 6,
+                      opacity: 0.65,
+                      display: 'inline-flex',
+                    }}
+                  >
+                    <SymbolIcon name={badgeIcon} size={15} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+});
+
+/**
+ * Memoized category tab strip with zero-rerender direct-DOM press-morph.
+ */
+const QuickCategoryTabs = React.memo<{
+  categories: CategoryItem[];
+  selectedCat: string;
+  ink: boolean;
+  initialOpacity: number;
+  tabsRef: React.RefObject<HTMLDivElement | null>;
+  onSelectCategory: (name: string) => void;
+}>(({ categories, selectedCat, ink, initialOpacity, tabsRef, onSelectCategory }) => {
+  const pressedIdxRef = useRef<number | null>(null);
+
+  const applyPressedTab = useCallback(
+    (nextPressed: number | null) => {
+      if (ink) return;
+      const bar = tabsRef.current;
+      if (!bar) return;
+      const prevPressed = pressedIdxRef.current;
+      if (prevPressed === nextPressed) return;
+      pressedIdxRef.current = nextPressed;
+
+      const total = categories.length;
+      const touched = new Set<number>();
+      const add = (idx: number | null) => {
+        if (idx === null || idx < 0 || idx >= total) return;
+        touched.add(idx);
+        if (idx > 0) touched.add(idx - 1);
+        if (idx + 1 < total) touched.add(idx + 1);
+      };
+      add(prevPressed);
+      add(nextPressed);
+
+      const children = bar.children;
+      for (const idx of touched) {
+        const el = children[idx] as HTMLElement | undefined;
+        if (!el) continue;
+        const active = categories[idx]?.name === selectedCat;
+        el.style.borderRadius = resolveTabCorners(idx, total, active, nextPressed, ink);
+      }
+    },
+    [categories, selectedCat, ink, tabsRef],
+  );
+
+  useEffect(() => {
+    pressedIdxRef.current = null;
+  }, [categories.length, selectedCat]);
+
+  return (
+    <div ref={tabsRef} className="cat-tabs-bar" style={{ opacity: initialOpacity }}>
+      {categories.map((cat, idx) => {
+        const active = cat.name === selectedCat;
+        return (
+          <button
+            key={cat.name}
+            type="button"
+            className={`cat-tab-btn ${active ? 'is-active' : ''}`}
+            style={{
+              borderRadius: resolveTabCorners(idx, categories.length, active, null, ink),
+            }}
+            onPointerDown={() => applyPressedTab(idx)}
+            onPointerUp={() => applyPressedTab(null)}
+            onPointerLeave={() => {
+              if (pressedIdxRef.current === idx) applyPressedTab(null);
+            }}
+            onPointerCancel={() => applyPressedTab(null)}
+            onClick={() => onSelectCategory(cat.name)}
+          >
+            <SymbolIcon name={cat.icon || 'chat'} size={16} variant="symbol" filled={active} />
+            <span>{cat.name}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
 export const QuickTextSheet: React.FC<{
   landscape: boolean;
   open: boolean;
@@ -134,15 +420,39 @@ export const QuickTextSheet: React.FC<{
   } = useApp();
   const { t } = useI18n();
 
+  // Direct-DOM refs for 60/120fps zero-React-rerender sheet drag & morph
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const chromeRef = useRef<HTMLDivElement | null>(null);
+  const leftBtnRef = useRef<HTMLButtonElement | null>(null);
+  const rightBtnRef = useRef<HTMLButtonElement | null>(null);
+  const leftClosedIconRef = useRef<HTMLSpanElement | null>(null);
+  const leftOpenIconRef = useRef<HTMLSpanElement | null>(null);
+  const rightClosedIconRef = useRef<HTMLSpanElement | null>(null);
+  const rightOpenIconRef = useRef<HTMLSpanElement | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const pillLabelRef = useRef<HTMLDivElement | null>(null);
+  const contentPaneRef = useRef<HTMLDivElement | null>(null);
+  const catTabsRef = useRef<HTMLDivElement | null>(null);
   const phraseScrollRef = useRef<HTMLDivElement | null>(null);
+
   const [sheetInnerWidth, setSheetInnerWidth] = useState(372);
+  const lastInnerWidthRef = useRef(372);
   const [contextPhrase, setContextPhrase] = useState<{ phrase: QuickPhrase; x: number; y: number } | null>(null);
-  const [dragging, setDragging] = useState(false);
-  const [liveExtent, setLiveExtent] = useState<number | null>(null);
-  const [handlePressed, setHandlePressed] = useState(false);
-  const [pressedTileIdx, setPressedTileIdx] = useState<number | null>(null);
-  const [pressedTabIdx, setPressedTabIdx] = useState<number | null>(null);
+
+  // Only 2 low-frequency structural phase flags during active drag (at most 1-2 flips per drag instead of 60fps!)
+  const [dragRevealContent, setDragRevealContent] = useState(false);
+  const [dragSingleRow, setDragSingleRow] = useState<boolean | null>(null);
+  const [dragCols, setDragCols] = useState<number | null>(null);
+
+  const dragRevealRef = useRef(false);
+  const dragSingleRowRef = useRef<boolean | null>(null);
+  const dragColsRef = useRef<number | null>(null);
+  const isDraggingRef = useRef(false);
+  const handlePressedRef = useRef(false);
+  const liveExtentRef = useRef<number | null>(null);
+  const pendingExtentRef = useRef<number | null>(null);
+  const extentRafRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
 
   const dragRef = useRef<{
     startCoord: number;
@@ -154,44 +464,6 @@ export const QuickTextSheet: React.FC<{
     lastAnchor: number;
     moved: boolean;
   } | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
-  const extentRafRef = useRef<number | null>(null);
-  const pendingExtentRef = useRef<number | null>(null);
-
-  const scheduleLiveExtent = (val: number) => {
-    pendingExtentRef.current = val;
-    if (extentRafRef.current === null) {
-      extentRafRef.current = requestAnimationFrame(() => {
-        extentRafRef.current = null;
-        if (pendingExtentRef.current !== null) {
-          setLiveExtent(pendingExtentRef.current);
-        }
-      });
-    }
-  };
-
-  const cancelLiveExtentRaf = () => {
-    if (extentRafRef.current !== null) {
-      cancelAnimationFrame(extentRafRef.current);
-      extentRafRef.current = null;
-    }
-    pendingExtentRef.current = null;
-  };
-
-  useEffect(() => () => cancelLiveExtentRaf(), []);
-
-  useEffect(() => {
-    const el = sheetRef.current;
-    if (!el) return;
-    const obs = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const nextW = Math.max(160, Math.round(entry.contentRect.width - 16));
-        setSheetInnerWidth((prev) => (prev === nextW ? prev : nextW));
-      }
-    });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
 
   // Exact 1.0.2 stepped snap geometries
   const portraitGeo = useMemo(
@@ -214,6 +486,32 @@ export const QuickTextSheet: React.FC<{
     [persisted.phrases, selectedCat],
   );
 
+  const resolvedPhraseMeta = useMemo<ResolvedPhraseMeta[]>(
+    () =>
+      visiblePhrases.map((phrase) => {
+        const customBg = !ink && phrase.colorMode === 'CUSTOM' ? phrase.color : undefined;
+        const customFg = customBg
+          ? hexLuminance(customBg) > 0.42
+            ? '#1A1C1C'
+            : '#FFFFFF'
+          : undefined;
+        const badgeIcon =
+          phrase.type === 'MEDIA'
+            ? 'image'
+            : phrase.type === 'AUDIO'
+              ? 'graphic_eq'
+              : phrase.type === 'PAGE'
+                ? 'public'
+                : null;
+        const titleTrim = phrase.title.trim();
+        const textTrim = phrase.text.trim();
+        const showTwoLines =
+          titleTrim.length > 0 && textTrim.length > 0 && titleTrim !== textTrim;
+        return { phrase, customBg, customFg, badgeIcon, titleTrim, textTrim, showTwoLines };
+      }),
+    [visiblePhrases, ink],
+  );
+
   // Target settled extents snapped strictly to stepped anchors
   const settledPortraitH = open
     ? portraitGeo.nearest(Math.max(PEEK_H, Math.min(portraitGeo.maximum, height)))
@@ -222,44 +520,266 @@ export const QuickTextSheet: React.FC<{
     ? landscapeGeo.widthFor(Math.max(1, Math.min(landscapeGeo.maximumColumns, columns)))
     : COLLAPSED_W;
 
-  const currentPortraitH = liveExtent !== null && !landscape ? liveExtent : settledPortraitH;
-  const currentLandscapeW = liveExtent !== null && landscape ? liveExtent : settledLandscapeW;
-
-  const progress = landscape
+  const settledProgress = landscape
     ? Math.min(
         1,
         Math.max(
           0,
-          (currentLandscapeW - COLLAPSED_W) / Math.max(1, landscapeGeo.widthFor(1) - COLLAPSED_W),
+          (settledLandscapeW - COLLAPSED_W) / Math.max(1, landscapeGeo.widthFor(1) - COLLAPSED_W),
         ),
       )
-    : Math.min(1, Math.max(0, (currentPortraitH - COLLAPSED_H) / (PEEK_H - COLLAPSED_H)));
+    : Math.min(1, Math.max(0, (settledPortraitH - COLLAPSED_H) / (PEEK_H - COLLAPSED_H)));
 
-  // Exact 1.0.2 thresholds (HomePanels.kt:26, QuickTextPanel.kt:28,34, LandscapeQuickPanel.kt:43)
-  const hasPortraitContent = !landscape && (open || currentPortraitH > 80);
-  const hasLandscapeContent = landscape && (open || currentLandscapeW >= 136);
-  const panelBackdropShown = open || progress > 0.04;
-  const singleRow = !landscape && currentPortraitH <= 192;
-  const gridCols = landscape
-    ? landscapeGeo.columnsAt(currentLandscapeW)
-    : quickPhraseColumns(sheetInnerWidth);
-
-  const categoryOpacity = landscape
+  const settledCatOpacity = landscape
     ? Math.min(
         1,
-        Math.max(0, (currentLandscapeW - 136) / Math.max(1, landscapeGeo.widthFor(1) - 136)),
+        Math.max(0, (settledLandscapeW - 136) / Math.max(1, landscapeGeo.widthFor(1) - 136)),
       )
-    : Math.min(1, Math.max(0, (currentPortraitH - 96) / (PEEK_H - 96)));
+    : Math.min(1, Math.max(0, (settledPortraitH - 96) / (PEEK_H - 96)));
+
+  const hasPortraitContent = !landscape && (open || dragRevealContent);
+  const hasLandscapeContent = landscape && (open || dragRevealContent);
+  const singleRow = !landscape && (dragSingleRow !== null ? dragSingleRow : settledPortraitH <= 192);
+  const gridCols = landscape
+    ? dragCols !== null
+      ? dragCols
+      : landscapeGeo.columnsAt(settledLandscapeW)
+    : quickPhraseColumns(sheetInnerWidth);
+
+  const setDraggingClasses = useCallback((active: boolean) => {
+    const toggle = (el: HTMLElement | null) => el?.classList.toggle('is-dragging', active);
+    toggle(sheetRef.current);
+    toggle(chromeRef.current);
+    toggle(leftBtnRef.current);
+    toggle(rightBtnRef.current);
+    toggle(pillRef.current);
+    toggle(leftClosedIconRef.current);
+    toggle(leftOpenIconRef.current);
+    toggle(rightClosedIconRef.current);
+    toggle(rightOpenIconRef.current);
+    if (active) {
+      document.documentElement.dataset.kigttsSheetDragging = 'true';
+    } else {
+      delete document.documentElement.dataset.kigttsSheetDragging;
+    }
+  }, []);
+
+  // Direct-DOM paint for every morphing element of the bottom/side dock (0 React re-renders per frame!)
+  const applyExtentToDom = useCallback(
+    (extent: number, pulling: boolean, isOpenHint?: boolean) => {
+      const sheet = sheetRef.current;
+      if (!sheet) return;
+
+      const p = landscape
+        ? Math.min(
+            1,
+            Math.max(
+              0,
+              (extent - COLLAPSED_W) / Math.max(1, landscapeGeo.widthFor(1) - COLLAPSED_W),
+            ),
+          )
+        : Math.min(1, Math.max(0, (extent - COLLAPSED_H) / (PEEK_H - COLLAPSED_H)));
+
+      const backdropShown = (isOpenHint ?? open) || p > 0.04;
+      const sideSize = Math.round(48 - 16 * p);
+
+      sheet.classList.toggle('is-open', backdropShown);
+      if (landscape) {
+        sheet.style.width = `${Math.round(extent)}px`;
+        sheet.style.borderRadius = backdropShown
+          ? 'var(--kigtts-corner-inner) var(--kigtts-corner-home) var(--kigtts-corner-home) var(--kigtts-corner-inner)'
+          : 'var(--kigtts-corner-home)';
+      } else {
+        sheet.style.height = `${Math.round(extent)}px`;
+        sheet.style.borderRadius = backdropShown
+          ? 'var(--kigtts-corner-inner) var(--kigtts-corner-inner) var(--kigtts-corner-home) var(--kigtts-corner-home)'
+          : 'var(--kigtts-corner-home)';
+      }
+
+      const chrome = chromeRef.current;
+      if (chrome) {
+        if (landscape) {
+          chrome.style.width = `${Math.round(LANDSCAPE_CHROME + 24 * (1 - p))}px`;
+        } else {
+          chrome.style.height = `${Math.round(64 - 16 * p)}px`;
+          chrome.style.marginTop = `${Math.round(((COLLAPSED_H - 64) / 2) * (1 - p))}px`;
+        }
+      }
+
+      const sizePx = `${sideSize}px`;
+      if (leftBtnRef.current) {
+        leftBtnRef.current.style.width = sizePx;
+        leftBtnRef.current.style.height = sizePx;
+      }
+      if (rightBtnRef.current) {
+        rightBtnRef.current.style.width = sizePx;
+        rightBtnRef.current.style.height = sizePx;
+      }
+
+      const closedOp = (1 - p).toFixed(3);
+      const closedTf = `scale(${(1 - 0.18 * p).toFixed(3)})`;
+      const openOp = p.toFixed(3);
+      const openTf = `scale(${(0.82 + 0.18 * p).toFixed(3)})`;
+
+      if (leftClosedIconRef.current) {
+        leftClosedIconRef.current.style.opacity = closedOp;
+        leftClosedIconRef.current.style.transform = closedTf;
+      }
+      if (leftOpenIconRef.current) {
+        leftOpenIconRef.current.style.opacity = openOp;
+        leftOpenIconRef.current.style.transform = openTf;
+      }
+      if (rightClosedIconRef.current) {
+        rightClosedIconRef.current.style.opacity = closedOp;
+        rightClosedIconRef.current.style.transform = closedTf;
+      }
+      if (rightOpenIconRef.current) {
+        rightOpenIconRef.current.style.opacity = openOp;
+        rightOpenIconRef.current.style.transform = openTf;
+      }
+
+      const pill = pillRef.current;
+      if (pill) {
+        const closedPressed = !ink && handlePressedRef.current && !(isOpenHint ?? open) && !isDraggingRef.current;
+        pill.classList.toggle('is-pressed-closed', !landscape && closedPressed);
+        if (landscape) {
+          const pillW = Math.max(
+            2,
+            Math.round(closedPressed ? 44 : 48 - 44 * p + (pulling && !ink ? 3 * p : 0)),
+          );
+          const pillLen = pulling && !ink ? 88 : 76;
+          const pillH = Math.round(160 * (1 - p) + pillLen * p);
+          const pillR = Math.max(0, Math.round(closedPressed ? 8 : 24 - 22 * p));
+          pill.style.width = `${pillW}px`;
+          pill.style.height = `${pillH}px`;
+          pill.style.borderRadius = `${pillR}px`;
+        } else {
+          const pillH = Math.round(48 - 43 * p + (pulling && !ink ? 2 * p : 0));
+          const pillR = Math.round(24 - 21.5 * p);
+          const gripW = pulling && !ink ? 88 : 76;
+          pill.style.width =
+            p <= 0.01
+              ? '100%'
+              : p >= 0.99
+                ? `${gripW}px`
+                : `calc(${((1 - p) * 100).toFixed(2)}% + ${Math.round(gripW * p)}px)`;
+          pill.style.height = `${pillH}px`;
+          pill.style.borderRadius = `${pillR}px`;
+        }
+      }
+
+      if (pillLabelRef.current) {
+        const labelOp = Math.max(0, 1 - p * (landscape ? 1.4 : 1.45));
+        pillLabelRef.current.style.opacity = labelOp.toFixed(3);
+        pillLabelRef.current.style.transform = `scale(${(1 - 0.18 * p).toFixed(3)})`;
+      }
+
+      if (contentPaneRef.current) {
+        contentPaneRef.current.style.opacity = Math.min(1, p * 1.45).toFixed(3);
+      }
+
+      if (catTabsRef.current) {
+        const catOp = landscape
+          ? Math.min(1, Math.max(0, (extent - 136) / Math.max(1, landscapeGeo.widthFor(1) - 136)))
+          : Math.min(1, Math.max(0, (extent - 96) / (PEEK_H - 96)));
+        catTabsRef.current.style.opacity = catOp.toFixed(3);
+      }
+    },
+    [landscape, landscapeGeo, open, ink],
+  );
+
+  // Sync DOM immediately whenever settled props or layout orientation change (and not mid-drag)
+  useLayoutEffect(() => {
+    if (isDraggingRef.current) return;
+    applyExtentToDom(landscape ? settledLandscapeW : settledPortraitH, handlePressedRef.current, open);
+  }, [landscape, settledLandscapeW, settledPortraitH, open, applyExtentToDom]);
+
+  // Also sync content/tabs opacity right after dragRevealContent mounts the inner pane mid-drag
+  useLayoutEffect(() => {
+    if (isDraggingRef.current && liveExtentRef.current !== null) {
+      applyExtentToDom(liveExtentRef.current, true);
+    }
+  }, [dragRevealContent, dragSingleRow, applyExtentToDom]);
+
+  const cancelLiveExtentRaf = useCallback(() => {
+    if (extentRafRef.current !== null) {
+      cancelAnimationFrame(extentRafRef.current);
+      extentRafRef.current = null;
+    }
+    pendingExtentRef.current = null;
+  }, []);
+
+  const scheduleLiveExtent = useCallback(
+    (val: number) => {
+      pendingExtentRef.current = val;
+      if (extentRafRef.current === null) {
+        extentRafRef.current = requestAnimationFrame(() => {
+          extentRafRef.current = null;
+          const next = pendingExtentRef.current;
+          if (next === null) return;
+          liveExtentRef.current = next;
+          applyExtentToDom(next, true);
+
+          // Only notify React on rare structural threshold crossings (0-2 times per entire drag!)
+          if (landscape) {
+            if (next >= 136 && !dragRevealRef.current) {
+              dragRevealRef.current = true;
+              setDragRevealContent(true);
+            }
+            const nextCols = landscapeGeo.columnsAt(next);
+            if (dragColsRef.current !== nextCols) {
+              dragColsRef.current = nextCols;
+              setDragCols(nextCols);
+            }
+          } else {
+            if (next > 80 && !dragRevealRef.current) {
+              dragRevealRef.current = true;
+              setDragRevealContent(true);
+            }
+            const nextSingle = next <= 192;
+            if (dragSingleRowRef.current !== nextSingle) {
+              dragSingleRowRef.current = nextSingle;
+              setDragSingleRow(nextSingle);
+            }
+          }
+        });
+      }
+    },
+    [applyExtentToDom, landscape, landscapeGeo],
+  );
+
+  useEffect(() => {
+    return () => {
+      cancelLiveExtentRaf();
+      delete document.documentElement.dataset.kigttsSheetDragging;
+    };
+  }, [cancelLiveExtentRaf]);
+
+  // Observe sheet width ONLY (early-return when width unchanged so portrait vertical drag costs zero!)
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!el) return;
+    const obs = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const nextW = Math.max(160, Math.round(entry.contentRect.width - 16));
+        if (nextW !== lastInnerWidthRef.current) {
+          lastInnerWidthRef.current = nextW;
+          setSheetInnerWidth(nextW);
+        }
+      }
+    });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   // Long-press quick sort inside the Home drawer (QuickPhraseDragOverlay.kt + QuickTextPanel.kt)
   const visiblePhraseKeys = useMemo(() => visiblePhrases.map((p) => p.id), [visiblePhrases]);
-  const quickReorder = useReorder({
-    keys: visiblePhraseKeys,
-    horizontalOnly: singleRow,
-    scrollContainerRef: phraseScrollRef,
-    inkScreen: ink,
-    onStep: () => haptic(8),
-    onMove: (fromId, toId) => {
+  const visiblePhrasesRef = useRef(visiblePhrases);
+  visiblePhrasesRef.current = visiblePhrases;
+
+  const handleReorderStep = useCallback(() => haptic(8), [haptic]);
+  const handleReorderMove = useCallback(
+    (fromId: string, toId: string) => {
       updatePersisted((prev) => {
         const fi = prev.phrases.findIndex((p) => p.id === fromId);
         const ti = prev.phrases.findIndex((p) => p.id === toId);
@@ -270,35 +790,91 @@ export const QuickTextSheet: React.FC<{
         return { ...prev, phrases: next };
       });
     },
-    onStationaryHold: (id, x, y) => {
-      const phrase = visiblePhrases.find((p) => p.id === id);
-      if (phrase) setContextPhrase({ phrase, x, y });
-    },
+    [updatePersisted],
+  );
+  const handleStationaryHold = useCallback((id: string, x: number, y: number) => {
+    const phrase = visiblePhrasesRef.current.find((p) => p.id === id);
+    if (phrase) setContextPhrase({ phrase, x, y });
+  }, []);
+
+  const quickReorder = useReorder({
+    keys: visiblePhraseKeys,
+    horizontalOnly: singleRow,
+    scrollContainerRef: phraseScrollRef,
+    inkScreen: ink,
+    onStep: handleReorderStep,
+    onMove: handleReorderMove,
+    onStationaryHold: handleStationaryHold,
   });
 
-  const sideBtnSize = Math.round(48 - 16 * progress);
-  const chromeHeight = Math.round(64 - 16 * progress);
+  const handleStartReorder = useCallback(
+    (id: string, e: React.PointerEvent<HTMLButtonElement>) => {
+      quickReorder.startLongPressDrag(id, e, 360);
+    },
+    [quickReorder.startLongPressDrag],
+  );
+
+  const handleTileClick = useCallback(
+    (phrase: QuickPhrase) => {
+      if (quickReorder.shouldSuppressClick()) return;
+      triggerPhrase(phrase);
+    },
+    [quickReorder.shouldSuppressClick, triggerPhrase],
+  );
+
+  const handleTileContextMenu = useCallback((phrase: QuickPhrase, x: number, y: number) => {
+    setContextPhrase({ phrase, x, y });
+  }, []);
+
+  const handleSelectCategory = useCallback(
+    (name: string) => {
+      updatePersisted((prev) =>
+        prev.selectedCategory === name ? prev : { ...prev, selectedCategory: name },
+      );
+    },
+    [updatePersisted],
+  );
+
+  const resetDragPhases = useCallback(() => {
+    dragRevealRef.current = false;
+    dragSingleRowRef.current = null;
+    dragColsRef.current = null;
+    setDragRevealContent(false);
+    setDragSingleRow(null);
+    setDragCols(null);
+  }, []);
+
+  const notifySheetSettled = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('kigtts:sheet-settled'));
+  }, []);
 
   const commitPortraitAnchor = (anchor: number) => {
     if (anchor <= COLLAPSED_H) {
+      applyExtentToDom(COLLAPSED_H, false, false);
       setOpen(false);
     } else {
       const snapped = portraitGeo.nearest(Math.max(PEEK_H, Math.min(portraitGeo.maximum, anchor)));
+      applyExtentToDom(snapped, false, true);
       setOpen(true);
       setHeight(snapped);
       updatePersisted((prev) => ({ ...prev, lastExpandedPanelHeight: snapped }));
     }
+    notifySheetSettled();
   };
 
   const commitLandscapeAnchor = (anchor: number) => {
     if (anchor <= COLLAPSED_W) {
+      applyExtentToDom(COLLAPSED_W, false, false);
       setOpen(false);
     } else {
       const cols = landscapeGeo.columnsAt(anchor);
+      const targetW = landscapeGeo.widthFor(cols);
+      applyExtentToDom(targetW, false, true);
       setOpen(true);
       setColumns(cols);
       updatePersisted((prev) => ({ ...prev, panelColumns: cols }));
     }
+    notifySheetSettled();
   };
 
   const handleToggleSheet = () => {
@@ -319,182 +895,39 @@ export const QuickTextSheet: React.FC<{
         setColumns(restoredCols);
       }
     }
+    notifySheetSettled();
   };
 
-  const renderPhraseTile = (phrase: QuickPhrase, idx: number, total: number) => {
-    const customBg = !ink && phrase.colorMode === 'CUSTOM' ? phrase.color : undefined;
-    const customFg = customBg
-      ? hexLuminance(customBg) > 0.42
-        ? '#1A1C1C'
-        : '#FFFFFF'
-      : undefined;
-
-    const badgeIcon =
-      phrase.type === 'MEDIA'
-        ? 'image'
-        : phrase.type === 'AUDIO'
-        ? 'graphic_eq'
-        : phrase.type === 'PAGE'
-        ? 'public'
-        : null;
-
-    const titleTrim = phrase.title.trim();
-    const textTrim = phrase.text.trim();
-    const showTwoLines = titleTrim.length > 0 && textTrim.length > 0 && titleTrim !== textTrim;
-
-    const hiddenSlot = quickReorder.isHiddenSlot(phrase.id);
-
-    return (
-      <button
-        key={phrase.id}
-        ref={quickReorder.registerItem(phrase.id)}
-        type="button"
-        className="phrase-tile"
-        style={{
-          borderRadius: resolveConnectedTileCorners(
-            idx,
-            total,
-            gridCols,
-            singleRow,
-            pressedTileIdx,
-            ink,
-            cornerOuter,
-            cornerInner,
-          ),
-          height: singleRow ? '100%' : ROW_HEIGHT,
-          width: singleRow ? 164 : '100%',
-          flexShrink: 0,
-          background: customBg,
-          color: customFg,
-          opacity: hiddenSlot ? 0 : 1,
-          pointerEvents: hiddenSlot ? 'none' : undefined,
-        }}
-        onPointerDown={(e) => {
-          setPressedTileIdx(idx);
-          quickReorder.startLongPressDrag(phrase.id, e, 360);
-        }}
-        onPointerUp={() => setPressedTileIdx(null)}
-        onPointerLeave={() => setPressedTileIdx((cur) => (cur === idx ? null : cur))}
-        onPointerCancel={() => setPressedTileIdx(null)}
-        onClick={() => {
-          if (quickReorder.shouldSuppressClick()) return;
-          triggerPhrase(phrase);
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setContextPhrase({ phrase, x: e.clientX, y: e.clientY });
-        }}
-      >
-        <div
-          className="phrase-tile-title"
-          style={{ WebkitLineClamp: showTwoLines ? 1 : 2 }}
-        >
-          {titleTrim || textTrim}
-        </div>
-        {showTwoLines && <div className="phrase-tile-sub">{textTrim}</div>}
-        {badgeIcon && (
-          <span
-            style={{
-              position: 'absolute',
-              right: 8,
-              bottom: 6,
-              opacity: 0.65,
-              display: 'inline-flex',
-            }}
-          >
-            <SymbolIcon name={badgeIcon} size={15} />
-          </span>
-        )}
-      </button>
-    );
-  };
-
-  // Exact QuickTextContent layout: single horizontal 8px padding container (vertical 8px in landscape)
-  // so phrase grid/row AND CategoryTabs align flush with top chrome buttons!
   const renderPhrasesAndTabs = () => (
     <div
+      ref={contentPaneRef}
       className={`quick-content-pane ${landscape ? 'is-landscape' : ''}`}
-      style={{ opacity: Math.min(1, progress * 1.45) }}
+      style={{ opacity: Math.min(1, settledProgress * 1.45) }}
     >
-      <div
-        ref={phraseScrollRef}
-        key={singleRow ? 'row' : 'grid'}
-        className="quick-phrases-scroll"
-        style={{
-          overflowY: singleRow ? 'hidden' : 'auto',
-          overflowX: singleRow ? 'auto' : 'hidden',
-        }}
-      >
-        {visiblePhrases.length === 0 ? (
-          <div
-            style={{
-              height: '100%',
-              minHeight: 72,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              color: 'var(--md-sys-color-on-surface-variant)',
-              fontSize: 13.5,
-            }}
-          >
-            <span>此分组暂无快捷文本</span>
-            <button
-              type="button"
-              className="m3e-btn m3e-btn-tonal"
-              style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
-              onClick={onEditQuickTexts}
-            >
-              去添加
-            </button>
-          </div>
-        ) : singleRow ? (
-          <div style={{ display: 'flex', gap: 4, height: '100%', alignItems: 'stretch' }}>
-            {visiblePhrases.map((p, i) => renderPhraseTile(p, i, visiblePhrases.length))}
-          </div>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
-              gap: 4,
-            }}
-          >
-            {visiblePhrases.map((p, i) => renderPhraseTile(p, i, visiblePhrases.length))}
-          </div>
-        )}
-      </div>
+      <QuickPhraseList
+        items={resolvedPhraseMeta}
+        gridCols={gridCols}
+        singleRow={singleRow}
+        ink={ink}
+        cornerOuter={cornerOuter}
+        cornerInner={cornerInner}
+        hiddenKey={quickReorder.overlay?.key ?? null}
+        scrollRef={phraseScrollRef}
+        registerItem={quickReorder.registerItem}
+        onStartReorder={handleStartReorder}
+        onTileClick={handleTileClick}
+        onTileContextMenu={handleTileContextMenu}
+        onEditQuickTexts={onEditQuickTexts}
+      />
 
-      {/* Category Tabs Bar (CategoryTabs.kt + ElasticTab.kt) */}
-      <div className="cat-tabs-bar" style={{ opacity: categoryOpacity }}>
-        {persisted.categories.map((cat, idx) => {
-          const active = cat.name === selectedCat;
-          return (
-            <button
-              key={cat.name}
-              type="button"
-              className={`cat-tab-btn ${active ? 'is-active' : ''}`}
-              style={{
-                borderRadius: resolveTabCorners(
-                  idx,
-                  persisted.categories.length,
-                  active,
-                  pressedTabIdx,
-                  ink,
-                ),
-              }}
-              onPointerDown={() => setPressedTabIdx(idx)}
-              onPointerUp={() => setPressedTabIdx(null)}
-              onPointerLeave={() => setPressedTabIdx((cur) => (cur === idx ? null : cur))}
-              onPointerCancel={() => setPressedTabIdx(null)}
-              onClick={() => updatePersisted((prev) => ({ ...prev, selectedCategory: cat.name }))}
-            >
-              <SymbolIcon name={cat.icon || 'chat'} size={16} variant="symbol" filled={active} />
-              <span>{cat.name}</span>
-            </button>
-          );
-        })}
-      </div>
+      <QuickCategoryTabs
+        categories={persisted.categories}
+        selectedCat={selectedCat}
+        ink={ink}
+        initialOpacity={settledCatOpacity}
+        tabsRef={catTabsRef}
+        onSelectCategory={handleSelectCategory}
+      />
     </div>
   );
 
@@ -580,163 +1013,143 @@ export const QuickTextSheet: React.FC<{
       document.body,
     );
 
-  // Morphing Icon Blend helper (matching ToolIconBlend in SheetChrome.kt)
-  const renderBlendedIcon = (closedIcon: string, openIcon: string, closedSize = 22, openSize = 18) => (
-    <span
-      style={{
-        position: 'relative',
-        width: 24,
-        height: 24,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <SymbolIcon
-        name={closedIcon}
-        size={closedSize}
+  // Morphing Icon Blend helper (GPU opacity + transform driven directly during drag)
+  const renderBlendedIcon = (
+    closedIcon: string,
+    openIcon: string,
+    closedRef: React.RefObject<HTMLSpanElement | null>,
+    openRef: React.RefObject<HTMLSpanElement | null>,
+    closedSize = 22,
+    openSize = 18,
+  ) => (
+    <span className="dock-blend-icon-box">
+      <span
+        ref={closedRef}
+        className="dock-blend-icon-layer"
         style={{
-          position: 'absolute',
-          opacity: 1 - progress,
-          transform: `scale(${1 - 0.18 * progress})`,
-          transition: dragging ? 'none' : 'opacity 200ms ease, transform 200ms ease',
+          opacity: 1 - settledProgress,
+          transform: `scale(${1 - 0.18 * settledProgress})`,
         }}
-      />
-      <SymbolIcon
-        name={openIcon}
-        size={openSize}
+      >
+        <SymbolIcon name={closedIcon} size={closedSize} />
+      </span>
+      <span
+        ref={openRef}
+        className="dock-blend-icon-layer"
         style={{
-          position: 'absolute',
-          opacity: progress,
-          transform: `scale(${0.82 + 0.18 * progress})`,
-          transition: dragging ? 'none' : 'opacity 200ms ease, transform 200ms ease',
+          opacity: settledProgress,
+          transform: `scale(${0.82 + 0.18 * settledProgress})`,
         }}
-      />
+      >
+        <SymbolIcon name={openIcon} size={openSize} />
+      </span>
     </span>
   );
 
+  const sideBtnSize = Math.round(48 - 16 * settledProgress);
+  const chromeHeight = Math.round(64 - 16 * settledProgress);
+
   // LANDSCAPE RIGHT SIDE PANEL (LandscapeQuickPanel.kt + LandscapePanelGeometry.kt)
   if (landscape) {
-    const pulling = !ink && (dragging || handlePressed);
-    const chromeWidth = Math.round(LANDSCAPE_CHROME + 24 * (1 - progress));
-    const pillW = Math.max(
-      2,
-      Math.round(
-        handlePressed && !open && !ink
-          ? 44
-          : 48 - 44 * progress + (pulling ? 3 * progress : 0),
-      ),
-    );
-    const pillLength = pulling ? 88 : 76;
-    const pillH = Math.round(160 * (1 - progress) + pillLength * progress);
-    const pillRadius = Math.max(
-      0,
-      Math.round(handlePressed && !open && !ink ? 8 : 24 - 22 * progress),
-    );
+    const chromeWidth = Math.round(LANDSCAPE_CHROME + 24 * (1 - settledProgress));
+    const pillW = Math.max(2, Math.round(48 - 44 * settledProgress));
+    const pillH = Math.round(160 * (1 - settledProgress) + 76 * settledProgress);
+    const pillRadius = Math.max(0, Math.round(24 - 22 * settledProgress));
 
     return (
       <>
         <div
           ref={sheetRef}
-          className={`quick-sheet-landscape ${panelBackdropShown ? 'is-open' : ''} ${dragging ? 'is-dragging' : ''} ${hasBackdrop ? 'has-backdrop' : ''}`}
+          className={`quick-sheet-landscape ${open ? 'is-open' : ''} ${hasBackdrop ? 'has-backdrop' : ''}`}
           style={{
-            width: currentLandscapeW,
-            borderRadius: panelBackdropShown
+            width: settledLandscapeW,
+            borderRadius: open
               ? 'var(--kigtts-corner-inner) var(--kigtts-corner-home) var(--kigtts-corner-home) var(--kigtts-corner-inner)'
               : 'var(--kigtts-corner-home)',
           }}
         >
           {/* Vertical Sheet Chrome (LandscapeQuickPanel.kt) */}
           <div
-            style={{
-              width: chromeWidth,
-              flexShrink: 0,
-              height: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              padding: '8px 0',
-              gap: 8,
-            }}
+            ref={chromeRef}
+            className="quick-chrome-landscape"
+            style={{ width: chromeWidth }}
           >
             <button
+              ref={leftBtnRef}
               type="button"
-              className={`dock-circle-btn ${dragging ? 'is-dragging' : ''}`}
+              className="dock-circle-btn"
               title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.camera', undefined, '相机')}
               style={{ width: sideBtnSize, height: sideBtnSize }}
               onClick={() => (open ? onEditQuickTexts() : navigate({ name: 'camera' }))}
             >
-              {renderBlendedIcon('photo_camera', 'edit', 22, 18)}
+              {renderBlendedIcon('photo_camera', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
             </button>
 
             <div
-              style={{
-                flex: 1,
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: open ? 'col-resize' : 'pointer',
-                touchAction: 'none',
-              }}
+              className="quick-drag-zone"
+              style={{ cursor: open ? 'col-resize' : 'pointer' }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-                setHandlePressed(true);
+                handlePressedRef.current = true;
+                const startW = liveExtentRef.current ?? settledLandscapeW;
+                applyExtentToDom(startW, true);
                 dragRef.current = {
                   startCoord: e.clientX,
-                  startExtent: currentLandscapeW,
+                  startExtent: startW,
                   startedClosed: !open,
                   lastCoord: e.clientX,
                   lastTime: performance.now(),
                   velocityPxPerSec: 0,
                   lastAnchor: landscapeGeo.anchors.reduce((b, a) =>
-                    Math.abs(a - currentLandscapeW) < Math.abs(b - currentLandscapeW) ? a : b,
+                    Math.abs(a - startW) < Math.abs(b - startW) ? a : b,
                   ),
                   moved: false,
                 };
               }}
               onPointerMove={(e) => {
-                if (!dragRef.current) return;
+                const dr = dragRef.current;
+                if (!dr) return;
                 const now = performance.now();
-                const dt = Math.max(0.008, (now - dragRef.current.lastTime) / 1000);
-                // Positive velocity = dragging LEFT (expanding)
-                const instantVel = (dragRef.current.lastCoord - e.clientX) / dt;
-                dragRef.current.velocityPxPerSec =
-                  dragRef.current.velocityPxPerSec * 0.4 + instantVel * 0.6;
-                dragRef.current.lastCoord = e.clientX;
-                dragRef.current.lastTime = now;
-                const dx = dragRef.current.startCoord - e.clientX;
-                if (Math.abs(dx) > 6) {
-                  dragRef.current.moved = true;
-                  setDragging(true);
+                const dt = Math.max(0.008, (now - dr.lastTime) / 1000);
+                const instantVel = (dr.lastCoord - e.clientX) / dt;
+                dr.velocityPxPerSec = dr.velocityPxPerSec * 0.4 + instantVel * 0.6;
+                dr.lastCoord = e.clientX;
+                dr.lastTime = now;
+                const dx = dr.startCoord - e.clientX;
+                if (!dr.moved && Math.abs(dx) > 6) {
+                  dr.moved = true;
+                  isDraggingRef.current = true;
+                  setDraggingClasses(true);
                 }
-                if (!dragRef.current.moved) return;
-                const rawW = dragRef.current.startExtent + dx;
+                if (!dr.moved) return;
+                const rawW = dr.startExtent + dx;
                 const dampedW = landscapeGeo.damp(rawW);
                 const nearestStop = landscapeGeo.anchors.reduce((b, a) =>
                   Math.abs(a - dampedW) < Math.abs(b - dampedW) ? a : b,
                 );
-                if (nearestStop !== dragRef.current.lastAnchor && Math.abs(dampedW - nearestStop) <= 14) {
-                  dragRef.current.lastAnchor = nearestStop;
+                if (nearestStop !== dr.lastAnchor && Math.abs(dampedW - nearestStop) <= 14) {
+                  dr.lastAnchor = nearestStop;
                   haptic(8);
                 }
                 scheduleLiveExtent(dampedW);
               }}
               onPointerUp={() => {
-                setHandlePressed(false);
+                handlePressedRef.current = false;
                 const latestPending = pendingExtentRef.current;
                 cancelLiveExtentRaf();
                 const dr = dragRef.current;
                 dragRef.current = null;
-                setDragging(false);
+                isDraggingRef.current = false;
+                setDraggingClasses(false);
                 if (!dr?.moved) {
-                  setLiveExtent(null);
+                  liveExtentRef.current = null;
+                  applyExtentToDom(settledLandscapeW, false);
                   handleToggleSheet();
                   return;
                 }
-                const cur = latestPending ?? liveExtent ?? currentLandscapeW;
-                setLiveExtent(null);
+                const cur = latestPending ?? liveExtentRef.current ?? settledLandscapeW;
+                liveExtentRef.current = null;
+                resetDragPhases();
                 const nearest = landscapeGeo.settle(cur, dr.velocityPxPerSec);
                 const restored = landscapeGeo.widthFor(
                   Math.max(1, Math.min(landscapeGeo.maximumColumns, persisted.panelColumns ?? 1)),
@@ -748,14 +1161,20 @@ export const QuickTextSheet: React.FC<{
                 commitLandscapeAnchor(anchor);
               }}
               onPointerCancel={() => {
-                setHandlePressed(false);
+                handlePressedRef.current = false;
+                cancelLiveExtentRaf();
                 dragRef.current = null;
-                setDragging(false);
-                setLiveExtent(null);
+                isDraggingRef.current = false;
+                liveExtentRef.current = null;
+                setDraggingClasses(false);
+                resetDragPhases();
+                applyExtentToDom(settledLandscapeW, false);
+                notifySheetSettled();
               }}
             >
               <div
-                className={`dock-main-pill ${dragging ? 'is-dragging' : ''}`}
+                ref={pillRef}
+                className="dock-main-pill"
                 style={{
                   width: pillW,
                   height: pillH,
@@ -764,8 +1183,9 @@ export const QuickTextSheet: React.FC<{
                 }}
               >
                 <div
+                  ref={pillLabelRef}
                   style={{
-                    opacity: Math.max(0, 1 - progress * 1.4),
+                    opacity: Math.max(0, 1 - settledProgress * 1.4),
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -773,7 +1193,7 @@ export const QuickTextSheet: React.FC<{
                     pointerEvents: 'none',
                   }}
                 >
-                  <SymbolIcon name="text_snippet" size={Math.round(22 - 6 * progress)} />
+                  <SymbolIcon name="text_snippet" size={22} />
                   <span style={{ writingMode: 'vertical-rl', letterSpacing: 2, fontSize: 13 }}>
                     {t('quick.dock', undefined, '快捷文本')}
                   </span>
@@ -782,13 +1202,14 @@ export const QuickTextSheet: React.FC<{
             </div>
 
             <button
+              ref={rightBtnRef}
               type="button"
-              className={`dock-circle-btn ${dragging ? 'is-dragging' : ''}`}
+              className="dock-circle-btn"
               title={open ? t('quick.collapse', undefined, '收起') : t('quick.sketch', undefined, '画板')}
               style={{ width: sideBtnSize, height: sideBtnSize }}
               onClick={() => (open ? setOpen(false) : navigate({ name: 'sketch' }))}
             >
-              {renderBlendedIcon('draw', 'chevron_right', 22, 20)}
+              {renderBlendedIcon('draw', 'chevron_right', rightClosedIconRef, rightOpenIconRef, 22, 20)}
             </button>
           </div>
 
@@ -800,68 +1221,58 @@ export const QuickTextSheet: React.FC<{
   }
 
   // PORTRAIT BOTTOM SHEET (HomePanels.kt + HomeSheetMotion.kt + PortraitPanelGeometry.kt + SheetChrome.kt)
-  const pulling = !ink && (dragging || handlePressed);
-  const pillHeight = Math.round(48 - 43 * progress + (pulling ? 2 * progress : 0));
-  const pillRadius = Math.round(24 - 21.5 * progress);
-  const gripWidth = pulling ? 88 : 76;
+  const pillHeight = Math.round(48 - 43 * settledProgress);
+  const pillRadius = Math.round(24 - 21.5 * settledProgress);
 
   return (
     <>
       <div
         ref={sheetRef}
-        className={`quick-sheet-portrait ${panelBackdropShown ? 'is-open' : ''} ${dragging ? 'is-dragging' : ''} ${hasBackdrop ? 'has-backdrop' : ''}`}
+        className={`quick-sheet-portrait ${open ? 'is-open' : ''} ${hasBackdrop ? 'has-backdrop' : ''}`}
         style={{
-          height: currentPortraitH,
-          borderRadius: panelBackdropShown
+          height: settledPortraitH,
+          borderRadius: open
             ? 'var(--kigtts-corner-inner) var(--kigtts-corner-inner) var(--kigtts-corner-home) var(--kigtts-corner-home)'
             : 'var(--kigtts-corner-home)',
         }}
       >
         {/* Morphing Sheet Chrome Bar (SheetChrome.kt) */}
         <div
+          ref={chromeRef}
+          className="quick-chrome-portrait"
           style={{
             height: chromeHeight,
-            marginTop: Math.round((COLLAPSED_H - 64) / 2 * (1 - progress)),
-            padding: '0 8px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            flexShrink: 0,
-            transition: dragging ? 'none' : 'height 260ms cubic-bezier(0.4, 0, 0.2, 1), margin-top 260ms cubic-bezier(0.4, 0, 0.2, 1)',
+            marginTop: Math.round(((COLLAPSED_H - 64) / 2) * (1 - settledProgress)),
           }}
         >
           <button
+            ref={leftBtnRef}
             type="button"
-            className={`dock-circle-btn ${dragging ? 'is-dragging' : ''}`}
+            className="dock-circle-btn"
             title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.sketch', undefined, '画板')}
             style={{ width: sideBtnSize, height: sideBtnSize }}
             onClick={() => (open ? onEditQuickTexts() : navigate({ name: 'sketch' }))}
           >
-            {renderBlendedIcon('draw', 'edit', 22, 18)}
+            {renderBlendedIcon('draw', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
           </button>
 
           {/* Center morphing primary pill / stepped drag handle */}
           <div
-            style={{
-              flex: 1,
-              height: '100%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: open ? 'row-resize' : 'pointer',
-              touchAction: 'none',
-            }}
+            className="quick-drag-zone"
+            style={{ cursor: open ? 'row-resize' : 'pointer' }}
             onPointerDown={(e) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-              setHandlePressed(true);
+              handlePressedRef.current = true;
+              const startH = liveExtentRef.current ?? settledPortraitH;
+              applyExtentToDom(startH, true);
               dragRef.current = {
                 startCoord: e.clientY,
-                startExtent: currentPortraitH,
+                startExtent: startH,
                 startedClosed: !open,
                 lastCoord: e.clientY,
                 lastTime: performance.now(),
                 velocityPxPerSec: 0,
-                lastAnchor: portraitGeo.nearest(currentPortraitH),
+                lastAnchor: portraitGeo.nearest(startH),
                 moved: false,
               };
               if (!open) {
@@ -875,36 +1286,37 @@ export const QuickTextSheet: React.FC<{
               }
             }}
             onPointerMove={(e) => {
-              if (!dragRef.current) return;
+              const dr = dragRef.current;
+              if (!dr) return;
               const now = performance.now();
-              const dt = Math.max(0.008, (now - dragRef.current.lastTime) / 1000);
+              const dt = Math.max(0.008, (now - dr.lastTime) / 1000);
               // Positive velocity = dragging UP (expanding)
-              const instantVel = (dragRef.current.lastCoord - e.clientY) / dt;
-              dragRef.current.velocityPxPerSec =
-                dragRef.current.velocityPxPerSec * 0.4 + instantVel * 0.6;
-              dragRef.current.lastCoord = e.clientY;
-              dragRef.current.lastTime = now;
-              const dy = dragRef.current.startCoord - e.clientY;
-              if (Math.abs(dy) > 8) {
-                dragRef.current.moved = true;
-                setDragging(true);
+              const instantVel = (dr.lastCoord - e.clientY) / dt;
+              dr.velocityPxPerSec = dr.velocityPxPerSec * 0.4 + instantVel * 0.6;
+              dr.lastCoord = e.clientY;
+              dr.lastTime = now;
+              const dy = dr.startCoord - e.clientY;
+              if (!dr.moved && Math.abs(dy) > 8) {
+                dr.moved = true;
+                isDraggingRef.current = true;
+                setDraggingClasses(true);
                 if (longPressTimerRef.current) {
                   clearTimeout(longPressTimerRef.current);
                   longPressTimerRef.current = null;
                 }
               }
-              if (!dragRef.current.moved) return;
-              const rawH = dragRef.current.startExtent + dy;
+              if (!dr.moved) return;
+              const rawH = dr.startExtent + dy;
               const dampedH = portraitGeo.damp(rawH);
               const nearestStop = portraitGeo.nearest(dampedH);
-              if (nearestStop !== dragRef.current.lastAnchor && Math.abs(dampedH - nearestStop) <= 14) {
-                dragRef.current.lastAnchor = nearestStop;
+              if (nearestStop !== dr.lastAnchor && Math.abs(dampedH - nearestStop) <= 14) {
+                dr.lastAnchor = nearestStop;
                 haptic(8);
               }
               scheduleLiveExtent(dampedH);
             }}
             onPointerUp={() => {
-              setHandlePressed(false);
+              handlePressedRef.current = false;
               const latestPending = pendingExtentRef.current;
               cancelLiveExtentRaf();
               if (longPressTimerRef.current) {
@@ -913,16 +1325,19 @@ export const QuickTextSheet: React.FC<{
               }
               const dr = dragRef.current;
               dragRef.current = null;
-              setDragging(false);
+              isDraggingRef.current = false;
+              setDraggingClasses(false);
               if (!dr?.moved) {
-                setLiveExtent(null);
+                liveExtentRef.current = null;
+                applyExtentToDom(settledPortraitH, false);
                 handleToggleSheet();
                 return;
               }
               // Exact HomeSheetMotion.kt + PortraitPanelGeometry.kt stepped row settle:
               // COLLAPSED (72), PEEK (184 = 1 row), 276 (2 rows), 368 (3 rows), 460 (4 rows)...
-              const cur = latestPending ?? liveExtent ?? currentPortraitH;
-              setLiveExtent(null);
+              const cur = latestPending ?? liveExtentRef.current ?? settledPortraitH;
+              liveExtentRef.current = null;
+              resetDragPhases();
               const nearest = portraitGeo.settle(cur, dr.velocityPxPerSec);
               const restored = portraitGeo.nearest(
                 Math.max(PEEK_H, Math.min(portraitGeo.maximum, persisted.lastExpandedPanelHeight ?? PEEK_H)),
@@ -931,39 +1346,40 @@ export const QuickTextSheet: React.FC<{
                 cur <= COLLAPSED_H + 12
                   ? COLLAPSED_H
                   : dr.startedClosed
-                  ? Math.max(restored, nearest)
-                  : nearest;
+                    ? Math.max(restored, nearest)
+                    : nearest;
               commitPortraitAnchor(anchor);
             }}
             onPointerCancel={() => {
-              setHandlePressed(false);
+              handlePressedRef.current = false;
               cancelLiveExtentRaf();
               if (longPressTimerRef.current) {
                 clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
               }
               dragRef.current = null;
-              setDragging(false);
-              setLiveExtent(null);
+              isDraggingRef.current = false;
+              liveExtentRef.current = null;
+              setDraggingClasses(false);
+              resetDragPhases();
+              applyExtentToDom(settledPortraitH, false);
+              notifySheetSettled();
             }}
           >
             <div
-              className={`dock-main-pill ${dragging ? 'is-dragging' : ''} ${handlePressed && !open && !ink ? 'is-pressed-closed' : ''}`}
+              ref={pillRef}
+              className="dock-main-pill"
               style={{
-                width:
-                  progress <= 0.01
-                    ? '100%'
-                    : progress >= 0.99
-                    ? `${gripWidth}px`
-                    : `calc(${(1 - progress) * 100}% + ${Math.round(gripWidth * progress)}px)`,
+                width: settledProgress <= 0.01 ? '100%' : '76px',
                 maxWidth: '100%',
                 height: pillHeight,
                 borderRadius: pillRadius,
               }}
             >
               <div
+                ref={pillLabelRef}
                 style={{
-                  opacity: Math.max(0, 1 - progress * 1.45),
+                  opacity: Math.max(0, 1 - settledProgress * 1.45),
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
@@ -971,41 +1387,33 @@ export const QuickTextSheet: React.FC<{
                   pointerEvents: 'none',
                 }}
               >
-                <SymbolIcon name="text_snippet" size={Math.round(22 - 6 * progress)} />
+                <SymbolIcon name="text_snippet" size={22} />
                 <span>{t('quick.dock', undefined, '快捷文本')}</span>
               </div>
             </div>
           </div>
 
           <button
+            ref={rightBtnRef}
             type="button"
-            className={`dock-circle-btn ${dragging ? 'is-dragging' : ''}`}
+            className="dock-circle-btn"
             title={open ? t('quick.collapse', undefined, '收起') : t('quick.camera', undefined, '相机')}
             style={{ width: sideBtnSize, height: sideBtnSize }}
             onClick={() => (open ? setOpen(false) : navigate({ name: 'camera' }))}
           >
-            {renderBlendedIcon('photo_camera', 'expand_more', 22, 22)}
+            {renderBlendedIcon('photo_camera', 'expand_more', rightClosedIconRef, rightOpenIconRef, 22, 22)}
           </button>
         </div>
 
         {hasPortraitContent && renderPhrasesAndTabs()}
       </div>
+
       {quickReorder.overlay &&
         (() => {
           const ov = quickReorder.overlay;
-          const idx = visiblePhrases.findIndex((p) => p.id === ov.key);
-          const phrase = visiblePhrases[idx];
-          if (!phrase) return null;
-          const customBg = !ink && phrase.colorMode === 'CUSTOM' ? phrase.color : undefined;
-          const customFg = customBg
-            ? hexLuminance(customBg) > 0.42
-              ? '#1A1C1C'
-              : '#FFFFFF'
-            : undefined;
-          const titleTrim = phrase.title.trim();
-          const textTrim = phrase.text.trim();
-          const showTwoLines =
-            titleTrim.length > 0 && textTrim.length > 0 && titleTrim !== textTrim;
+          const idx = resolvedPhraseMeta.findIndex((m) => m.phrase.id === ov.key);
+          const meta = resolvedPhraseMeta[idx];
+          if (!meta) return null;
           return (
             <div
               className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''} ${ov.landed ? 'is-landed' : ''}`}
@@ -1022,7 +1430,7 @@ export const QuickTextSheet: React.FC<{
                   height: '100%',
                   borderRadius: resolveConnectedTileCorners(
                     Math.max(0, idx),
-                    visiblePhrases.length,
+                    resolvedPhraseMeta.length,
                     gridCols,
                     singleRow,
                     null,
@@ -1030,17 +1438,17 @@ export const QuickTextSheet: React.FC<{
                     cornerOuter,
                     cornerInner,
                   ),
-                  background: customBg,
-                  color: customFg,
+                  background: meta.customBg,
+                  color: meta.customFg,
                 }}
               >
                 <div
                   className="phrase-tile-title"
-                  style={{ WebkitLineClamp: showTwoLines ? 1 : 2 }}
+                  style={{ WebkitLineClamp: meta.showTwoLines ? 1 : 2 }}
                 >
-                  {titleTrim || textTrim}
+                  {meta.titleTrim || meta.textTrim}
                 </div>
-                {showTwoLines && <div className="phrase-tile-sub">{textTrim}</div>}
+                {meta.showTwoLines && <div className="phrase-tile-sub">{meta.textTrim}</div>}
               </div>
             </div>
           );

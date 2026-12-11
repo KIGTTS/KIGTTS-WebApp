@@ -207,10 +207,47 @@ export const SubtitleCard: React.FC<{
 
   useEffect(() => {
     let resizeRaf: number | null = null;
+    let settleTimer: number | null = null;
     let pendingW: number | null = null;
     let pendingH: number | null = null;
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
+
+    const commitPending = () => {
+      resizeRaf = null;
+      const w = pendingW;
+      const h = pendingH;
+      if (w !== null) setBodyWidth((prev) => (prev === w ? prev : w));
+      if (h !== null) setBodyHeight((prev) => (prev === h ? prev : h));
+    };
+
+    const scheduleCommit = () => {
+      if (document.documentElement.dataset.kigttsSheetDragging === 'true') {
+        // Defer subtitle auto-fit re-measurement while the bottom/side quick-text sheet is being dragged
+        return;
+      }
+      if (resizeRaf === null && pendingW !== null && pendingH !== null) {
+        resizeRaf = requestAnimationFrame(commitPending);
+      }
+    };
+
+    const onSheetSettled = () => {
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+      scheduleCommit();
+      // Catch final box size right after the 260ms sheet snap transition finishes
+      settleTimer = window.setTimeout(() => {
+        settleTimer = null;
+        if (body) {
+          const cs = getComputedStyle(body);
+          const pw = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+          const ph = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+          pendingW = Math.max(1, Math.round(body.clientWidth - pw));
+          pendingH = Math.max(1, Math.round(body.clientHeight - ph));
+        }
+        scheduleCommit();
+      }, 280);
+    };
+
     const body = bodyRef.current;
     const obs = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -219,20 +256,15 @@ export const SubtitleCard: React.FC<{
           pendingH = Math.max(1, Math.round(entry.contentRect.height));
         }
       }
-      if (resizeRaf === null && pendingW !== null && pendingH !== null) {
-        resizeRaf = requestAnimationFrame(() => {
-          resizeRaf = null;
-          const w = pendingW;
-          const h = pendingH;
-          if (w !== null) setBodyWidth((prev) => (prev === w ? prev : w));
-          if (h !== null) setBodyHeight((prev) => (prev === h ? prev : h));
-        });
-      }
+      scheduleCommit();
     });
     if (body) obs.observe(body);
+    window.addEventListener('kigtts:sheet-settled', onSheetSettled);
     return () => {
       if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('kigtts:sheet-settled', onSheetSettled);
       obs.disconnect();
     };
   }, []);
