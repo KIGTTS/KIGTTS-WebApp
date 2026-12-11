@@ -15,20 +15,20 @@ const IOS_STEPS: StepRow[] = [
   {
     num: '1',
     icon: 'ios_share',
-    title: '点击 Safari 的「分享」按钮',
-    detail: 'iPhone 在屏幕底部工具栏，iPad 在顶部地址栏右侧。',
+    title: '打开 Safari「共享」菜单',
+    detail: '新版 Safari（紧凑工具栏）请先轻点地址栏旁的「···」再选「共享」；经典底部/顶部栏可直接轻点「共享」图标。',
   },
   {
     num: '2',
     icon: 'add_box',
     title: '选择「添加到主屏幕」',
-    detail: '在弹出的分享菜单中向上滑动即可看到。',
+    detail: '在共享列表中向上滑动找到该项（未直接显示时可轻点「更多」或底部「编辑操作」）。',
   },
   {
     num: '3',
     icon: 'check_circle',
-    title: '点击右上角「添加」',
-    detail: '桌面将出现 KIGTTS 图标，打开即可全屏离线使用。',
+    title: '确认「作为网页 App 打开」并「添加」',
+    detail: '保持开启「作为网页 App 打开」（默认开启），轻点右上角「添加」即可全屏离线使用。',
   },
 ];
 
@@ -64,7 +64,7 @@ const DESKTOP_STEPS: StepRow[] = [
     num: '2',
     icon: 'ios_share',
     title: 'macOS Safari',
-    detail: '点击顶部菜单栏「文件」→「添加到程序坞」（或地址栏分享按钮）。',
+    detail: '点击顶部菜单栏「文件」→「添加到程序坞」（或点击地址栏「共享」按钮）。',
   },
   {
     num: '3',
