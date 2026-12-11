@@ -17,6 +17,8 @@ interface PageStackLayerProps {
   dest: Destination;
   role: PageLayerRole;
   zIndex: number;
+  slideDirection?: 1 | -1;
+  coveredByDirection?: 1 | -1;
   instant: boolean;
   backgroundUrl: string | null;
   showBackdrop: boolean;
@@ -28,9 +30,11 @@ interface PageStackLayerProps {
 }
 
 /**
- * Native KIGTTS 1.0.2 `PageMotion.kt` web port:
- * - Forward push slides in from 100% -> 0 while parent shifts to -8%, scale 0.985, 12px radius, 12% scrim.
- * - Back pop slides out smoothly 0 -> 100% (or seamlessly from live predictive-return pose) while parent restores.
+ * Native KIGTTS 1.0.2 `PageMotion.kt` & `HomeSideDrawer.kt` web port:
+ * - Standard pages (`slideDirection = 1`) push in from right (100% -> 0) and pop out right (0 -> 100%)
+ *   while parent shifts -8%, scale 0.985, 12px radius, 12% scrim.
+ * - Left-drawer pages such as Sketchpad (`slideDirection = -1`) push in from left (-100% -> 0) and
+ *   pop out left (0 -> -100%) while parent shifts +8%, matching native `HomeSideDrawer.kt`.
  * - Live predictive-return updates DOM styles directly (zero React re-renders during drag).
  * - Cleans up `transform` once foreground settles so `position: fixed` overlays stay native on iOS/WebKit.
  */
@@ -39,6 +43,8 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
   dest,
   role,
   zIndex,
+  slideDirection = 1,
+  coveredByDirection = 1,
   instant,
   backgroundUrl,
   showBackdrop,
@@ -59,6 +65,14 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
   roleRef.current = role;
   const instantRef = useRef(instant);
   instantRef.current = instant;
+  const slideDirRef = useRef<1 | -1>(slideDirection);
+  slideDirRef.current = slideDirection;
+  const coveredDirRef = useRef<1 | -1>(coveredByDirection);
+  coveredDirRef.current = coveredByDirection;
+  const lastCoveredDirRef = useRef<1 | -1>(coveredByDirection);
+  if (role === 'background' || role === 'buried') {
+    lastCoveredDirRef.current = coveredByDirection;
+  }
   const isHome = dest.name === 'home';
 
   const clearSettledTimer = () => {
@@ -117,7 +131,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
       el.style.transition = 'none';
       el.style.willChange = 'auto';
       el.style.visibility = 'hidden';
-      el.style.transform = 'translate3d(-8%, 0, 0) scale(0.985)';
+      el.style.transform = `translate3d(${-8 * coveredByDirection}%, 0, 0) scale(0.985)`;
       el.style.borderRadius = '12px';
       el.style.boxShadow = '';
       if (scrim) {
@@ -143,12 +157,12 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
           }
           return;
         }
-        // Forward Push Enter: 100% -> 0
+        // Forward Push Enter: 100% -> 0 (or -100% -> 0 for left-drawer pages like Sketchpad)
         el.style.willChange = 'transform';
         el.style.transition = 'none';
-        el.style.transform = 'translate3d(100%, 0, 0)';
+        el.style.transform = `translate3d(${100 * slideDirection}%, 0, 0)`;
         el.style.borderRadius = '0px';
-        el.style.boxShadow = '-8px 0 28px rgba(0, 0, 0, 0.16)';
+        el.style.boxShadow = `${-8 * slideDirection}px 0 28px rgba(0, 0, 0, 0.16)`;
         void el.offsetWidth;
         el.style.transition = `transform ${PUSH_MS}ms ${EASE_SPATIAL}, box-shadow ${PUSH_MS}ms ease`;
         el.style.transform = 'translate3d(0, 0, 0)';
@@ -179,11 +193,11 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
       }
 
       if (prevRole === 'background' || prevRole === 'buried') {
-        // Parent Restore on Back Pop: current pose (-8% or partial predictive peek) -> 0
+        // Parent Restore on Back Pop: current pose (±8% or partial predictive peek) -> 0
         el.style.willChange = 'transform, border-radius';
         if (!el.style.transform) {
           el.style.transition = 'none';
-          el.style.transform = 'translate3d(-8%, 0, 0) scale(0.985)';
+          el.style.transform = `translate3d(${-8 * lastCoveredDirRef.current}%, 0, 0) scale(0.985)`;
           el.style.borderRadius = '12px';
         }
         void el.offsetWidth;
@@ -209,8 +223,9 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
     }
 
     if (role === 'background') {
+      const bgShift = -8 * coveredByDirection;
       if (prevRole === 'foreground') {
-        // Foreground covered by a pushed child page: 0 -> -8%, scale 0.985, 12px radius, 12% scrim
+        // Foreground covered by a pushed child page: 0 -> ±8%, scale 0.985, 12px radius, 12% scrim
         el.style.willChange = 'transform, border-radius';
         if (!el.style.transform) {
           el.style.transition = 'none';
@@ -223,7 +238,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
         }
         void el.offsetWidth;
         el.style.transition = `transform ${PUSH_MS}ms ${EASE_SPATIAL}, border-radius ${PUSH_MS}ms ${EASE_SPATIAL}`;
-        el.style.transform = 'translate3d(-8%, 0, 0) scale(0.985)';
+        el.style.transform = `translate3d(${bgShift}%, 0, 0) scale(0.985)`;
         el.style.borderRadius = '12px';
         el.style.boxShadow = '';
         if (scrim) {
@@ -234,7 +249,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
         // Restoring from buried -> immediate background behind a returning stack page
         el.style.transition = 'none';
         el.style.willChange = 'transform, border-radius';
-        el.style.transform = 'translate3d(-8%, 0, 0) scale(0.985)';
+        el.style.transform = `translate3d(${bgShift}%, 0, 0) scale(0.985)`;
         el.style.borderRadius = '12px';
         el.style.boxShadow = '';
         if (scrim) {
@@ -246,28 +261,28 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
     }
 
     if (role === 'exiting') {
-      // Back Pop Exit: start from exact current pose (0 or predictive-return handoff) -> 100% right
+      // Back Pop Exit: start from exact current pose (0 or predictive-return handoff) -> ±100%
       el.style.willChange = 'transform, border-radius';
       if (!el.style.transform) {
         const p = handoff?.progress ?? 0;
         el.style.transition = 'none';
         if (p > 0) {
-          const tx = 26 * p;
+          const tx = 26 * p * slideDirection;
           const scale = 1 - 0.06 * p;
           el.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0) scale(${scale.toFixed(4)})`;
           el.style.borderRadius = `${(28 * p).toFixed(1)}px`;
-          el.style.boxShadow = `-10px 0 32px rgba(0, 0, 0, ${(0.22 * p).toFixed(3)})`;
+          el.style.boxShadow = `${-10 * slideDirection}px 0 32px rgba(0, 0, 0, ${(0.22 * p).toFixed(3)})`;
         } else {
           el.style.transform = 'translate3d(0, 0, 0) scale(1)';
           el.style.borderRadius = '0px';
-          el.style.boxShadow = '-8px 0 28px rgba(0, 0, 0, 0.16)';
+          el.style.boxShadow = `${-8 * slideDirection}px 0 28px rgba(0, 0, 0, 0.16)`;
         }
       }
       void el.offsetWidth;
       el.style.transition = `transform ${POP_MS}ms ${EASE_SPATIAL}, border-radius ${POP_MS}ms ${EASE_SPATIAL}, box-shadow ${POP_MS}ms ease`;
-      el.style.transform = 'translate3d(100%, 0, 0) scale(1)';
+      el.style.transform = `translate3d(${100 * slideDirection}%, 0, 0) scale(1)`;
       el.style.borderRadius = '0px';
-      el.style.boxShadow = '-4px 0 18px rgba(0, 0, 0, 0.04)';
+      el.style.boxShadow = `${-4 * slideDirection}px 0 18px rgba(0, 0, 0, 0.04)`;
 
       const retire = () => {
         if (retiredRef.current) return;
@@ -296,7 +311,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
     return () => {
       clearSettledTimer();
     };
-  }, [role, instant, isHome, entryId, handoff, onRetired]);
+  }, [role, instant, isHome, slideDirection, coveredByDirection, entryId, handoff, onRetired]);
 
   // Live 60fps predictive return preview subscription (zero React re-renders)
   useEffect(() => {
@@ -308,17 +323,18 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
       const r = roleRef.current;
 
       if (r === 'foreground' && !isHome) {
+        const dir = slideDirRef.current;
         if (pose.active || pose.settling) {
           clearSettledTimer();
           const p = Math.max(0, Math.min(1, pose.progress));
-          const tx = 26 * p;
+          const tx = 26 * p * dir;
           const scale = 1 - 0.06 * p;
           const radius = 28 * p;
           el.style.willChange = 'transform, border-radius';
           el.style.transition = 'none';
           el.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0) scale(${scale.toFixed(4)})`;
           el.style.borderRadius = `${radius.toFixed(1)}px`;
-          el.style.boxShadow = `-10px 0 32px rgba(0, 0, 0, ${(0.22 * p).toFixed(3)})`;
+          el.style.boxShadow = `${-10 * dir}px 0 32px rgba(0, 0, 0, ${(0.22 * p).toFixed(3)})`;
         } else {
           // Gesture finished settling back to rest without committing
           el.style.transition = 'none';
@@ -328,12 +344,13 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
           el.style.willChange = 'auto';
         }
       } else if (r === 'background') {
+        const bgShift = -8 * coveredDirRef.current;
         if (pose.active || pose.settling) {
           const p = Math.max(0, Math.min(1, pose.progress));
           const underlay = 1 - p;
           el.style.willChange = 'transform, border-radius';
           el.style.transition = 'none';
-          el.style.transform = `translate3d(${(-8 * underlay).toFixed(3)}%, 0, 0) scale(${(1 - 0.015 * underlay).toFixed(4)})`;
+          el.style.transform = `translate3d(${(bgShift * underlay).toFixed(3)}%, 0, 0) scale(${(1 - 0.015 * underlay).toFixed(4)})`;
           el.style.borderRadius = `${(12 * underlay).toFixed(1)}px`;
           if (scrim) {
             scrim.style.transition = 'none';
@@ -342,7 +359,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
         } else {
           // Back at resting covered background pose
           el.style.transition = 'none';
-          el.style.transform = 'translate3d(-8%, 0, 0) scale(0.985)';
+          el.style.transform = `translate3d(${bgShift}%, 0, 0) scale(0.985)`;
           el.style.borderRadius = '12px';
           if (scrim) {
             scrim.style.transition = 'none';
@@ -362,6 +379,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
       className={`page-layer is-${role} ${showBackdrop && backgroundUrl ? 'has-backdrop' : ''}`}
       data-page-role={role}
       data-page-name={dest.name}
+      data-slide-dir={slideDirection}
       aria-hidden={role !== 'foreground'}
       style={{ zIndex }}
     >

@@ -205,10 +205,13 @@ const AppRouter: React.FC = () => {
   // Combine active stack + exiting pages in monotonic id order so React keeps the exact
   // same component & DOM instance when a page transitions foreground <-> background or foreground -> exiting.
   const combinedLayers = useMemo(() => {
+    const getSlideDir = (dest: Destination): 1 | -1 => (dest.name === 'sketch' ? -1 : 1);
     const stackTopIdx = stack.length - 1;
     const list: Array<{
       entry: StackEntry | ExitingStackEntry;
       role: PageLayerRole;
+      slideDirection: 1 | -1;
+      coveredByDirection: 1 | -1;
       handoff?: ExitingStackEntry['handoff'];
     }> = [];
 
@@ -219,11 +222,24 @@ const AppRouter: React.FC = () => {
           : idx === stackTopIdx - 1
             ? 'background'
             : 'buried';
-      list.push({ entry, role });
+      const coveredByDirection: 1 | -1 =
+        idx < stackTopIdx ? getSlideDir(stack[idx + 1].dest) : 1;
+      list.push({
+        entry,
+        role,
+        slideDirection: getSlideDir(entry.dest),
+        coveredByDirection,
+      });
     });
 
     exitingEntries.forEach((entry) => {
-      list.push({ entry, role: 'exiting', handoff: entry.handoff });
+      list.push({
+        entry,
+        role: 'exiting',
+        slideDirection: getSlideDir(entry.dest),
+        coveredByDirection: 1,
+        handoff: entry.handoff,
+      });
     });
 
     list.sort((a, b) => a.entry.id - b.entry.id);
@@ -251,7 +267,9 @@ const AppRouter: React.FC = () => {
       )}
       <div
         className={`ios-status-bar-shield ${
-          (showBg && backgroundUrl) || destination.name === 'camera' ? 'is-minimal' : ''
+          !persisted.onboardingDone || (showBg && backgroundUrl) || destination.name === 'camera'
+            ? 'is-minimal'
+            : ''
         }`}
         aria-hidden="true"
       />
@@ -266,7 +284,7 @@ const AppRouter: React.FC = () => {
         </div>
       ) : (
         <div className="page-stack-host">
-          {combinedLayers.map(({ entry, role, handoff }, idx) => {
+          {combinedLayers.map(({ entry, role, slideDirection, coveredByDirection, handoff }, idx) => {
             const isLayerSecondary = entry.dest.name !== 'home';
             const layerShowBg =
               Boolean(backgroundUrl) &&
@@ -285,6 +303,8 @@ const AppRouter: React.FC = () => {
                 dest={entry.dest}
                 role={role}
                 zIndex={10 + idx}
+                slideDirection={slideDirection}
+                coveredByDirection={coveredByDirection}
                 instant={instantMotion}
                 backgroundUrl={backgroundUrl}
                 showBackdrop={layerShowBg}

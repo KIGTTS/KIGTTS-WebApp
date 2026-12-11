@@ -508,14 +508,26 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const { persisted, updatePersisted, navigate, navigateBack, showToast, haptic } = useApp();
   const pageActive = usePageActive();
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [viewport, setViewport] = useState(() => ({
     w: window.innerWidth,
     h: window.innerHeight,
   }));
   useEffect(() => {
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const measure = () => {
+      const el = stageRef.current;
+      const w = el && el.clientWidth > 0 ? el.clientWidth : window.innerWidth;
+      const h = el && el.clientHeight > 0 ? el.clientHeight : window.innerHeight;
+      setViewport((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    const ro = stageRef.current ? new ResizeObserver(measure) : null;
+    if (ro && stageRef.current) ro.observe(stageRef.current);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   // Exact `CameraUiPolicy.kt`: width > height * 1.25f
@@ -1596,6 +1608,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       style={{
         paddingTop: 'var(--kigtts-safe-top)',
         paddingBottom: 'var(--kigtts-safe-bottom)',
+        paddingLeft: 'var(--kigtts-safe-left)',
+        paddingRight: 'var(--kigtts-safe-right)',
       }}
     >
       {/* Hidden file inputs */}
@@ -1622,6 +1636,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         }}
       />
 
+      {/* Safe-area camera stage so all absolute controls clear Dynamic Island / Notch / Home Indicator */}
+      <div ref={stageRef} className="cam-stage" style={{ position: 'relative', width: '100%', height: '100%' }}>
       {/* 1. Rounded Viewfinder Window (`CameraPaperPreview.kt`) */}
       <div
         data-testid="camera-photo-window"
@@ -1637,10 +1653,14 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         }}
         style={{
           position: 'absolute',
-          left: Math.round(layout.photo.left),
-          top: Math.round(layout.photo.top),
-          width: Math.round(layout.photo.width),
-          height: Math.round(layout.photo.height),
+          left: fullFrame ? 'calc(-1 * var(--kigtts-safe-left))' : Math.round(layout.photo.left),
+          top: fullFrame ? 'calc(-1 * var(--kigtts-safe-top))' : Math.round(layout.photo.top),
+          width: fullFrame
+            ? 'calc(100% + var(--kigtts-safe-left) + var(--kigtts-safe-right))'
+            : Math.round(layout.photo.width),
+          height: fullFrame
+            ? 'calc(100% + var(--kigtts-safe-top) + var(--kigtts-safe-bottom))'
+            : Math.round(layout.photo.height),
           borderRadius: fullFrame ? 0 : 'var(--kigtts-corner)',
           background: '#000000',
           overflow: 'hidden',
@@ -3335,6 +3355,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             <SymbolIcon name="cameraswitch" size={22} />
           </button>
         </div>
+      </div>
       </div>
 
       {/* 8. Draggable Floating Temporary Shutter (`CameraFloatingShutter.kt`) */}

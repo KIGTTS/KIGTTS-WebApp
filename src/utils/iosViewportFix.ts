@@ -10,8 +10,9 @@
 // 4. Dispatches `kigtts:keyboard-closed` when the soft keyboard dismisses (iOS & Android)
 //    so editors (such as SubtitleCard) can cleanly exit editing mode.
 
-const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v3';
-const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v3';
+const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v4';
+const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v4';
+const LEGACY_DEFAULT_BAR_KEY = 'kigtts_ios_legacy_default_bar_v4';
 
 export function isIosDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -69,6 +70,23 @@ function readStoredNumber(key: string): number {
 function writeStoredNumber(key: string, val: number): void {
   try {
     if (val > 0) sessionStorage.setItem(key, String(Math.round(val)));
+  } catch {
+    // ignore
+  }
+}
+
+function readStoredFlag(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredFlag(key: string, val: boolean): void {
+  try {
+    if (val) sessionStorage.setItem(key, '1');
+    else sessionStorage.removeItem(key);
   } catch {
     // ignore
   }
@@ -191,6 +209,10 @@ export function installIosViewportFix(): () => void {
 
   let knownPortraitTop = readStoredNumber(PORTRAIT_TOP_KEY);
   let knownPortraitBottom = readStoredNumber(PORTRAIT_BOTTOM_KEY);
+  let legacyDefaultBar = readStoredFlag(LEGACY_DEFAULT_BAR_KEY);
+  let hasRotated = false;
+  let lastOrientationAt = 0;
+  const mountedAt = performance.now();
   let wasKeyboardOpen = false;
   let timers: number[] = [];
   let focusSettleInterval: number | null = null;
@@ -230,36 +252,42 @@ export function installIosViewportFix(): () => void {
     const isPortrait = window.innerHeight >= window.innerWidth;
 
     if (isPortrait) {
-      const portraitScreenH = Math.max(window.screen.width, window.screen.height);
-      const topChromeGap = portraitScreenH - window.innerHeight;
+      const steady = !hasRotated || performance.now() - lastOrientationAt > 650;
       // In iOS standalone PWA:
-      // - If `topChromeGap >= 18`, iOS already positioned the WebView below the status bar/Dynamic Island;
-      //   forcing 0px avoids BOTH our memorized fallback AND WebKit's stale post-rotation `env(safe-area-inset-top)` double-header bug.
-      // - If `topChromeGap < 18`, the WebView sits physically behind the status bar/Dynamic Island,
-      //   so ensure a real top inset even if WebKit glitches `env(safe-area-inset-top)` to 0 after rotating.
+      // NOTE: Under `apple-mobile-web-app-status-bar-style="black-translucent"` + `viewport-fit=cover`,
+      // WebKit notoriously reports `window.innerHeight < screen.height` by ~59px EVEN WHEN the WebView
+      // starts physically at y=0 behind the Dynamic Island and reports `env(safe-area-inset-top) = 59px`.
+      // Therefore NEVER discard a live `env(safe-area-inset-top) > 0` based on `screen.height - innerHeight`!
+      // Instead, distinguish translucent PWAs (`liveTop > 0` at cold steady portrait) from legacy `default`
+      // Home Screen bookmarks (`liveTop === 0` at cold steady portrait) via steady-state observation.
       if (standalone) {
-        if (topChromeGap >= 18) {
-          root.style.setProperty('--kigtts-safe-top', '0px');
-        } else if (liveTop > 0) {
-          knownPortraitTop = liveTop;
-          writeStoredNumber(PORTRAIT_TOP_KEY, liveTop);
-          root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
-        } else {
-          const isPhone = /iPhone|iPod/i.test(navigator.userAgent || '');
-          const estimatedTop =
-            knownPortraitTop > 0
-              ? knownPortraitTop
-              : isPhone
-                ? portraitScreenH >= 852
-                  ? 59
-                  : portraitScreenH >= 812
-                    ? 47
-                    : 20
-                : 24;
+        if (liveTop > 0) {
+          if (legacyDefaultBar && hasRotated) {
+            // Legacy `default`-bar bookmark exhibiting WebKit's post-rotation ghost inset spike
+            root.style.setProperty('--kigtts-safe-top', '0px');
+          } else {
+            if (legacyDefaultBar) {
+              legacyDefaultBar = false;
+              writeStoredFlag(LEGACY_DEFAULT_BAR_KEY, false);
+            }
+            if (steady) {
+              knownPortraitTop = liveTop;
+              writeStoredNumber(PORTRAIT_TOP_KEY, liveTop);
+            }
+            root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
+          }
+        } else if (knownPortraitTop > 0) {
+          // Confirmed translucent WebView whose `env(safe-area-inset-top)` glitched to 0 after rotation
           root.style.setProperty(
             '--kigtts-safe-top',
-            `max(env(safe-area-inset-top, 0px), ${estimatedTop}px)`,
+            `max(env(safe-area-inset-top, 0px), ${knownPortraitTop}px)`,
           );
+        } else {
+          if (!hasRotated && !keyboardOpen && performance.now() - mountedAt >= 750) {
+            legacyDefaultBar = true;
+            writeStoredFlag(LEGACY_DEFAULT_BAR_KEY, true);
+          }
+          root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
         }
       } else {
         root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
@@ -269,10 +297,12 @@ export function installIosViewportFix(): () => void {
         // Home indicator inset is hidden behind the software keyboard — reclaim vertical space
         root.style.setProperty('--kigtts-safe-bottom', '0px');
       } else if (liveBottom > 0) {
-        knownPortraitBottom = liveBottom;
-        writeStoredNumber(PORTRAIT_BOTTOM_KEY, liveBottom);
+        if (steady) {
+          knownPortraitBottom = liveBottom;
+          writeStoredNumber(PORTRAIT_BOTTOM_KEY, liveBottom);
+        }
         root.style.setProperty('--kigtts-safe-bottom', 'env(safe-area-inset-bottom, 0px)');
-      } else if (standalone && topChromeGap < 18 && knownPortraitBottom > 0) {
+      } else if (standalone && knownPortraitBottom > 0) {
         root.style.setProperty(
           '--kigtts-safe-bottom',
           `max(env(safe-area-inset-bottom, 0px), ${knownPortraitBottom}px)`,
@@ -395,6 +425,8 @@ export function installIosViewportFix(): () => void {
   };
 
   const onOrientation = () => {
+    hasRotated = true;
+    lastOrientationAt = performance.now();
     clearFocusSettle();
     scheduleSync(true, true);
   };

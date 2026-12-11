@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
@@ -22,6 +23,7 @@ export const HomeScreen: React.FC = () => {
     captionsVisible,
     backgroundUrl,
     showToast,
+    haptic,
   } = useApp();
   const { t } = useI18n();
 
@@ -74,6 +76,19 @@ export const HomeScreen: React.FC = () => {
   const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
   const pwa = usePwaInstall();
 
+  // Horizontal quick-swipe on Home -> right pulls Sketchpad (left drawer), left pulls Camera (right drawer)
+  const homeRootRef = useRef<HTMLDivElement | null>(null);
+  const swipeHintLeftRef = useRef<HTMLDivElement | null>(null);
+  const swipeHintRightRef = useRef<HTMLDivElement | null>(null);
+  const swipeStateRef = useRef({
+    enabled: true,
+    landscape: false,
+    gesturesEnabled: false,
+    instantMotion: false,
+    navigate,
+    haptic,
+  });
+
   // Support lower-edge swipe-back for QuickTextEditor, Subtitle Editing & Fullscreen subtitle (only when Home is active)
   useEffect(() => {
     if (!pageActive || (!quickTextEditing && !editing && !subtitleFullscreen)) return;
@@ -121,6 +136,348 @@ export const HomeScreen: React.FC = () => {
   const expanded = editing || subtitleFullscreen;
   const hasBackdrop = Boolean(backgroundUrl) && !persisted.theme.inkScreen;
   const showInstallBanner = !pwa.isStandalone && !installBannerDismissed && !expanded;
+
+  swipeStateRef.current = {
+    enabled:
+      pageActive &&
+      !editing &&
+      !quickTextEditing &&
+      !subtitleFullscreen &&
+      !listenSettingsOpen &&
+      !installGuideOpen,
+    landscape,
+    gesturesEnabled: persisted.quickActions.gesturesEnabled,
+    instantMotion,
+    navigate,
+    haptic,
+  };
+
+  useEffect(() => {
+    const rootEl = homeRootRef.current;
+    if (!rootEl) return;
+
+    const LOCK_X = 14;
+    const COMMIT_X = 76;
+    const FLICK_MIN_X = 42;
+    const FLICK_VEL = 0.45; // px/ms
+    const BEZEL_GUARD = 24;
+    const EXCLUDED_SWIPE_SELECTOR = [
+      'input',
+      'textarea',
+      'select',
+      '[contenteditable="true"]',
+      '[role="slider"]',
+      '[data-no-home-swipe="true"]',
+      '.m3e-slider-wrap',
+      '.cursor-track-strip',
+      '.dock-main-pill',
+      '.sheet-handle',
+      '.panel-drag-handle',
+      '.listening-handle',
+      '.listening-resize-handle',
+    ].join(',');
+
+    const activePointers = new Set<number>();
+    let resetTimer: number | null = null;
+    let clickSuppressCleanup: (() => void) | null = null;
+
+    let session: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastTime: number;
+      velocity: number;
+      locked: boolean;
+      committed: boolean;
+      target: 'sketch' | 'camera' | null;
+      hScrollEl: HTMLElement | null;
+      startScrollLeft: number;
+      maxScrollLeft: number;
+    } | null = null;
+
+    const clearResetTimer = () => {
+      if (resetTimer !== null) {
+        window.clearTimeout(resetTimer);
+        resetTimer = null;
+      }
+    };
+
+    const clearClickSuppress = () => {
+      if (clickSuppressCleanup) {
+        clickSuppressCleanup();
+        clickSuppressCleanup = null;
+      }
+    };
+
+    const armClickSuppress = () => {
+      clearClickSuppress();
+      const block = (ev: MouseEvent) => {
+        // Only suppress trailing clicks targeting Home (never block taps on newly opened Sketchpad/Camera)
+        if (ev.target instanceof Node && homeRootRef.current?.contains(ev.target)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        clearClickSuppress();
+      };
+      const tid = window.setTimeout(clearClickSuppress, 180);
+      window.addEventListener('click', block, { capture: true });
+      clickSuppressCleanup = () => {
+        window.clearTimeout(tid);
+        window.removeEventListener('click', block, { capture: true });
+      };
+    };
+
+    const hideHints = () => {
+      for (const el of [swipeHintLeftRef.current, swipeHintRightRef.current]) {
+        if (!el) continue;
+        el.style.opacity = '0';
+        el.style.transform = '';
+        el.classList.remove('is-visible', 'is-ready');
+      }
+    };
+
+    const resetVisuals = (animateBack: boolean) => {
+      clearResetTimer();
+      hideHints();
+      const el = homeRootRef.current;
+      if (!el) return;
+      if (animateBack && !swipeStateRef.current.instantMotion && el.style.transform) {
+        el.style.transition = 'transform 220ms var(--kigtts-spring)';
+        el.style.transform = 'translate3d(0, 0, 0)';
+        resetTimer = window.setTimeout(() => {
+          if (homeRootRef.current) {
+            homeRootRef.current.style.transition = '';
+            homeRootRef.current.style.transform = '';
+            homeRootRef.current.style.willChange = '';
+          }
+          resetTimer = null;
+        }, 235);
+      } else {
+        el.style.transition = '';
+        el.style.transform = '';
+        el.style.willChange = '';
+      }
+    };
+
+    const findHorizontalScroller = (target: Element): HTMLElement | null => {
+      let cur: Element | null = target;
+      while (cur && cur !== rootEl) {
+        if (cur instanceof HTMLElement) {
+          const cs = window.getComputedStyle(cur);
+          if (
+            (cs.overflowX === 'auto' || cs.overflowX === 'scroll' || cs.overflowX === 'overlay') &&
+            cur.scrollWidth > cur.clientWidth + 2
+          ) {
+            return cur;
+          }
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+
+    const paintDrag = (dx: number, committed: boolean) => {
+      const target: 'sketch' | 'camera' | null = dx > 0 ? 'sketch' : dx < 0 ? 'camera' : null;
+      const absDx = Math.abs(dx);
+      const progress = Math.min(1, absDx / COMMIT_X);
+
+      if (!swipeStateRef.current.instantMotion && homeRootRef.current) {
+        const shift = Math.sign(dx) * Math.min(28, Math.pow(absDx, 0.78) * 0.92);
+        homeRootRef.current.style.willChange = 'transform';
+        homeRootRef.current.style.transition = 'none';
+        homeRootRef.current.style.transform = `translate3d(${shift.toFixed(2)}px, 0, 0)`;
+      }
+
+      const activeHint = target === 'sketch' ? swipeHintLeftRef.current : target === 'camera' ? swipeHintRightRef.current : null;
+      const otherHint = target === 'sketch' ? swipeHintRightRef.current : swipeHintLeftRef.current;
+
+      if (otherHint) {
+        otherHint.style.opacity = '0';
+        otherHint.style.transform = '';
+        otherHint.classList.remove('is-visible', 'is-ready');
+      }
+      if (activeHint && target) {
+        const slideIn = Math.min(18, 4 + progress * 14);
+        const dir = target === 'sketch' ? 1 : -1;
+        const scale = committed ? 1.05 : 0.88 + progress * 0.12;
+        activeHint.classList.add('is-visible');
+        activeHint.classList.toggle('is-ready', committed);
+        activeHint.style.opacity = Math.min(1, progress * 1.45).toFixed(3);
+        activeHint.style.transform = `translate3d(${(dir * slideIn).toFixed(1)}px, -50%, 0) scale(${scale.toFixed(3)})`;
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      activePointers.add(e.pointerId);
+      if (activePointers.size > 1) {
+        if (session) {
+          const wasLocked = session.locked;
+          session = null;
+          if (wasLocked) resetVisuals(true);
+        }
+        return;
+      }
+
+      const st = swipeStateRef.current;
+      if (!st.enabled) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (document.documentElement.dataset.kigttsReordering === 'true') return;
+      if (document.querySelector('.modal-backdrop')) return;
+      if (!(e.target instanceof Element)) return;
+
+      // Leave outer touch bezels to EdgeSwipeBack & iOS Safari edge navigation
+      if (e.pointerType === 'touch') {
+        const vw = window.innerWidth;
+        if (e.clientX < BEZEL_GUARD || e.clientX > vw - BEZEL_GUARD) return;
+      }
+
+      if (e.target.closest(EXCLUDED_SWIPE_SELECTOR)) return;
+      if (st.gesturesEnabled && e.target.closest('.subtitle-body-wrap')) return;
+      if (st.landscape && e.target.closest('.quick-sheet-landscape.is-open')) return;
+
+      const hScrollEl = findHorizontalScroller(e.target);
+      clearResetTimer();
+      session = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        velocity: 0,
+        locked: false,
+        committed: false,
+        target: null,
+        hScrollEl,
+        startScrollLeft: hScrollEl ? hScrollEl.scrollLeft : 0,
+        maxScrollLeft: hScrollEl ? Math.max(0, hScrollEl.scrollWidth - hScrollEl.clientWidth) : 0,
+      };
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!session || e.pointerId !== session.pointerId) return;
+      if (activePointers.size > 1 || (e.pointerType === 'mouse' && e.buttons === 0)) {
+        const wasLocked = session.locked;
+        session = null;
+        if (wasLocked) resetVisuals(true);
+        return;
+      }
+      if (!swipeStateRef.current.enabled || document.documentElement.dataset.kigttsReordering === 'true') {
+        const wasLocked = session.locked;
+        session = null;
+        if (wasLocked) resetVisuals(true);
+        return;
+      }
+
+      const dx = e.clientX - session.startX;
+      const dy = e.clientY - session.startY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (!session.locked) {
+        if (absY >= 14 && absY > absX * 1.15) {
+          session = null;
+          return;
+        }
+        if (absX < LOCK_X || absX <= absY * 1.35) {
+          return;
+        }
+        // Respect nested horizontal scrollers unless already scrolled to the edge in the swipe direction
+        if (session.hScrollEl) {
+          const canScrollRightContent = dx > 0 && session.startScrollLeft > 2;
+          const canScrollLeftContent = dx < 0 && session.startScrollLeft < session.maxScrollLeft - 2;
+          if (canScrollRightContent || canScrollLeftContent) {
+            session = null;
+            return;
+          }
+        }
+        session.locked = true;
+        window.getSelection()?.removeAllRanges();
+      }
+
+      const now = performance.now();
+      const dt = Math.max(1, now - session.lastTime);
+      const stepV = (e.clientX - session.lastX) / dt;
+      session.velocity = session.velocity * 0.4 + stepV * 0.6;
+      session.lastX = e.clientX;
+      session.lastTime = now;
+
+      const target: 'sketch' | 'camera' | null = dx > 0 ? 'sketch' : dx < 0 ? 'camera' : null;
+      const nowCommitted = absX >= COMMIT_X;
+      if (nowCommitted && !session.committed) {
+        swipeStateRef.current.haptic(12);
+      }
+      session.committed = nowCommitted;
+      session.target = target;
+      paintDrag(dx, nowCommitted);
+    };
+
+    const finishSwipe = (e: PointerEvent, cancelled: boolean) => {
+      activePointers.delete(e.pointerId);
+      if (!session || e.pointerId !== session.pointerId) return;
+      const cur = session;
+      session = null;
+      if (!cur.locked) return;
+
+      armClickSuppress();
+      const dx = e.clientX - cur.startX;
+      const absX = Math.abs(dx);
+      const target: 'sketch' | 'camera' | null = dx > 0 ? 'sketch' : dx < 0 ? 'camera' : cur.target;
+      const flickCommit =
+        absX >= FLICK_MIN_X &&
+        Math.abs(cur.velocity) >= FLICK_VEL &&
+        Math.sign(cur.velocity) === Math.sign(dx);
+      const shouldCommit = !cancelled && target !== null && (absX >= COMMIT_X || flickCommit);
+
+      if (shouldCommit && target) {
+        resetVisuals(false);
+        swipeStateRef.current.navigate({ name: target });
+      } else {
+        resetVisuals(true);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => finishSwipe(e, false);
+    const onPointerCancel = (e: PointerEvent) => finishSwipe(e, true);
+
+    const onTouchMoveGuard = (e: TouchEvent) => {
+      if (!session) return;
+      if (e.touches.length > 1) {
+        const wasLocked = session.locked;
+        session = null;
+        if (wasLocked) resetVisuals(true);
+        return;
+      }
+      if (session.locked && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    const onDragScrollStart = () => {
+      if (session && !session.locked) {
+        session = null;
+      }
+    };
+
+    rootEl.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerCancel, { passive: true });
+    window.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
+    window.addEventListener('kigtts:drag-scroll-start', onDragScrollStart);
+
+    return () => {
+      clearResetTimer();
+      clearClickSuppress();
+      resetVisuals(false);
+      rootEl.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('touchmove', onTouchMoveGuard);
+      window.removeEventListener('kigtts:drag-scroll-start', onDragScrollStart);
+    };
+  }, [landscape]);
 
   const openListenSettings = useCallback(() => setListenSettingsOpen(true), []);
   const openQuickTextEditor = useCallback(() => setQuickTextEditing(true), []);
@@ -193,6 +550,30 @@ export const HomeScreen: React.FC = () => {
     </div>
   ) : null;
 
+  const swipeHints = createPortal(
+    <>
+      <div
+        ref={swipeHintLeftRef}
+        className="home-swipe-hint is-left"
+        data-testid="home-swipe-hint-sketch"
+        aria-hidden="true"
+      >
+        <SymbolIcon name="draw" size={20} />
+        <span>画板</span>
+      </div>
+      <div
+        ref={swipeHintRightRef}
+        className="home-swipe-hint is-right"
+        data-testid="home-swipe-hint-camera"
+        aria-hidden="true"
+      >
+        <SymbolIcon name="photo_camera" size={20} />
+        <span>相机</span>
+      </div>
+    </>,
+    document.body,
+  );
+
   // LANDSCAPE LAYOUT (LandscapeHomeScreen.kt)
   if (landscape) {
     const bodyWidth = viewport.w - LANDSCAPE_PANEL_SIZES.RAIL - 24;
@@ -204,7 +585,7 @@ export const HomeScreen: React.FC = () => {
     const maxCapW = Math.min(240, Math.max(112, bodyWidth * 0.25));
 
     return (
-      <div className="home-root is-landscape">
+      <div ref={homeRootRef} className="home-root is-landscape">
         {/* Left 64px Vertical App Rail */}
         <aside className={`landscape-rail ${expanded ? 'is-hidden' : ''}`}>
           <button
@@ -279,6 +660,7 @@ export const HomeScreen: React.FC = () => {
           onClose={() => setListenSettingsOpen(false)}
         />
         <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
+        {swipeHints}
         {quickEditorOverlay}
       </div>
     );
@@ -288,7 +670,7 @@ export const HomeScreen: React.FC = () => {
   const maxCapH = Math.max(112, Math.min(viewport.h * 0.4, 300));
 
   return (
-    <div className="home-root">
+    <div ref={homeRootRef} className="home-root">
       {/* Top 64px App Header */}
       <header className={`home-header ${expanded ? 'is-hidden' : ''}`}>
         <div className="home-header-side">
@@ -367,6 +749,7 @@ export const HomeScreen: React.FC = () => {
         onClose={() => setListenSettingsOpen(false)}
       />
       <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
+      {swipeHints}
       {quickEditorOverlay}
     </div>
   );

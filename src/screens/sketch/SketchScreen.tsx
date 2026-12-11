@@ -161,8 +161,11 @@ function pointNearStroke(pt: SketchPoint, s: SketchStroke, radius: number): bool
 }
 
 export const SketchScreen: React.FC = () => {
-  const { persisted, updatePersisted, navigateBack, showToast } = useApp();
+  const { persisted, updatePersisted, navigateBack, showToast, systemDark } = useApp();
   const { t } = useI18n();
+  const isDarkTheme =
+    persisted.theme.mode === 'DARK' || (persisted.theme.mode === 'SYSTEM' && systemDark);
+  const defaultPenColor = isDarkTheme ? '#FFFFFF' : '#1A1C1C';
 
   const initialDraft = persisted.sketchDraft;
   const isLegacyEmptyPlainDraft =
@@ -194,7 +197,14 @@ export const SketchScreen: React.FC = () => {
   const [eraserType, setEraserType] = useState<EraserType>('STROKE');
   const [penSize, setPenSize] = useState(6);
   const [eraserSize, setEraserSize] = useState(28);
-  const [color, setColor] = useState('#038387');
+  const [color, setColor] = useState(() => defaultPenColor);
+  const colorCustomizedRef = useRef(false);
+
+  useEffect(() => {
+    if (!colorCustomizedRef.current) {
+      setColor(defaultPenColor);
+    }
+  }, [defaultPenColor]);
 
   // Popovers & dialogs
   const [toolMenu, setToolMenu] = useState<'PEN' | 'ERASER' | null>(null);
@@ -295,13 +305,16 @@ export const SketchScreen: React.FC = () => {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const obs = new ResizeObserver(() => render(currentStrokeRef.current));
+    const syncSize = () => {
+      setLandscape(window.innerWidth > window.innerHeight && window.innerWidth >= 720);
+      render(currentStrokeRef.current);
+    };
+    const obs = new ResizeObserver(syncSize);
     obs.observe(canvas);
-    const onResize = () => render(currentStrokeRef.current);
-    window.addEventListener('resize', onResize);
+    window.addEventListener('resize', syncSize);
     return () => {
       obs.disconnect();
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', syncSize);
     };
   }, [render]);
 
@@ -616,8 +629,9 @@ export const SketchScreen: React.FC = () => {
               : { bottom: 'calc(18px + var(--kigtts-safe-bottom))', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' as const }),
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
-            padding: 8,
+            gap: landscape ? 6 : 4,
+            padding: landscape ? 8 : '6px 8px',
+            maxWidth: landscape ? undefined : 'calc(100% - 16px)',
             borderRadius: 999,
             background: 'var(--md-sys-color-surface-container-high)',
             boxShadow: '0 6px 24px rgba(0,0,0,0.16)',
@@ -699,6 +713,8 @@ export const SketchScreen: React.FC = () => {
           {/* Color swatch */}
           <button
             type="button"
+            data-testid="sketch-color-swatch"
+            data-pen-color={color}
             title={t('sketch.pen_color', undefined, '画笔颜色')}
             onClick={() => {
               setToolMenu(null);
@@ -828,6 +844,7 @@ export const SketchScreen: React.FC = () => {
         value={color}
         swatches={SKETCH_COLORS}
         onConfirm={(hex) => {
+          colorCustomizedRef.current = true;
           setColor(hex);
           setTool('PEN');
           setColorPickerOpen(false);
