@@ -52,16 +52,9 @@
   --kigtts-safe-left: env(safe-area-inset-left, 0px);
   --kigtts-safe-right: env(safe-area-inset-right, 0px);
   --kigtts-vv-top: 0px;
-  --kigtts-full-height: 100%;
-  --kigtts-vv-height: var(--kigtts-full-height);
+  --kigtts-vv-height: 100%;
   --kigtts-keyboard-inset: 0px;
   --kigtts-status-bg: var(--md-sys-color-background);
-}
-
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  html[data-ios-standalone='true'] {
-    --kigtts-full-height: 100vh;
-  }
 }
 
 *,
@@ -89,17 +82,13 @@ body,
   overscroll-behavior: none;
 }
 
-/* Lock iOS root viewport so WebKit cannot scroll layout upward under the status bar on rotation.
-   Avoid `bottom: 0` / `inset: 0` because under iOS standalone `black-translucent` + `viewport-fit=cover`,
-   the fixed initial containing block stops ~59px above the physical screen bottom (the "chin gap" bug). */
+/* Lock iOS root viewport so WebKit cannot scroll layout upward under the status bar on rotation */
 html[data-ios='true'],
 html[data-ios='true'] body {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  inset: 0;
   width: 100%;
-  height: var(--kigtts-full-height);
+  height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -240,13 +229,8 @@ html[data-ios-standalone='true'] .ios-status-bar-shield {
   z-index: 40;
 }
 
-/* On wallpaper/onboarding/camera pages, keep a minimal opaque top-edge hairline (<=12px, strictly above
-   the Dynamic Island and matched to `--kigtts-status-bg`) so WebKit's iOS 26 `FixedContainerEdges`
-   heuristic still disables the ~100px Liquid Glass progressive top blur over `.page-topbar` / `.home-header`
-   without painting a solid band across the wallpaper or status icons. */
 html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
-  height: min(11px, var(--kigtts-safe-top));
-  background-color: var(--kigtts-status-bg);
+  height: 0;
 }
 
 .app-bg-layer {

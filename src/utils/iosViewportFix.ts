@@ -107,10 +107,8 @@ export function installIosViewportFix(): () => void {
   if (standalone) root.dataset.iosStandalone = 'true';
 
   // Ensure CSS variables always have valid initial values across all platforms
-  const initialFullH = standalone ? '100vh' : '100%';
   root.style.setProperty('--kigtts-vv-top', '0px');
-  root.style.setProperty('--kigtts-full-height', initialFullH);
-  root.style.setProperty('--kigtts-vv-height', initialFullH);
+  root.style.setProperty('--kigtts-vv-height', '100%');
   root.style.setProperty('--kigtts-keyboard-inset', '0px');
 
   const isTouchCapable = ios || isAndroidDevice() || (navigator.maxTouchPoints ?? 0) > 1;
@@ -209,20 +207,6 @@ export function installIosViewportFix(): () => void {
   ].join(';');
   document.body.appendChild(probe);
 
-  // Hidden 100vh probe to detect iOS standalone `black-translucent` bottom chin-gap shortfall
-  const vhProbe = document.createElement('div');
-  vhProbe.setAttribute('aria-hidden', 'true');
-  vhProbe.style.cssText = [
-    'position:fixed',
-    'top:0',
-    'left:0',
-    'width:0',
-    'height:100vh',
-    'visibility:hidden',
-    'pointer-events:none',
-  ].join(';');
-  document.body.appendChild(vhProbe);
-
   let knownPortraitTop = readStoredNumber(PORTRAIT_TOP_KEY);
   let knownPortraitBottom = readStoredNumber(PORTRAIT_BOTTOM_KEY);
   let legacyDefaultBar = readStoredFlag(LEGACY_DEFAULT_BAR_KEY);
@@ -252,7 +236,7 @@ export function installIosViewportFix(): () => void {
     if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
   };
 
-  const applySafeAreas = (nudgeScroll: boolean, keyboardOpen: boolean): string => {
+  const applySafeAreas = (nudgeScroll: boolean, keyboardOpen: boolean) => {
     if (!keyboardOpen) {
       resetRootScroll();
     }
@@ -266,21 +250,12 @@ export function installIosViewportFix(): () => void {
     const liveTop = parseFloat(cs.paddingTop) || 0;
     const liveBottom = parseFloat(cs.paddingBottom) || 0;
     const isPortrait = window.innerHeight >= window.innerWidth;
-    let fullHeightCss = '100%';
 
     if (isPortrait) {
       const steady = !hasRotated || performance.now() - lastOrientationAt > 650;
-      // In iOS standalone PWA:
-      // NOTE: Under `apple-mobile-web-app-status-bar-style="black-translucent"` + `viewport-fit=cover`,
-      // WebKit notoriously reports `window.innerHeight < screen.height` by ~59px EVEN WHEN the WebView
-      // starts physically at y=0 behind the Dynamic Island and reports `env(safe-area-inset-top) = 59px`.
-      // Therefore NEVER discard a live `env(safe-area-inset-top) > 0` based on `screen.height - innerHeight`!
-      // Instead, distinguish translucent PWAs (`liveTop > 0` at cold steady portrait) from legacy `default`
-      // Home Screen bookmarks (`liveTop === 0` at cold steady portrait) via steady-state observation.
       if (standalone) {
         if (liveTop > 0) {
           if (legacyDefaultBar && hasRotated) {
-            // Legacy `default`-bar bookmark exhibiting WebKit's post-rotation ghost inset spike
             root.style.setProperty('--kigtts-safe-top', '0px');
           } else {
             if (legacyDefaultBar) {
@@ -294,7 +269,6 @@ export function installIosViewportFix(): () => void {
             root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
           }
         } else if (knownPortraitTop > 0) {
-          // Confirmed translucent WebView whose `env(safe-area-inset-top)` glitched to 0 after rotation
           root.style.setProperty(
             '--kigtts-safe-top',
             `max(env(safe-area-inset-top, 0px), ${knownPortraitTop}px)`,
@@ -306,28 +280,11 @@ export function installIosViewportFix(): () => void {
           }
           root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
         }
-
-        // Fix iOS standalone `black-translucent` bottom "chin gap":
-        // `height: 100%` / `window.innerHeight` falls short of physical screen height by `~safe-top` (59px).
-        // Stretch `--kigtts-full-height` to `100vh` (or exact `portraitScreenH` if WebKit also truncated `100vh`).
-        const isTranslucentBar = (liveTop > 0 && !(legacyDefaultBar && hasRotated)) || knownPortraitTop > 0;
-        if (isTranslucentBar) {
-          const portraitScreenH = Math.max(window.screen.width, window.screen.height);
-          const vhH = Math.round(vhProbe.getBoundingClientRect().height) || 0;
-          if (vhH >= portraitScreenH - 4) {
-            fullHeightCss = '100vh';
-          } else if (Math.max(window.innerHeight, vhH) < portraitScreenH - 12) {
-            fullHeightCss = `${portraitScreenH}px`;
-          } else {
-            fullHeightCss = '100vh';
-          }
-        }
       } else {
         root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
       }
 
       if (keyboardOpen) {
-        // Home indicator inset is hidden behind the software keyboard — reclaim vertical space
         root.style.setProperty('--kigtts-safe-bottom', '0px');
       } else if (liveBottom > 0) {
         if (steady) {
@@ -350,9 +307,6 @@ export function installIosViewportFix(): () => void {
         keyboardOpen ? '0px' : 'env(safe-area-inset-bottom, 0px)',
       );
     }
-
-    root.style.setProperty('--kigtts-full-height', fullHeightCss);
-    return fullHeightCss;
   };
 
   const revealFocusedInput = () => {
@@ -404,10 +358,10 @@ export function installIosViewportFix(): () => void {
       const justClosed = wasKeyboardOpen;
       wasKeyboardOpen = false;
       delete root.dataset.keyboardOpen;
-      const fullHeightCss = applySafeAreas(nudgeScroll || justClosed, false);
       root.style.setProperty('--kigtts-vv-top', '0px');
-      root.style.setProperty('--kigtts-vv-height', fullHeightCss);
+      root.style.setProperty('--kigtts-vv-height', '100%');
       root.style.setProperty('--kigtts-keyboard-inset', '0px');
+      applySafeAreas(nudgeScroll || justClosed, false);
       if (justClosed) {
         dispatchKeyboardClosed();
       }
@@ -539,6 +493,5 @@ export function installIosViewportFix(): () => void {
     document.removeEventListener('touchstart', preventMultiTouchStart);
     document.removeEventListener('touchmove', preventMultiTouchMove);
     probe.remove();
-    vhProbe.remove();
   };
 }
