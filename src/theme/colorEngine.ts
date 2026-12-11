@@ -642,3 +642,83 @@ export function hexLuminance(hex: string): number {
   const toLin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
   return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
 }
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return [246, 250, 250];
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const to = (v: number) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return `#${to(r)}${to(g)}${to(b)}`;
+}
+
+/**
+ * Samples the visible top-edge band of a `cover`-fitted background image, composited with the
+ * active dim scrim, so iOS Safari / standalone status bars blend seamlessly into the wallpaper.
+ */
+export async function sampleTopEdgeColorHex(
+  imageUrl: string,
+  scrimHex: string,
+  scrimOpacity: number,
+  viewportW = typeof window !== 'undefined' ? window.innerWidth : 390,
+  viewportH = typeof window !== 'undefined' ? window.innerHeight : 844,
+): Promise<string | null> {
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error('load failed'));
+      img.src = imageUrl;
+    });
+    const iw = img.naturalWidth;
+    const ih = img.naturalHeight;
+    if (!iw || !ih) return null;
+
+    // Match CSS `object-fit: cover` crop to read the exact pixels rendered at the top edge
+    const vpAspect = Math.max(0.2, viewportW / Math.max(1, viewportH));
+    const imgAspect = iw / ih;
+    let sx = 0;
+    let sy = 0;
+    let sw = iw;
+    let sh = ih;
+    if (imgAspect > vpAspect) {
+      sw = ih * vpAspect;
+      sx = (iw - sw) / 2;
+    } else {
+      sh = iw / vpAspect;
+      sy = (ih - sh) / 2;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 24;
+    canvas.height = 6;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, sx, sy, sw, Math.max(1, sh * 0.12), 0, 0, 24, 6);
+    const { data } = ctx.getImageData(0, 0, 24, 6);
+    let rSum = 0;
+    let gSum = 0;
+    let bSum = 0;
+    const count = 24 * 6;
+    for (let i = 0; i < data.length; i += 4) {
+      rSum += data[i];
+      gSum += data[i + 1];
+      bSum += data[i + 2];
+    }
+    const alpha = Math.max(0, Math.min(1, scrimOpacity));
+    const [sr, sg, sb] = parseHexRgb(scrimHex);
+    const r = (rSum / count) * (1 - alpha) + sr * alpha;
+    const g = (gSum / count) * (1 - alpha) + sg * alpha;
+    const b = (bSum / count) * (1 - alpha) + sb * alpha;
+    return rgbToHex(r, g, b);
+  } catch {
+    return null;
+  }
+}

@@ -25,6 +25,7 @@ import {
 } from '../theme/colorEngine';
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
 import type { PredictiveReturnHandoff } from '../utils/pageNavigationMotion';
+import { isHapticProxyEvent, triggerHapticFeedback } from '../utils/iosHaptics';
 import { isAndroidDevice, isIosDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
@@ -379,14 +380,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const haptic = useCallback(
     (pattern: number | number[] = 12) => {
       if (!persisted.feedback.hapticsEnabled) return;
-      try {
-        navigator.vibrate?.(pattern);
-      } catch {
-        // ignore
-      }
+      triggerHapticFeedback(pattern);
     },
     [persisted.feedback.hapticsEnabled],
   );
+
+  // Global button/control haptic feedback matching native KIGTTS `feedbackClick` across iOS Taptic Engine & Android
+  useEffect(() => {
+    if (!persisted.feedback.hapticsEnabled) return;
+    const INTERACTIVE_SELECTOR =
+      'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="switch"], [role="radio"], [role="tab"]';
+    const onInteractiveClick = (e: MouseEvent) => {
+      if (!e.isTrusted) return;
+      if (isHapticProxyEvent(e.target)) return;
+      if (!(e.target instanceof Element)) return;
+      if (e.target.closest(INTERACTIVE_SELECTOR)) {
+        triggerHapticFeedback(10);
+      }
+    };
+    document.addEventListener('click', onInteractiveClick, false);
+    return () => document.removeEventListener('click', onInteractiveClick, false);
+  }, [persisted.feedback.hapticsEnabled]);
 
   // Persist to localStorage
   useEffect(() => {

@@ -10,8 +10,8 @@
 // 4. Dispatches `kigtts:keyboard-closed` when the soft keyboard dismisses (iOS & Android)
 //    so editors (such as SubtitleCard) can cleanly exit editing mode.
 
-const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v2';
-const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v2';
+const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v3';
+const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v3';
 
 export function isIosDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -230,15 +230,37 @@ export function installIosViewportFix(): () => void {
     const isPortrait = window.innerHeight >= window.innerWidth;
 
     if (isPortrait) {
-      if (liveTop > 0) {
-        knownPortraitTop = liveTop;
-        writeStoredNumber(PORTRAIT_TOP_KEY, liveTop);
-        root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
-      } else if (knownPortraitTop > 0) {
-        root.style.setProperty(
-          '--kigtts-safe-top',
-          `max(env(safe-area-inset-top, 0px), ${knownPortraitTop}px)`,
-        );
+      const portraitScreenH = Math.max(window.screen.width, window.screen.height);
+      const topChromeGap = portraitScreenH - window.innerHeight;
+      // In iOS standalone PWA:
+      // - If `topChromeGap >= 18`, iOS already positioned the WebView below the status bar/Dynamic Island;
+      //   forcing 0px avoids BOTH our memorized fallback AND WebKit's stale post-rotation `env(safe-area-inset-top)` double-header bug.
+      // - If `topChromeGap < 18`, the WebView sits physically behind the status bar/Dynamic Island,
+      //   so ensure a real top inset even if WebKit glitches `env(safe-area-inset-top)` to 0 after rotating.
+      if (standalone) {
+        if (topChromeGap >= 18) {
+          root.style.setProperty('--kigtts-safe-top', '0px');
+        } else if (liveTop > 0) {
+          knownPortraitTop = liveTop;
+          writeStoredNumber(PORTRAIT_TOP_KEY, liveTop);
+          root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
+        } else {
+          const isPhone = /iPhone|iPod/i.test(navigator.userAgent || '');
+          const estimatedTop =
+            knownPortraitTop > 0
+              ? knownPortraitTop
+              : isPhone
+                ? portraitScreenH >= 852
+                  ? 59
+                  : portraitScreenH >= 812
+                    ? 47
+                    : 20
+                : 24;
+          root.style.setProperty(
+            '--kigtts-safe-top',
+            `max(env(safe-area-inset-top, 0px), ${estimatedTop}px)`,
+          );
+        }
       } else {
         root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
       }
@@ -250,7 +272,7 @@ export function installIosViewportFix(): () => void {
         knownPortraitBottom = liveBottom;
         writeStoredNumber(PORTRAIT_BOTTOM_KEY, liveBottom);
         root.style.setProperty('--kigtts-safe-bottom', 'env(safe-area-inset-bottom, 0px)');
-      } else if (knownPortraitBottom > 0) {
+      } else if (standalone && topChromeGap < 18 && knownPortraitBottom > 0) {
         root.style.setProperty(
           '--kigtts-safe-bottom',
           `max(env(safe-area-inset-bottom, 0px), ${knownPortraitBottom}px)`,
@@ -344,6 +366,7 @@ export function installIosViewportFix(): () => void {
         if (triggerResize) window.dispatchEvent(new Event('resize'));
       }, 220),
       window.setTimeout(() => syncViewport(false), 480),
+      window.setTimeout(() => syncViewport(false), 820),
     );
   };
 
@@ -405,6 +428,7 @@ export function installIosViewportFix(): () => void {
       window.setTimeout(() => syncViewport(false), 80),
       window.setTimeout(() => syncViewport(false), 260),
       window.setTimeout(() => syncViewport(false), 480),
+      window.setTimeout(() => syncViewport(false), 820),
     );
   };
 

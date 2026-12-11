@@ -3,6 +3,7 @@ import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import { DetentSlider, ElasticButtonGroup, ModalDialog, ToggleSetting } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
+import { usePinchFontZoom } from '../../utils/usePinchFontZoom';
 
 export const ListeningPanel: React.FC<{
   horizontal: boolean;
@@ -31,6 +32,20 @@ export const ListeningPanel: React.FC<{
   const [fontBar, setFontBar] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const dragStartRef = useRef<{ pos: number; size: number } | null>(null);
+
+  // Two-finger pinch-to-zoom listening caption font size (`ListeningPanel.kt:65`: 14..44px)
+  const pinchZoom = usePinchFontZoom<HTMLDivElement>({
+    enabled: true,
+    value: persisted.recognition.captionTextSize,
+    min: 14,
+    max: 44,
+    decimals: 1,
+    onChange: (next) =>
+      updatePersisted((p) => ({
+        ...p,
+        recognition: { ...p.recognition, captionTextSize: next },
+      })),
+  });
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -63,9 +78,14 @@ export const ListeningPanel: React.FC<{
           borderRadius: cornerRadius,
         }}
       >
-        {/* Scrollable recognized transcript */}
+        {/* Scrollable recognized transcript (supports two-finger pinch font zoom) */}
         <div
-          ref={scrollRef}
+          ref={(node) => {
+            scrollRef.current = node;
+            pinchZoom.targetRef.current = node;
+          }}
+          data-testid="listening-captions-body"
+          data-allow-multitouch="true"
           style={{
             flex: 1,
             minHeight: 0,
@@ -84,7 +104,7 @@ export const ListeningPanel: React.FC<{
               style={{
                 color: 'var(--md-sys-color-on-surface-variant)',
                 opacity: 0.72,
-                fontSize: Math.min(18, persisted.recognition.captionTextSize),
+                fontSize: `${persisted.recognition.captionTextSize}px`,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
@@ -104,6 +124,7 @@ export const ListeningPanel: React.FC<{
                   key={`${i}-${line.slice(0, 8)}`}
                   title="点击复制到主字幕"
                   onClick={() => {
+                    if (performance.now() < pinchZoom.suppressClickUntilRef.current) return;
                     setActiveMedia(null);
                     setSubtitleText(line);
                     showToast('已填入主字幕');

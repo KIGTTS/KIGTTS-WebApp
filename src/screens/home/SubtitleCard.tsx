@@ -7,6 +7,7 @@ import { DetentSlider, ElasticButtonGroup, ModalDialog } from '../../components/
 import { SymbolIcon } from '../../components/BrandMark';
 import { LedCanvas, LedStyleDialog } from './LedCanvas';
 import { clearSubtitleFitCache, measureFittingSubtitleSize } from './subtitleAutoSize';
+import { usePinchFontZoom } from '../../utils/usePinchFontZoom';
 
 const ALIGNMENTS: { id: SubtitleAlignment; label: string; justify: string; align: string; textAlign: 'left' | 'center' | 'right' }[] = [
   { id: 'TOP_LEFT', label: '左上', justify: 'flex-start', align: 'flex-start', textAlign: 'left' },
@@ -155,6 +156,41 @@ export const SubtitleCard: React.FC<{
   // Gesture stroke tracking
   const [gesturePath, setGesturePath] = useState<{ x: number; y: number }[]>([]);
   const gestureActiveRef = useRef(false);
+
+  // Long-press fullscreen tracking (`SubtitleInteractions.kt`: hold ~480ms without drag/pinch)
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressOriginRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const activePointersRef = useRef<Set<number>>(new Set());
+  const suppressLongPressClickUntilRef = useRef(0);
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressOriginRef.current = null;
+  };
+
+  useEffect(() => () => cancelLongPress(), []);
+  useEffect(() => {
+    if (editing) cancelLongPress();
+  }, [editing]);
+
+  // Two-finger pinch-to-zoom font size (`SubtitleZoom.kt`: 3%..50%)
+  const pinchZoom = usePinchFontZoom<HTMLDivElement>({
+    enabled: !activeMedia || activeMedia.type === 'AUDIO',
+    value: persisted.subtitleSizePercent,
+    min: 3,
+    max: 50,
+    decimals: 1,
+    onChange: (next) => updatePersisted((p) => ({ ...p, subtitleSizePercent: next })),
+    onPinchStart: () => {
+      cancelLongPress();
+      gestureActiveRef.current = false;
+      setGesturePath([]);
+    },
+  });
 
   // Measure window width + subtitle body content box for exact 1.0.2 preferred size & binary-search auto-fit
   useLayoutEffect(() => {
@@ -652,11 +688,27 @@ export const SubtitleCard: React.FC<{
 
       {/* Main Subtitle / Media Viewport (SubtitleBody.kt + SubtitleInput.kt + SubtitleDisplay.kt) */}
       <div
-        ref={bodyRef}
+        ref={(node) => {
+          bodyRef.current = node;
+          pinchZoom.targetRef.current = node;
+        }}
         className={`subtitle-body-wrap ${subtitleFlipped && !editing ? 'is-flipped' : ''}`}
+        data-allow-multitouch="true"
         data-no-drag-scroll={persisted.quickActions.gesturesEnabled && !editing && !contentOpen ? 'true' : undefined}
+        onContextMenu={(e) => {
+          if (!editing && !contentOpen) e.preventDefault();
+        }}
         onClick={() => {
           if (contentOpen) return;
+          const now = performance.now();
+          if (
+            longPressTriggeredRef.current ||
+            now < pinchZoom.suppressClickUntilRef.current ||
+            now < suppressLongPressClickUntilRef.current
+          ) {
+            longPressTriggeredRef.current = false;
+            return;
+          }
           if (!editing) {
             // Mount textarea synchronously inside the user tap gesture so iOS opens the
             // software keyboard reliably while `preventScroll: true` avoids WebKit top-panning.
@@ -667,17 +719,55 @@ export const SubtitleCard: React.FC<{
           }
         }}
         onPointerDown={(e) => {
+          activePointersRef.current.add(e.pointerId);
+          if (activePointersRef.current.size > 1 || pinchZoom.isPinchingRef.current) {
+            cancelLongPress();
+            gestureActiveRef.current = false;
+            setGesturePath([]);
+            return;
+          }
+
+          if (!editing && !contentOpen && (e.pointerType !== 'mouse' || e.button === 0)) {
+            cancelLongPress();
+            longPressTriggeredRef.current = false;
+            longPressOriginRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+            longPressTimerRef.current = window.setTimeout(() => {
+              longPressTimerRef.current = null;
+              if (pinchZoom.isPinchingRef.current || activePointersRef.current.size > 1) return;
+              longPressTriggeredRef.current = true;
+              suppressLongPressClickUntilRef.current = performance.now() + 450;
+              gestureActiveRef.current = false;
+              setGesturePath([]);
+              haptic(18);
+              setSubtitleFullscreen((f) => !f);
+            }, 480);
+          }
+
           if (!persisted.quickActions.gesturesEnabled || editing || contentOpen) return;
           const rect = e.currentTarget.getBoundingClientRect();
           gestureActiveRef.current = true;
           setGesturePath([{ x: e.clientX - rect.left, y: e.clientY - rect.top }]);
         }}
         onPointerMove={(e) => {
-          if (!gestureActiveRef.current) return;
+          const origin = longPressOriginRef.current;
+          if (
+            origin &&
+            origin.pointerId === e.pointerId &&
+            Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10
+          ) {
+            cancelLongPress();
+          }
+          if (pinchZoom.isPinchingRef.current || !gestureActiveRef.current) return;
           const rect = e.currentTarget.getBoundingClientRect();
           setGesturePath((prev) => [...prev, { x: e.clientX - rect.left, y: e.clientY - rect.top }]);
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          activePointersRef.current.delete(e.pointerId);
+          cancelLongPress();
+          if (longPressTriggeredRef.current) {
+            suppressLongPressClickUntilRef.current = performance.now() + 450;
+            longPressTriggeredRef.current = false;
+          }
           if (!gestureActiveRef.current) return;
           gestureActiveRef.current = false;
           const shape = detectGestureShape(gesturePath);
@@ -689,6 +779,18 @@ export const SubtitleCard: React.FC<{
               triggerPhrase(phrase);
               showToast(`手势触发：${phrase.title || phrase.text.slice(0, 12)}`);
             }
+          }
+        }}
+        onPointerCancel={(e) => {
+          activePointersRef.current.delete(e.pointerId);
+          cancelLongPress();
+          gestureActiveRef.current = false;
+          setGesturePath([]);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') {
+            activePointersRef.current.delete(e.pointerId);
+            cancelLongPress();
           }
         }}
       >

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp, type ExitingStackEntry, type StackEntry } from './state/AppContext';
+import { sampleTopEdgeColorHex } from './theme/colorEngine';
 import { installIosViewportFix } from './utils/iosViewportFix';
 import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
@@ -96,6 +97,50 @@ const AppRouter: React.FC = () => {
   // Exact AppearanceBackdrop.kt (`appearanceBackgroundDim`):
   // Home uses sharp NONE (0px) + raw dim; secondary pages use PAGE (3px) + 0.2 + 0.8 * dim.
   const clampedDim = Math.max(0, Math.min(1, persisted.theme.backgroundDim));
+  const activeScrimOpacity = isSecondaryPage ? 1 - 0.8 * (1 - clampedDim) : clampedDim;
+
+  // Keep iOS Safari & Standalone status bar (`theme-color` + root chrome bg) seamlessly blended
+  // with the top edge of custom background images instead of showing a stark white bar.
+  useEffect(() => {
+    let cancelled = false;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    const fallbackBg =
+      getComputedStyle(document.documentElement)
+        .getPropertyValue('--md-sys-color-background')
+        .trim() || '#f6fafa';
+
+    const applyStatusColor = (hex: string) => {
+      if (metaTheme) metaTheme.setAttribute('content', hex);
+      document.documentElement.style.backgroundColor = hex;
+      document.body.style.backgroundColor = hex;
+    };
+
+    if (!showBg || !backgroundUrl) {
+      applyStatusColor(fallbackBg);
+      return;
+    }
+
+    sampleTopEdgeColorHex(backgroundUrl, fallbackBg, activeScrimOpacity).then((sampled) => {
+      if (!cancelled && sampled) {
+        applyStatusColor(sampled);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    showBg,
+    backgroundUrl,
+    activeScrimOpacity,
+    persisted.theme.mode,
+    persisted.theme.seed,
+    persisted.theme.backgroundSeed,
+    persisted.theme.colorSource,
+    persisted.theme.contrast,
+    persisted.theme.deeperDark,
+    persisted.theme.inkScreen,
+  ]);
 
   const renderDestination = (dest: Destination) => {
     switch (dest.name) {
