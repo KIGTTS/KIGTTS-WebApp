@@ -16,6 +16,7 @@ import {
 interface WelcomeMascotProps {
   maxWidth?: number | string;
   inkScreen?: boolean;
+  active?: boolean;
   className?: string;
   style?: React.CSSProperties;
   /** Semantic test id (e.g. 'about-mascot' or 'onboarding-welcome-art') */
@@ -25,6 +26,7 @@ interface WelcomeMascotProps {
 export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   maxWidth = 420,
   inkScreen = false,
+  active = true,
   className = '',
   style,
   testId = 'welcome-mascot',
@@ -97,7 +99,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
 
   // Passive device tilt sensing on mobile (no permission popup; matches rememberOnboardingTilt)
   useEffect(() => {
-    if (inkScreen || reducedMotion || !visible) return;
+    if (inkScreen || reducedMotion || !visible || !active) return;
     const onOrient = (e: DeviceOrientationEvent) => {
       if (e.gamma == null || e.beta == null) return;
       const sx = Math.max(-1, Math.min(1, e.gamma / 45));
@@ -117,7 +119,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
       tiltRef.current = { x: 0, y: 0 };
       restingTiltRef.current = null;
     };
-  }, [inkScreen, reducedMotion, visible]);
+  }, [inkScreen, reducedMotion, visible, active]);
 
   // Helper: convert client coordinates into artboard (1536 x 1024) coordinates
   const toArtCoords = (clientX: number, clientY: number): Vec2 | null => {
@@ -167,7 +169,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
       return () => ro?.disconnect();
     }
 
-    if (!visible) {
+    if (!visible || !active) {
       renderWelcomeMascot(ctx, rig, motionRef.current.pose, cssW, cssH, dpr);
       return () => ro?.disconnect();
     }
@@ -194,7 +196,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
       cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [rig, appeared, visible, inkScreen, reducedMotion]);
+  }, [rig, appeared, visible, active, inkScreen, reducedMotion]);
 
   // Global mouse drag tracking (so dragging an ear past the canvas edge works smoothly,
   // while NEVER intercepting wheel events or blocking touch scroll!)

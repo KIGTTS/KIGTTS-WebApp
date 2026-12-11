@@ -20,11 +20,7 @@ export interface PwaInstallState {
 const DISMISS_KEY = 'kigtts_web_install_banner_dismissed_v1';
 const ANDROID_APP_DISMISS_KEY = 'kigtts_android_app_banner_dismissed_v1';
 
-export const ANDROID_APP_LINKS = {
-  apk: 'https://github.com/KIGTTS/KIGTTSNEXT/releases/latest/download/KIGTTS.apk',
-  releases: 'https://github.com/KIGTTS/KIGTTSNEXT/releases/latest',
-  website: 'https://kigtts.lhtstudio.com',
-} as const;
+export const ANDROID_APP_WEBSITE = 'https://kigtts.lhtstudio.com';
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedOverride = false;

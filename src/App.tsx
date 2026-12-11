@@ -94,6 +94,26 @@ const AppRouter: React.FC = () => {
   const instantMotion =
     persisted.theme.inkScreen || persisted.subtitleAppearance.reducedMotion;
 
+  // Smooth Onboarding -> Home transition matching FirstRunHost.kt (fadeOut 110ms + fadeIn/slideInVertically 200ms @ 100ms delay)
+  const [onboardingSettledDone, setOnboardingSettledDone] = useState(persisted.onboardingDone);
+  useEffect(() => {
+    if (persisted.onboardingDone) {
+      if (onboardingSettledDone) return;
+      if (instantMotion) {
+        setOnboardingSettledDone(true);
+        return;
+      }
+      const timer = window.setTimeout(() => setOnboardingSettledDone(true), 340);
+      return () => window.clearTimeout(timer);
+    }
+    if (onboardingSettledDone) {
+      setOnboardingSettledDone(false);
+    }
+  }, [persisted.onboardingDone, onboardingSettledDone, instantMotion]);
+
+  const onboardingClosing =
+    persisted.onboardingDone && !onboardingSettledDone && !instantMotion;
+
   // Exact AppearanceBackdrop.kt (`appearanceBackgroundDim`):
   // Home uses sharp NONE (0px) + raw dim; secondary pages use PAGE (3px) + 0.2 + 0.8 * dim.
   const clampedDim = Math.max(0, Math.min(1, persisted.theme.backgroundDim));
@@ -267,23 +287,15 @@ const AppRouter: React.FC = () => {
       )}
       <div
         className={`ios-status-bar-shield ${
-          !persisted.onboardingDone || (showBg && backgroundUrl) || destination.name === 'camera'
+          !persisted.onboardingDone || onboardingClosing || (showBg && backgroundUrl) || destination.name === 'camera'
             ? 'is-minimal'
             : ''
         }`}
         aria-hidden="true"
       />
 
-      {!persisted.onboardingDone ? (
-        <div className="page-stack-host">
-          <div className="page-layer is-foreground" style={{ zIndex: 10 }}>
-            <div className="page-layer-content">
-              <OnboardingScreen />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="page-stack-host">
+      {persisted.onboardingDone && (
+        <div className={`page-stack-host ${onboardingClosing ? 'onboarding-home-enter' : ''}`}>
           {combinedLayers.map(({ entry, role, slideDirection, coveredByDirection, handoff }, idx) => {
             const isLayerSecondary = entry.dest.name !== 'home';
             const layerShowBg =
@@ -317,6 +329,19 @@ const AppRouter: React.FC = () => {
               </PageStackLayer>
             );
           })}
+        </div>
+      )}
+
+      {(!persisted.onboardingDone || onboardingClosing) && (
+        <div
+          className={`page-stack-host onboarding-host-layer ${onboardingClosing ? 'is-exiting' : ''}`}
+          style={{ zIndex: 30 }}
+        >
+          <div className="page-layer is-foreground" style={{ zIndex: 1 }}>
+            <div className="page-layer-content">
+              <OnboardingScreen interactive={!onboardingClosing} />
+            </div>
+          </div>
         </div>
       )}
 

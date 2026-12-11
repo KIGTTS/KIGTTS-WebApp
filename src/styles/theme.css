@@ -2548,6 +2548,10 @@ html[data-keyboard-open='true'] .app-toast {
   height: 28px;
   padding: 0 12px;
   border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
   font-size: 12px;
@@ -2684,4 +2688,179 @@ html[data-keyboard-open='true'] .app-toast {
 [data-ink-screen='true'] .home-swipe-hint.is-ready {
   background: var(--md-sys-color-on-surface);
   color: var(--md-sys-color-surface);
+}
+
+/* Onboarding HorizontalPager + Header/CTA Crossfade + Completion Transition (OnboardingScreen.kt + FirstRunHost.kt) */
+@keyframes onboardingEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes onboardingLabelFade {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes onboardingExitFade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes onboardingHomeEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.onboarding-column {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 580px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 0 16px;
+  animation: onboardingEnter 240ms ease-out both;
+}
+
+.onboarding-root.is-instant .onboarding-column {
+  animation: none;
+}
+
+.onboarding-flower {
+  position: absolute;
+  will-change: transform;
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.onboarding-root.is-instant .onboarding-flower {
+  transition: none;
+}
+
+.onboarding-header {
+  position: relative;
+  height: 48px;
+  margin: 0 22px;
+  flex-shrink: 0;
+}
+
+.onboarding-header-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.onboarding-header-layer.is-end {
+  justify-content: flex-end;
+}
+
+.onboarding-header-layer.is-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+}
+
+.onboarding-root.is-instant .onboarding-header-layer {
+  transition: none;
+}
+
+.onboarding-pager-viewport {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+.onboarding-pager-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  will-change: transform;
+  transition: transform 320ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.onboarding-pager-track.is-instant {
+  transition: none;
+}
+
+.onboarding-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: 8px 22px 14px;
+  box-sizing: border-box;
+  -webkit-overflow-scrolling: touch;
+}
+
+.onboarding-footer {
+  padding: 10px 22px 0;
+  flex-shrink: 0;
+}
+
+.onboarding-cta-label {
+  display: inline-block;
+  animation: onboardingLabelFade 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.onboarding-root.is-instant .onboarding-cta-label {
+  animation: none;
+}
+
+.onboarding-host-layer.is-exiting {
+  pointer-events: none;
+  animation: onboardingExitFade 110ms ease-out forwards;
+}
+
+.onboarding-home-enter {
+  animation: onboardingHomeEnter 210ms cubic-bezier(0.2, 0, 0, 1) 90ms both;
+}
+
+[data-reduced-motion='true'] .onboarding-column,
+[data-reduced-motion='true'] .onboarding-cta-label,
+[data-reduced-motion='true'] .onboarding-host-layer.is-exiting,
+[data-reduced-motion='true'] .onboarding-home-enter,
+[data-ink-screen='true'] .onboarding-column,
+[data-ink-screen='true'] .onboarding-cta-label,
+[data-ink-screen='true'] .onboarding-host-layer.is-exiting,
+[data-ink-screen='true'] .onboarding-home-enter {
+  animation: none !important;
+}
+
+[data-reduced-motion='true'] .onboarding-pager-track,
+[data-reduced-motion='true'] .onboarding-header-layer,
+[data-reduced-motion='true'] .onboarding-flower,
+[data-ink-screen='true'] .onboarding-pager-track,
+[data-ink-screen='true'] .onboarding-header-layer,
+[data-ink-screen='true'] .onboarding-flower {
+  transition: none !important;
 }

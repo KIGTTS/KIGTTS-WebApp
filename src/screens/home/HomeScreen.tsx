@@ -4,11 +4,10 @@ import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
 import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
-import { ModalDialog } from '../../components/M3Controls';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 import {
-  ANDROID_APP_LINKS,
+  ANDROID_APP_WEBSITE,
   dismissAndroidAppBanner,
   dismissInstallBanner,
   isAndroidAppBannerDismissed,
@@ -81,7 +80,6 @@ export const HomeScreen: React.FC = () => {
   const [captionWidth, setCaptionWidth] = useState(160);
   const [listenSettingsOpen, setListenSettingsOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
-  const [androidAppDialogOpen, setAndroidAppDialogOpen] = useState(false);
   const [androidAppBannerDismissed, setAndroidAppBannerDismissed] = useState(() =>
     isAndroidAppBannerDismissed(),
   );
@@ -163,8 +161,7 @@ export const HomeScreen: React.FC = () => {
       !quickTextEditing &&
       !subtitleFullscreen &&
       !listenSettingsOpen &&
-      !installGuideOpen &&
-      !androidAppDialogOpen,
+      !installGuideOpen,
     landscape,
     gesturesEnabled: persisted.quickActions.gesturesEnabled,
     instantMotion,
@@ -544,13 +541,14 @@ export const HomeScreen: React.FC = () => {
         >
           <img src="./assets/icons/apple-touch-icon.png" alt="" className="install-prompt-icon" />
           <span className="install-prompt-text">推荐使用安卓客户端，完整离线与原生体验</span>
-          <button
-            type="button"
+          <a
+            href={ANDROID_APP_WEBSITE}
+            target="_blank"
+            rel="noopener noreferrer"
             className="install-prompt-cta"
-            onClick={() => setAndroidAppDialogOpen(true)}
           >
-            下载应用
-          </button>
+            前往下载
+          </a>
           <button
             type="button"
             className="install-prompt-close"
@@ -594,89 +592,6 @@ export const HomeScreen: React.FC = () => {
 
     return null;
   };
-
-  const androidAppDialog = (
-    <ModalDialog
-      open={androidAppDialogOpen}
-      title="安装 KIGTTS 安卓客户端"
-      onClose={() => setAndroidAppDialogOpen(false)}
-      maxWidth={420}
-      actions={
-        <button
-          type="button"
-          className="m3e-btn m3e-btn-text"
-          onClick={() => setAndroidAppDialogOpen(false)}
-        >
-          关闭
-        </button>
-      }
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 14,
-          padding: 12,
-          borderRadius: 18,
-          background: 'var(--md-sys-color-surface-container-low)',
-        }}
-      >
-        <img
-          src="./assets/icons/apple-touch-icon.png"
-          alt="KIGTTS"
-          style={{
-            width: 48,
-            height: 48,
-            borderRadius: 12,
-            flexShrink: 0,
-            boxShadow: '0 2px 8px rgba(0,0,0,0.16)',
-          }}
-        />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15.5, fontWeight: 700 }}>KIGTTS for Android</div>
-          <div style={{ fontSize: 12.5, color: 'var(--md-sys-color-on-surface-variant)', marginTop: 2 }}>
-            支持离线本地语音、插件拓展、完整相机滤镜与系统级交互
-          </div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <a
-          href={ANDROID_APP_LINKS.apk}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="m3e-btn m3e-btn-filled"
-          style={{ width: '100%', minHeight: 44, fontSize: 14.5, textDecoration: 'none' }}
-          onClick={() => setAndroidAppDialogOpen(false)}
-        >
-          <SymbolIcon name="download" size={18} />
-          <span>直接下载最新 APK（GitHub）</span>
-        </a>
-        <a
-          href={ANDROID_APP_LINKS.releases}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="m3e-btn m3e-btn-tonal"
-          style={{ width: '100%', minHeight: 42, fontSize: 14, textDecoration: 'none' }}
-          onClick={() => setAndroidAppDialogOpen(false)}
-        >
-          <SymbolIcon name="open_in_new" size={18} />
-          <span>查看 GitHub 发布页</span>
-        </a>
-        <a
-          href={ANDROID_APP_LINKS.website}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="m3e-btn m3e-btn-tonal"
-          style={{ width: '100%', minHeight: 42, fontSize: 14, textDecoration: 'none' }}
-          onClick={() => setAndroidAppDialogOpen(false)}
-        >
-          <SymbolIcon name="public" size={18} />
-          <span>前往 KIGTTS 官网获取</span>
-        </a>
-      </div>
-    </ModalDialog>
-  );
 
   const toggleAutoPlayback = () => {
     const next = !persisted.autoPlayback;
@@ -807,7 +722,6 @@ export const HomeScreen: React.FC = () => {
           onClose={() => setListenSettingsOpen(false)}
         />
         <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
-        {androidAppDialog}
         {swipeHints}
         {quickEditorOverlay}
       </div>
@@ -897,7 +811,6 @@ export const HomeScreen: React.FC = () => {
         onClose={() => setListenSettingsOpen(false)}
       />
       <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
-      {androidAppDialog}
       {swipeHints}
       {quickEditorOverlay}
     </div>
