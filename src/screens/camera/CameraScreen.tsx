@@ -1449,8 +1449,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       className="cam-root"
       data-testid="polaroid-camera"
       style={{
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingTop: 'var(--kigtts-safe-top)',
+        paddingBottom: 'var(--kigtts-safe-bottom)',
       }}
     >
       {/* Hidden file inputs */}

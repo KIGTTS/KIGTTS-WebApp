@@ -24,6 +24,7 @@ import {
   resolvePalette,
 } from '../theme/colorEngine';
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
+import { isAndroidDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
   clearAllMedia,
@@ -511,10 +512,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const navigate = useCallback((dest: Destination) => {
     haptic(8);
     setStack((prev) => [...prev, dest]);
-    try {
-      window.history.pushState({ kigttsRoute: dest.name }, '');
-    } catch {
-      // ignore history errors in restricted frames
+    // Only sync browser history on Android so hardware/system Back button works cleanly.
+    // On iOS, NEVER pushState because WebKit's native Back/Forward edge swipes conflict
+    // with our in-app lower-edge swipe-back gesture and create broken Forward states.
+    if (isAndroidDevice()) {
+      try {
+        window.history.pushState({ kigttsRoute: dest.name }, '');
+      } catch {
+        // ignore history errors in restricted frames
+      }
     }
   }, [haptic]);
 
@@ -523,8 +529,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
   }, [haptic]);
 
-  // Sync browser/Android hardware back button & Safari popstate cleanly
+  // Sync Android hardware/system Back button via popstate (disabled on iOS to prevent WebApp swipe conflict)
   useEffect(() => {
+    if (!isAndroidDevice()) return;
     const onPopState = () => {
       if (wasBackRecentlyHandled()) return;
       markBackHandled();

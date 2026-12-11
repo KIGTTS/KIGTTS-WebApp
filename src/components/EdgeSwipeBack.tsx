@@ -12,7 +12,7 @@ import {
 const EDGE_WIDTH_PX = 36;
 const LOWER_MIN_RATIO = 0.42;
 const LOWER_MAX_RATIO = 0.96;
-const LOCK_PX = 12;
+const LOCK_PX = 10;
 const COMMIT_PX = 68;
 const FLICK_MIN_PX = 42;
 const FLICK_VELOCITY = 0.42; // px/ms
@@ -152,7 +152,7 @@ export const EdgeSwipeBack: React.FC = () => {
           active = null;
           return;
         }
-        if (inward < LOCK_PX || inward <= Math.abs(dy) * 1.35) {
+        if (inward < LOCK_PX || inward <= Math.abs(dy) * 1.25) {
           return;
         }
         active.locked = true;

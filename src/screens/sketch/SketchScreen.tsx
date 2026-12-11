@@ -612,7 +612,7 @@ export const SketchScreen: React.FC = () => {
             position: 'absolute',
             ...(landscape
               ? { right: 16, top: '50%', transform: 'translateY(-50%)', flexDirection: 'column' as const }
-              : { bottom: 'calc(18px + env(safe-area-inset-bottom))', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' as const }),
+              : { bottom: 'calc(18px + var(--kigtts-safe-bottom))', left: '50%', transform: 'translateX(-50%)', flexDirection: 'row' as const }),
             display: 'flex',
             alignItems: 'center',
             gap: 6,
@@ -769,7 +769,7 @@ export const SketchScreen: React.FC = () => {
               position: 'absolute',
               ...(landscape
                 ? { right: 80, top: '50%', transform: 'translateY(-50%)' }
-                : { bottom: 'calc(84px + env(safe-area-inset-bottom))', left: '50%', transform: 'translateX(-50%)' }),
+                : { bottom: 'calc(84px + var(--kigtts-safe-bottom))', left: '50%', transform: 'translateX(-50%)' }),
               width: 280,
               padding: 16,
               borderRadius: 20,

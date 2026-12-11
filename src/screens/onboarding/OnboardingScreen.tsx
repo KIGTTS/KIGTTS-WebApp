@@ -93,8 +93,8 @@ export const OnboardingScreen: React.FC = () => {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        paddingTop: 'env(safe-area-inset-top)',
-        paddingBottom: 'env(safe-area-inset-bottom)',
+        paddingTop: 'var(--kigtts-safe-top)',
+        paddingBottom: 'var(--kigtts-safe-bottom)',
       }}
     >
       {/* Decorative pastel M3E flowers matching new-01-welcome.png */}

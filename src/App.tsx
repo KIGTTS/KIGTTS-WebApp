@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './state/AppContext';
+import { installIosViewportFix } from './utils/iosViewportFix';
 import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
 import { DEFAULT_PRESET_IDS } from './data/presets';
@@ -44,6 +45,8 @@ const AppRouter: React.FC = () => {
 
   // Mobile-style mouse drag-to-scroll with kinetic inertia across scrollable containers
   useEffect(() => installMouseDragScroll(), []);
+  // iOS Safari / Standalone PWA rotation safe-area reflow guard
+  useEffect(() => installIosViewportFix(), []);
 
   // Cold startup wordmark animation -> smooth fade out (1.0.2 parity)
   useEffect(() => {
@@ -133,6 +136,12 @@ const AppRouter: React.FC = () => {
 
   return (
     <div className="app-shell">
+      <div
+        className={`ios-status-bar-shield ${
+          (showBg && backgroundUrl) || destination.name === 'camera' ? 'is-minimal' : ''
+        }`}
+        aria-hidden="true"
+      />
       {showBg && backgroundUrl && (
         <div className={`app-bg-layer ${isSecondaryPage ? 'is-secondary' : ''}`}>
           <img src={backgroundUrl} alt="" className="app-bg-img" />
