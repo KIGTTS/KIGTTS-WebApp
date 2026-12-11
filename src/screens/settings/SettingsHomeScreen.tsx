@@ -1,0 +1,320 @@
+import React, { useMemo, useState } from 'react';
+import { useApp } from '../../state/AppContext';
+import { useI18n } from '../../i18n/i18n';
+import type { Destination } from '../../types/app';
+import { ModalDialog, PageScaffold, SettingItem, SettingsGroup } from '../../components/M3Controls';
+import { SymbolIcon } from '../../components/BrandMark';
+import { PersonalCardHero } from '../profile/PersonalCardScreen';
+
+interface SettingsNavItem {
+  id: string;
+  title: string;
+  summary: string;
+  icon: string;
+  dest?: Destination;
+  action?: () => void;
+  keywords: string;
+}
+
+export const SettingsHomeScreen: React.FC = () => {
+  const { persisted, navigate, navigateBack, backgroundUrl, clearWebData } = useApp();
+  const { t } = useI18n();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [clearConfirm, setClearConfirm] = useState(false);
+
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+
+  const sections: { id: string; title: string; subtitle?: string; items: SettingsNavItem[] }[] = useMemo(
+    () => [
+      {
+        id: 'sharing',
+        title: t('settings.section.sharing', undefined, '分享与收藏'),
+        items: [
+          {
+            id: 'favorites',
+            title: t('nav.favorites', undefined, '扩列收藏夹'),
+            summary: persisted.favorites.length > 0 ? `${persisted.favorites.length} 张名片` : '暂无收藏',
+            icon: 'bookmarks',
+            dest: { name: 'favorites' },
+            keywords: '名片 收藏 扩列 好友 contacts favorites',
+          },
+          {
+            id: 'album',
+            title: t('nav.album', undefined, '相册与拍立得'),
+            summary: persisted.albumPhotos.length > 0 ? `${persisted.albumPhotos.length} 项` : '暂无照片',
+            icon: 'photo_library',
+            dest: { name: 'album' },
+            keywords: '相册 拍立得 滤镜 照片 polaroid album',
+          },
+        ],
+      },
+      {
+        id: 'appearance',
+        title: t('settings.section.appearance', undefined, '外观与交互'),
+        subtitle: t('settings.section.appearance.summary', undefined, '调整显示效果和操作反馈'),
+        items: [
+          {
+            id: 'appearance',
+            title: t('settings.category.appearance', undefined, '外观'),
+            summary: '主题配色、墨水屏、背景图、圆角、字体与语言',
+            icon: 'palette',
+            dest: { name: 'settings-appearance' },
+            keywords: '主题 颜色 暗黑 深色 墨水屏 圆角 背景 动效 字体 语言 theme ink color',
+          },
+          {
+            id: 'feedback',
+            title: t('settings.category.feedback', undefined, '操作反馈'),
+            summary: '触感振动与媒体快捷栏行为',
+            icon: 'vibration',
+            dest: { name: 'settings-feedback' },
+            keywords: '震动 触感 反馈 haptics',
+          },
+          {
+            id: 'quick-actions',
+            title: t('settings.category.quick_actions', undefined, '快捷操作'),
+            summary: '字幕手势触发与网页快捷键',
+            icon: 'bolt',
+            dest: { name: 'settings-quick-actions' },
+            keywords: '手势 快捷键 触发 gesture',
+          },
+        ],
+      },
+      {
+        id: 'audio',
+        title: t('settings.section.audio', undefined, '音频'),
+        items: [
+          {
+            id: 'speech',
+            title: '语音朗读',
+            summary: `语速 ${persisted.speech.rate.toFixed(1)}×`,
+            icon: 'record_voice_over',
+            dest: { name: 'settings-speech' },
+            keywords: '朗读 语音 语速 音调 音色 tts voice',
+          },
+          {
+            id: 'recognition',
+            title: '语音识别',
+            summary: persisted.recognition.lang,
+            icon: 'hearing',
+            dest: { name: 'settings-recognition' },
+            keywords: '聆听 字幕 麦克风 语音识别 asr listen',
+          },
+        ],
+      },
+      {
+        id: 'content',
+        title: t('settings.section.content', undefined, '内容'),
+        items: [
+          {
+            id: 'fonts',
+            title: t('nav.fonts', undefined, '字体设置'),
+            summary: `${persisted.theme.fontName} · 字重 ${persisted.theme.fontWeight}`,
+            icon: 'font_download',
+            dest: { name: 'settings-fonts' },
+            keywords: '字体 字重 粗体 导入 ttf otf font',
+          },
+          {
+            id: 'camera',
+            title: t('settings.category.camera', undefined, '相机设置'),
+            summary: '快门音、参考线、默认滤镜与水印',
+            icon: 'photo_camera',
+            dest: { name: 'settings-camera' },
+            keywords: '相机 快门 水印 镜像 滤镜 camera',
+          },
+          {
+            id: 'backup',
+            title: t('settings.category.backup_restore', undefined, '备份与还原'),
+            summary: '备份、还原与预设分组',
+            icon: 'settings_backup_restore',
+            dest: { name: 'settings-backup' },
+            keywords: '备份 还原 导出 导入 预设 backup restore',
+          },
+          {
+            id: 'clear-web',
+            title: t('web.clear_data', undefined, '清除网页数据'),
+            summary: '清除缓存并保留快捷文本',
+            icon: 'delete_sweep',
+            action: () => setClearConfirm(true),
+            keywords: '清除 缓存 数据 clear cache',
+          },
+        ],
+      },
+      {
+        id: 'about',
+        title: t('settings.section.about', undefined, '关于与反馈'),
+        items: [
+          {
+            id: 'about',
+            title: t('settings.category.about', undefined, '关于'),
+            summary: '1.0.2',
+            icon: 'info',
+            dest: { name: 'settings-about' },
+            keywords: '关于 版本 开源 隐私 协议 引导 about version',
+          },
+        ],
+      },
+    ],
+    [t, persisted.favorites.length, persisted.albumPhotos.length, persisted.speech.rate, persisted.recognition.lang, persisted.theme.fontName, persisted.theme.fontWeight],
+  );
+
+  const flatItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  const searchResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return flatItems;
+    return flatItems.filter(
+      (i) =>
+        i.title.toLowerCase().includes(q) ||
+        i.summary.toLowerCase().includes(q) ||
+        i.keywords.toLowerCase().includes(q),
+    );
+  }, [flatItems, query]);
+
+  return (
+    <PageScaffold
+      title={t('nav.settings', undefined, '设置')}
+      onBack={navigateBack}
+      hasBackdrop={hasBackdrop}
+      actions={
+        <button
+          type="button"
+          className="plain-icon-btn"
+          title={t('settings.search', undefined, '搜索设置')}
+          onClick={() => setSearchOpen(true)}
+        >
+          <SymbolIcon name="search" size={24} />
+        </button>
+      }
+    >
+      {/* Top Personal Profile Banner (PersonalInformationEntry in PersonalCardsScreen.kt) */}
+      {persisted.profile ? (
+        <PersonalCardHero
+          profile={persisted.profile}
+          onOpen={() => navigate({ name: 'personal-card' })}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => navigate({ name: 'personal-card' })}
+          style={{
+            width: '100%',
+            padding: '18px 20px',
+            borderRadius: 'var(--kigtts-corner-xl)',
+            background: 'var(--md-sys-color-primary-container)',
+            color: 'var(--md-sys-color-on-primary-container)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            textAlign: 'left',
+          }}
+        >
+          <SymbolIcon name="account_circle" size={40} />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 16.5, fontWeight: 700 }}>{t('nav.profile', undefined, '个人名片')}</div>
+            <div style={{ fontSize: 13, opacity: 0.85, marginTop: 2 }}>
+              {t('profile.setup_hint', undefined, '设置头像、社媒账号与专属扩列名片')}
+            </div>
+          </div>
+          <SymbolIcon name="chevron_right" size={22} />
+        </button>
+      )}
+
+      {/* Double-layer M3E Settings Groups */}
+      {sections.map((sec) => (
+        <SettingsGroup key={sec.id} title={sec.title} subtitle={sec.subtitle} hasBackdrop={hasBackdrop}>
+          {sec.items.map((item, idx) => {
+            const pos =
+              sec.items.length === 1
+                ? 'SINGLE'
+                : idx === 0
+                ? 'FIRST'
+                : idx === sec.items.length - 1
+                ? 'LAST'
+                : 'MIDDLE';
+            return (
+              <SettingItem
+                key={item.id}
+                title={item.title}
+                summary={item.summary}
+                icon={item.icon}
+                position={pos}
+                onClick={() => {
+                  if (item.action) item.action();
+                  else if (item.dest) navigate(item.dest);
+                }}
+                trailing={<SymbolIcon name="chevron_right" size={20} style={{ opacity: 0.6 }} />}
+              />
+            );
+          })}
+        </SettingsGroup>
+      ))}
+
+      {/* Settings Search Modal */}
+      <ModalDialog
+        open={searchOpen}
+        title={t('settings.search', undefined, '搜索设置')}
+        onClose={() => setSearchOpen(false)}
+        actions={
+          <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setSearchOpen(false)}>
+            关闭
+          </button>
+        }
+      >
+        <input
+          autoFocus
+          className="m3e-input"
+          placeholder="输入关键词，例如：墨水屏、字体、语速、备份…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {searchResults.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="popup-menu-item"
+              onClick={() => {
+                setSearchOpen(false);
+                setQuery('');
+                if (item.action) item.action();
+                else if (item.dest) navigate(item.dest);
+              }}
+            >
+              <SymbolIcon name={item.icon} size={20} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title}</div>
+                <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>{item.summary}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      </ModalDialog>
+
+      {/* Clear Web Data Confirm */}
+      <ModalDialog
+        open={clearConfirm}
+        title={t('web.clear_data', undefined, '清除网页数据？')}
+        onClose={() => setClearConfirm(false)}
+        actions={
+          <>
+            <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setClearConfirm(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              onClick={async () => {
+                setClearConfirm(false);
+                await clearWebData();
+              }}
+            >
+              确认清除
+            </button>
+          </>
+        }
+      >
+        <span>将清除本地媒体缓存、背景图和临时数据，同时保留你现有的快捷文本与分组。</span>
+      </ModalDialog>
+    </PageScaffold>
+  );
+};

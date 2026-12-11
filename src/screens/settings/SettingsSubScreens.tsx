@@ -1,0 +1,981 @@
+import React, { useMemo, useState } from 'react';
+import { saveMediaBlob, useApp } from '../../state/AppContext';
+import { buildLocalizedPresets, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
+import type { CameraAspect, GestureShapeId, PhotoFilterId, WatermarkStyle } from '../../types/app';
+import { PHOTO_FILTERS } from '../../data/presets';
+import {
+  DetentSlider,
+  ModalDialog,
+  PageScaffold,
+  SegmentedChoice,
+  SettingItem,
+  SettingsGroup,
+  ToggleSetting,
+} from '../../components/M3Controls';
+import { LogoHorizontal, SymbolIcon } from '../../components/BrandMark';
+import { WelcomeMascot } from '../../components/WelcomeMascot';
+import {
+  exportQuickCardsZip,
+  inspectQuickCardsZipBytes,
+  isZipBytes,
+  materializeQuickCardsImport,
+  nativeIconToSymbol,
+  type InspectedQuickCardsArchive,
+} from '../../storage/quickCardsCodec';
+
+export const LanguageScreen: React.FC = () => {
+  const { persisted, setLanguage, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+
+  return (
+    <PageScaffold title={t('settings.category.language', undefined, '界面语言')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="选择显示语言" hasBackdrop={hasBackdrop}>
+        {UI_LANGUAGES.map((opt, idx) => {
+          const active = persisted.language === opt.code;
+          const pos = idx === 0 ? 'FIRST' : idx === UI_LANGUAGES.length - 1 ? 'LAST' : 'MIDDLE';
+          return (
+            <SettingItem
+              key={opt.code}
+              title={opt.label}
+              summary={opt.nativeLabel !== opt.label ? opt.nativeLabel : undefined}
+              position={pos}
+              onClick={() => setLanguage(opt.code)}
+              trailing={
+                active ? (
+                  <SymbolIcon name="check_circle" size={22} filled style={{ color: 'var(--md-sys-color-primary)' }} />
+                ) : null
+              }
+            />
+          );
+        })}
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const FontSettingsScreen: React.FC = () => {
+  const { persisted, setTheme, updatePersisted, navigateBack, backgroundUrl, showToast } = useApp();
+  const { t } = useI18n();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const theme = persisted.theme;
+
+  const handleImportFont = async (file: File) => {
+    try {
+      const buf = await file.arrayBuffer();
+      const familyName = `KigFont_${Date.now()}`;
+      const face = new FontFace(familyName, buf);
+      await face.load();
+      document.fonts.add(face);
+      const rec = await saveMediaBlob(file, 'HTML', file.name);
+      const cleanName = file.name.replace(/\.[^.]+$/, '');
+      const id = `font_${Date.now()}`;
+      updatePersisted((prev) => ({
+        ...prev,
+        customFonts: [...prev.customFonts, { id, name: cleanName, family: familyName, mediaId: rec.id }],
+        theme: { ...prev.theme, fontFamily: id, fontName: cleanName },
+      }));
+      showToast(`已导入并应用字体「${cleanName}」`);
+    } catch {
+      showToast(t('font.import_failed', undefined, '字体解析失败，请使用标准 TTF / OTF / WOFF2 文件'));
+    }
+  };
+
+  return (
+    <PageScaffold
+      title={t('nav.fonts', undefined, '字体设置')}
+      onBack={navigateBack}
+      hasBackdrop={hasBackdrop}
+      actions={
+        <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 38, padding: '0 14px', cursor: 'pointer' }}>
+          <SymbolIcon name="upload_file" size={18} />
+          <span>导入字体</span>
+          <input
+            type="file"
+            accept=".ttf,.otf,.woff,.woff2"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleImportFont(f);
+            }}
+          />
+        </label>
+      }
+    >
+      {/* Live Font Preview Card */}
+      <div
+        style={{
+          padding: 20,
+          borderRadius: 'var(--kigtts-corner)',
+          background: 'var(--md-sys-color-surface-container-high)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
+        <div style={{ fontSize: 28, fontWeight: theme.fontBold ? Math.min(900, theme.fontWeight + 250) : theme.fontWeight }}>
+          你好，一起合个影吧！
+        </div>
+        <div style={{ fontSize: 15, color: 'var(--md-sys-color-on-surface-variant)' }}>
+          KIGTTS 1.0.2 · 0123456789 · AaBbCc
+        </div>
+      </div>
+
+      <SettingsGroup title="界面字重" hasBackdrop={hasBackdrop}>
+        <SettingItem
+          title="默认字重"
+          summary={`当前：${theme.fontWeight}`}
+          icon="line_weight"
+          position="FIRST"
+        >
+          <DetentSlider
+            min={100}
+            max={900}
+            step={50}
+            defaultValue={400}
+            value={theme.fontWeight}
+            onChange={(v) => setTheme((prev) => ({ ...prev, fontWeight: v }))}
+          />
+        </SettingItem>
+        <ToggleSetting
+          title="界面文字额外加粗"
+          summary="标题和按钮在当前字重上进一步加粗"
+          icon="format_bold"
+          position="LAST"
+          checked={theme.fontBold}
+          onChange={(v) => setTheme((prev) => ({ ...prev, fontBold: v }))}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="可用字体" hasBackdrop={hasBackdrop}>
+        <SettingItem
+          title="系统默认"
+          summary="跟随浏览器与操作系统默认字体"
+          icon="text_fields"
+          position={persisted.customFonts.length === 0 ? 'SINGLE' : 'FIRST'}
+          onClick={() => setTheme((prev) => ({ ...prev, fontFamily: 'system', fontName: '系统默认' }))}
+          trailing={
+            theme.fontFamily === 'system' ? (
+              <SymbolIcon name="check_circle" size={22} filled style={{ color: 'var(--md-sys-color-primary)' }} />
+            ) : null
+          }
+        />
+        {persisted.customFonts.map((f, idx) => (
+          <SettingItem
+            key={f.id}
+            title={f.name}
+            summary="本地导入字体"
+            icon="font_download"
+            position={idx === persisted.customFonts.length - 1 ? 'LAST' : 'MIDDLE'}
+            onClick={() => setTheme((prev) => ({ ...prev, fontFamily: f.id, fontName: f.name }))}
+            trailing={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {theme.fontFamily === f.id && (
+                  <SymbolIcon name="check_circle" size={22} filled style={{ color: 'var(--md-sys-color-primary)' }} />
+                )}
+                <button
+                  type="button"
+                  className="plain-icon-btn"
+                  style={{ width: 34, height: 34, color: 'var(--md-sys-color-error)' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    updatePersisted((prev) => ({
+                      ...prev,
+                      customFonts: prev.customFonts.filter((x) => x.id !== f.id),
+                      theme:
+                        prev.theme.fontFamily === f.id
+                          ? { ...prev.theme, fontFamily: 'system', fontName: '系统默认' }
+                          : prev.theme,
+                    }));
+                  }}
+                >
+                  <SymbolIcon name="delete_outline" size={18} />
+                </button>
+              </div>
+            }
+          />
+        ))}
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const SpeechSettingsScreen: React.FC = () => {
+  const { persisted, updatePersisted, voices, speakText, stopSpeaking, speaking, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const sp = persisted.speech;
+
+  return (
+    <PageScaffold title="语音朗读 (TTS)" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="朗读" hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title="点击卡片自动朗读"
+          icon="volume_up"
+          position="FIRST"
+          checked={persisted.autoPlayback}
+          onChange={(v) => updatePersisted((prev) => ({ ...prev, autoPlayback: v }))}
+        />
+
+        <SettingItem title="发音人" icon="record_voice_over" position="LAST">
+          <select
+            className="m3e-select"
+            value={sp.voiceURI}
+            onChange={(e) => {
+              const uri = e.target.value;
+              const matched = voices.find((v) => v.voiceURI === uri);
+              updatePersisted((prev) => ({
+                ...prev,
+                speech: {
+                  ...prev.speech,
+                  voiceURI: uri,
+                  lang: matched?.lang || prev.speech.lang,
+                },
+              }));
+            }}
+          >
+            <option value="">自动选择系统默认语音</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+        </SettingItem>
+      </SettingsGroup>
+
+      <SettingsGroup title="语音参数" hasBackdrop={hasBackdrop}>
+        <SettingItem title="朗读语速" summary={`${sp.rate.toFixed(2)}×`} icon="speed" position="FIRST">
+          <DetentSlider
+            min={0.5}
+            max={2.0}
+            step={0.05}
+            defaultValue={1.0}
+            value={sp.rate}
+            onChange={(v) => updatePersisted((p) => ({ ...p, speech: { ...p.speech, rate: v } }))}
+          />
+        </SettingItem>
+        <SettingItem title="音调" summary={`${sp.pitch.toFixed(2)}`} icon="graphic_eq" position="MIDDLE">
+          <DetentSlider
+            min={0.5}
+            max={2.0}
+            step={0.05}
+            defaultValue={1.0}
+            value={sp.pitch}
+            onChange={(v) => updatePersisted((p) => ({ ...p, speech: { ...p.speech, pitch: v } }))}
+          />
+        </SettingItem>
+        <SettingItem title="朗读音量" summary={`${Math.round(sp.volume * 100)}%`} icon="volume_down" position="LAST">
+          <DetentSlider
+            min={0.1}
+            max={1.0}
+            step={0.05}
+            defaultValue={1.0}
+            value={sp.volume}
+            onChange={(v) => updatePersisted((p) => ({ ...p, speech: { ...p.speech, volume: v } }))}
+          />
+        </SettingItem>
+      </SettingsGroup>
+
+      <button
+        type="button"
+        className="m3e-btn m3e-btn-filled"
+        onClick={() =>
+          speaking ? stopSpeaking() : speakText('你好呀，我是 KIGTTS 随身对白框，一起合个影吧！')
+        }
+      >
+        <SymbolIcon name={speaking ? 'stop' : 'play_arrow'} size={20} />
+        <span>{speaking ? '停止试听' : '试听当前语音设置'}</span>
+      </button>
+    </PageScaffold>
+  );
+};
+
+export const RecognitionSettingsScreen: React.FC = () => {
+  const { persisted, updatePersisted, speechRecognitionSupported, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const rec = persisted.recognition;
+
+  return (
+    <PageScaffold title="语音识别" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup
+        title="聆听"
+        subtitle={speechRecognitionSupported ? undefined : '当前浏览器不支持语音识别'}
+        hasBackdrop={hasBackdrop}
+      >
+        <SettingItem title="识别语言" icon="translate" position="FIRST">
+          <select
+            className="m3e-select"
+            value={rec.lang}
+            onChange={(e) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, lang: e.target.value } }))}
+          >
+            <option value="zh-CN">中文（简体）</option>
+            <option value="zh-TW">中文（繁體）</option>
+            <option value="ja-JP">日本語</option>
+            <option value="ko-KR">한국어</option>
+            <option value="en-US">English (US)</option>
+          </select>
+        </SettingItem>
+        <ToggleSetting
+          title="连续聆听"
+          icon="all_inclusive"
+          position="MIDDLE"
+          checked={rec.continuous}
+          onChange={(v) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, continuous: v } }))}
+        />
+        <ToggleSetting
+          title="仅显示最终结果"
+          icon="check_circle"
+          position="MIDDLE"
+          checked={rec.finalOnly}
+          onChange={(v) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, finalOnly: v } }))}
+        />
+        <SettingItem title="聆听字幕字号" summary={`${Math.round(rec.captionTextSize)}px`} icon="format_size" position="LAST">
+          <DetentSlider
+            min={14}
+            max={44}
+            step={1}
+            defaultValue={20}
+            value={rec.captionTextSize}
+            onChange={(v) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, captionTextSize: v } }))}
+          />
+        </SettingItem>
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const FeedbackSettingsScreen: React.FC = () => {
+  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+
+  return (
+    <PageScaffold title="操作反馈" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="交互反馈" hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title="触感反馈"
+          icon="vibration"
+          position="FIRST"
+          checked={persisted.feedback.hapticsEnabled}
+          onChange={(v) =>
+            updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, hapticsEnabled: v } }))
+          }
+        />
+        <SettingItem title="展示媒体时快捷栏" icon="view_agenda" position="LAST">
+          <SegmentedChoice<'KEEP' | 'PEEK' | 'COLLAPSE'>
+            value={persisted.feedback.mediaQuickTextCollapse}
+            onChange={(m) =>
+              updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, mediaQuickTextCollapse: m } }))
+            }
+            options={[
+              { value: 'KEEP', label: '保持现状' },
+              { value: 'PEEK', label: '单行露出' },
+              { value: 'COLLAPSE', label: '自动收起' },
+            ]}
+          />
+        </SettingItem>
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+const GESTURE_SHAPES: { id: GestureShapeId; label: string }[] = [
+  { id: 'm_shape', label: 'M 形' },
+  { id: 'w_shape', label: 'W 形' },
+  { id: 'z_shape', label: 'Z 形' },
+  { id: 'lightning', label: '闪电' },
+];
+
+export const QuickActionsScreen: React.FC = () => {
+  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const qa = persisted.quickActions;
+
+  return (
+    <PageScaffold title="快捷操作" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="字幕手势" hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title="启用字幕手势"
+          icon="gesture"
+          position={qa.gesturesEnabled ? 'FIRST' : 'SINGLE'}
+          checked={qa.gesturesEnabled}
+          onChange={(v) =>
+            updatePersisted((p) => ({ ...p, quickActions: { ...p.quickActions, gesturesEnabled: v } }))
+          }
+        />
+        {qa.gesturesEnabled &&
+          GESTURE_SHAPES.map((g, idx) => (
+            <SettingItem
+              key={g.id}
+              title={g.label}
+              position={idx === GESTURE_SHAPES.length - 1 ? 'LAST' : 'MIDDLE'}
+            >
+              <select
+                className="m3e-select"
+                value={qa.gestureBindings[g.id] || ''}
+                onChange={(e) =>
+                  updatePersisted((p) => ({
+                    ...p,
+                    quickActions: {
+                      ...p.quickActions,
+                      gestureBindings: { ...p.quickActions.gestureBindings, [g.id]: e.target.value },
+                    },
+                  }))
+                }
+              >
+                <option value="">未绑定</option>
+                {persisted.phrases.map((ph) => (
+                  <option key={ph.id} value={ph.id}>
+                    [{ph.category}] {ph.title || ph.text.slice(0, 18)}
+                  </option>
+                ))}
+              </select>
+            </SettingItem>
+          ))}
+      </SettingsGroup>
+
+      <SettingsGroup title="快捷键" hasBackdrop={hasBackdrop}>
+        <SettingItem title="相机快门" summary="Space" icon="keyboard" position="FIRST" />
+        <SettingItem title="退出全屏 / 编辑" summary="Esc" icon="keyboard_return" position="LAST" />
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const CameraSettingsScreen: React.FC = () => {
+  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const cam = persisted.camera;
+
+  return (
+    <PageScaffold title="相机设置" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="拍摄" hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title="快门声音"
+          icon="volume_up"
+          position="FIRST"
+          checked={cam.shutterSound}
+          onChange={(v) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, shutterSound: v } }))}
+        />
+        <ToggleSetting
+          title="辅助线"
+          icon="grid_on"
+          position="MIDDLE"
+          checked={cam.showGrid}
+          onChange={(v) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, showGrid: v } }))}
+        />
+        <ToggleSetting
+          title="前置镜像"
+          icon="flip"
+          position="LAST"
+          checked={cam.mirrorFront}
+          onChange={(v) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, mirrorFront: v } }))}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="默认拍摄参数" hasBackdrop={hasBackdrop}>
+        <SettingItem title="默认画幅" icon="aspect_ratio" position="FIRST">
+          <SegmentedChoice<CameraAspect>
+            value={cam.aspect}
+            onChange={(a) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: a } }))}
+            options={[
+              { value: '3:4', label: '3:4' },
+              { value: '4:3', label: '4:3' },
+              { value: '1:1', label: '1:1' },
+              { value: '16:9', label: '16:9' },
+              { value: 'FULL', label: '全屏' },
+            ]}
+          />
+        </SettingItem>
+        <SettingItem title="默认滤镜" icon="auto_fix_high" position="MIDDLE">
+          <select
+            className="m3e-select"
+            value={cam.defaultFilter}
+            onChange={(e) =>
+              updatePersisted((p) => ({ ...p, camera: { ...p.camera, defaultFilter: e.target.value as PhotoFilterId } }))
+            }
+          >
+            {PHOTO_FILTERS.map((f) => (
+              <option key={f.id} value={f.id}>{f.fallbackName}</option>
+            ))}
+          </select>
+        </SettingItem>
+        <SettingItem title="默认水印" icon="branding_watermark" position="LAST">
+          <SegmentedChoice<WatermarkStyle>
+            value={cam.watermark}
+            onChange={(w) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: w } }))}
+            options={[
+              { value: 'NONE', label: '无' },
+              { value: 'STANDARD', label: '标准' },
+              { value: 'CLASSIC', label: '经典' },
+              { value: 'CHECK_IN', label: '打卡' },
+            ]}
+          />
+        </SettingItem>
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const BackupRestoreScreen: React.FC = () => {
+  const { persisted, updatePersisted, exportFullBackup, importFullBackup, navigateBack, backgroundUrl, showToast } = useApp();
+  const { t } = useI18n();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+
+  const [presetPickerOpen, setPresetPickerOpen] = useState(false);
+  const presetGroups = useMemo(() => buildLocalizedPresets(t), [t]);
+  const [pickedIds, setPickedIds] = useState<string[]>(['general', 'photo']);
+
+  // Native .kigcards export selection state
+  const [exportPickerOpen, setExportPickerOpen] = useState(false);
+  const [exportSelectedCats, setExportSelectedCats] = useState<string[]>([]);
+  const [exportBusy, setExportBusy] = useState(false);
+
+  // Native .kigcards import preview state (`QuickTextBackup.kt`)
+  const [pendingArchive, setPendingArchive] = useState<InspectedQuickCardsArchive | null>(null);
+  const [importSelectedGroupIds, setImportSelectedGroupIds] = useState<string[]>([]);
+  const [importBusy, setImportBusy] = useState(false);
+
+  const openExportPicker = () => {
+    setExportSelectedCats(persisted.categories.map((c) => c.name));
+    setExportPickerOpen(true);
+  };
+
+  const handleConfirmExportKigcards = async () => {
+    if (exportSelectedCats.length === 0 || exportBusy) return;
+    setExportBusy(true);
+    try {
+      const zipBytes = await exportQuickCardsZip(
+        persisted.categories,
+        persisted.phrases,
+        exportSelectedCats,
+      );
+      const blob = new Blob([zipBytes.slice().buffer as ArrayBuffer], {
+        type: 'application/vnd.kigtts.quick-cards+zip',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = t('backup.quick_filename', undefined, 'KIGTTS-快捷文本.kigcard');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setExportPickerOpen(false);
+      showToast(t('backup.quick_exported', undefined, '快捷文本已导出'));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t('backup.export_failed', undefined, '导出失败'));
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handlePickQuickCardsOrBackup = async (file: File) => {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (isZipBytes(bytes) || /\.(kigcards|kigcard|zip)$/i.test(file.name)) {
+        const inspected = inspectQuickCardsZipBytes(bytes);
+        setPendingArchive(inspected);
+        setImportSelectedGroupIds(inspected.bundle.groups.map((g) => g.id));
+      } else {
+        await importFullBackup(file);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '无法解析所选文件');
+    }
+  };
+
+  const handleConfirmImportKigcards = async () => {
+    if (!pendingArchive || importSelectedGroupIds.length === 0 || importBusy) return;
+    setImportBusy(true);
+    try {
+      const { addedCategories, addedPhrases, importedMediaCount } =
+        await materializeQuickCardsImport(
+          pendingArchive,
+          new Set(importSelectedGroupIds),
+          persisted.categories,
+        );
+      updatePersisted((prev) => ({
+        ...prev,
+        categories: [...prev.categories, ...addedCategories],
+        phrases: [...prev.phrases, ...addedPhrases],
+        selectedCategory: prev.selectedCategory || addedCategories[0]?.name || '',
+      }));
+      setPendingArchive(null);
+      showToast(
+        `已导入 ${addedCategories.length} 个分组、${addedPhrases.length} 张卡片${
+          importedMediaCount > 0 ? `及 ${importedMediaCount} 个附件` : ''
+        }`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导入快捷文本失败');
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const applySelectedPresets = () => {
+    const { categories, phrases } = materializePresetSelection(pickedIds, t, persisted.categories);
+    updatePersisted((prev) => ({
+      ...prev,
+      categories: [...prev.categories, ...categories],
+      phrases: [...prev.phrases, ...phrases],
+      selectedCategory: prev.selectedCategory || categories[0]?.name || '',
+    }));
+    setPresetPickerOpen(false);
+    showToast(`已追加 ${categories.length} 个分组、${phrases.length} 张预设卡片`);
+  };
+
+  return (
+    <PageScaffold title={t('settings.category.backup_restore', undefined, '备份与还原')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup
+        title={t('settings.category.backup_restore', undefined, '备份与还原')}
+        subtitle={t('backup.quick_resources', undefined, '所选分组的媒体附件会一并备份和还原；导入前可预览')}
+        hasBackdrop={hasBackdrop}
+      >
+        <SettingItem
+          title={t('backup.restore_data', undefined, '恢复备份数据')}
+          summary="自动识别网页版配置与快捷文本归档"
+          icon="file_download"
+          position="FIRST"
+          trailing={
+            <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 34, padding: '0 14px', fontSize: 13, cursor: 'pointer' }}>
+              <span>选择文件</span>
+              <input
+                type="file"
+                accept=".kigcards,.kigcard,.json,.zip,application/json,application/zip,application/octet-stream"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) handlePickQuickCardsOrBackup(f);
+                }}
+              />
+            </label>
+          }
+        />
+        <SettingItem
+          title={`${t('backup.config_export', undefined, '备份软件配置')}（网页版）`}
+          summary="导出外观、字体、字幕、名片等数据（暂时与客户端版本不互通）"
+          icon="settings_backup_restore"
+          position="MIDDLE"
+          onClick={exportFullBackup}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+        <SettingItem
+          title={t('backup.quick_export', undefined, '导出快捷文本')}
+          summary={t('backup.quick_export_hint', undefined, '选择要备份的分组')}
+          icon="file_upload"
+          position="MIDDLE"
+          onClick={openExportPicker}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+        <SettingItem
+          title={t('backup.restore_presets', undefined, '恢复预设快捷文本')}
+          summary={t('backup.restore_presets_hint', undefined, '追加选中的分组，同名分组会自动加编号')}
+          icon="settings_backup_restore"
+          position="LAST"
+          onClick={() => setPresetPickerOpen(true)}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+      </SettingsGroup>
+
+      {/* Export .kigcard group selector */}
+      <ModalDialog
+        open={exportPickerOpen}
+        title={t('backup.pick_export', undefined, '选择要导出的分组')}
+        onClose={() => setExportPickerOpen(false)}
+        actions={
+          <>
+            <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setExportPickerOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              disabled={exportSelectedCats.length === 0 || exportBusy}
+              onClick={handleConfirmExportKigcards}
+            >
+              {exportBusy ? '导出中…' : `${t('backup.export', undefined, '导出')} (${exportSelectedCats.length})`}
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {persisted.categories.map((cat) => {
+            const on = exportSelectedCats.includes(cat.name);
+            const count = persisted.phrases.filter((p) => p.category === cat.name).length;
+            return (
+              <label
+                key={cat.name}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'var(--md-sys-color-surface-container-low)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={(e) =>
+                    setExportSelectedCats((prev) =>
+                      e.target.checked ? [...prev, cat.name] : prev.filter((x) => x !== cat.name),
+                    )
+                  }
+                  style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
+                />
+                <SymbolIcon name={cat.icon} size={20} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{cat.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    {count} 张卡片
+                  </div>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </ModalDialog>
+
+      {/* Import .kigcards group preview & selector */}
+      <ModalDialog
+        open={pendingArchive !== null}
+        title="选择要导入的快捷文本分组"
+        onClose={() => !importBusy && setPendingArchive(null)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-text"
+              disabled={importBusy}
+              onClick={() => setPendingArchive(null)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              disabled={importSelectedGroupIds.length === 0 || importBusy}
+              onClick={handleConfirmImportKigcards}
+            >
+              {importBusy ? '导入中…' : `导入所选 (${importSelectedGroupIds.length})`}
+            </button>
+          </>
+        }
+      >
+        {pendingArchive && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)', marginBottom: 4 }}>
+              共识别到 {pendingArchive.bundle.groups.length} 个分组、{pendingArchive.bundle.entries.length} 张卡片
+              {(pendingArchive.bundle.media?.length ?? 0) > 0
+                ? `、${pendingArchive.bundle.media!.length} 个附件`
+                : ''}
+              。同名分组将自动添加序号后缀。
+            </div>
+            {pendingArchive.bundle.groups.map((g) => {
+              const on = importSelectedGroupIds.includes(g.id);
+              const count = pendingArchive.groupCounts[g.id] ?? 0;
+              return (
+                <label
+                  key={g.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 14,
+                    background: 'var(--md-sys-color-surface-container-low)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={(e) =>
+                      setImportSelectedGroupIds((prev) =>
+                        e.target.checked ? [...prev, g.id] : prev.filter((x) => x !== g.id),
+                      )
+                    }
+                    style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
+                  />
+                  <SymbolIcon name={nativeIconToSymbol(g.icon)} size={20} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 600, fontSize: 14 }}>{g.name}</div>
+                    <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                      {count} 张卡片
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={presetPickerOpen}
+        title="恢复官方快捷文本预设"
+        onClose={() => setPresetPickerOpen(false)}
+        actions={
+          <>
+            <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setPresetPickerOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              disabled={pickedIds.length === 0}
+              onClick={applySelectedPresets}
+            >
+              追加所选 ({pickedIds.length})
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {presetGroups.map((g) => {
+            const on = pickedIds.includes(g.id);
+            return (
+              <label
+                key={g.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 14,
+                  background: 'var(--md-sys-color-surface-container-low)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={(e) =>
+                    setPickedIds((prev) =>
+                      e.target.checked ? [...prev, g.id] : prev.filter((x) => x !== g.id),
+                    )
+                  }
+                  style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
+                />
+                <SymbolIcon name={g.icon} size={20} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{g.name} ({g.phrases.length})</div>
+                  <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    {g.phrases.slice(0, 3).map((p) => p.title).join(' · ')}
+                  </div>
+                </div>
+              </label>
+            );
+          })}
+        </div>
+      </ModalDialog>
+    </PageScaffold>
+  );
+};
+
+export const AboutScreen: React.FC = () => {
+  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+  const [doc, setDoc] = useState<{ title: string; content: string } | null>(null);
+
+  const openDoc = async (title: string, path: string) => {
+    try {
+      const res = await fetch(path);
+      setDoc({ title, content: await res.text() });
+    } catch {
+      setDoc({ title, content: '读取文档失败。' });
+    }
+  };
+
+  return (
+    <PageScaffold title={t('settings.category.about', undefined, '关于')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: '8px 0 4px' }}>
+        <div style={{ height: 112, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <LogoHorizontal height={56} />
+        </div>
+        <div style={{ fontSize: 14.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
+          {t('about.tagline', undefined, '娃娃们的随身对白框')}
+        </div>
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--md-sys-color-primary)' }}>
+          1.0.2 Web Edition
+        </div>
+      </div>
+
+      <SettingsGroup title={t('about.legal', undefined, '法律与许可')} hasBackdrop={hasBackdrop}>
+        <SettingItem
+          title={t('settings.category.user_agreement', undefined, '用户协议')}
+          icon="description"
+          position="FIRST"
+          onClick={() => openDoc('用户协议', './assets/legal/user_agreement.md')}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+        <SettingItem
+          title={t('settings.category.privacy_policy', undefined, '隐私政策')}
+          icon="privacy_tip"
+          position="MIDDLE"
+          onClick={() => openDoc('隐私政策', './assets/legal/privacy_policy.md')}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+        <SettingItem
+          title={t('about.licenses', undefined, '开源许可')}
+          icon="article"
+          position="LAST"
+          onClick={() => openDoc('开源许可 (MIT)', './assets/legal/app-license.txt')}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title={t('about.help_feedback', undefined, '帮助与反馈')} hasBackdrop={hasBackdrop}>
+        <SettingItem
+          title={t('about.website', undefined, '官方网站')}
+          summary="kigtts.lhtstudio.com"
+          icon="language"
+          position="FIRST"
+          onClick={() => window.open('https://kigtts.lhtstudio.com', '_blank', 'noopener')}
+          trailing={<SymbolIcon name="open_in_new" size={20} />}
+        />
+        <SettingItem
+          title={t('about.project_home', undefined, '项目主页')}
+          summary="github.com/KIGTTS/KIGTTS-WebApp"
+          icon="code"
+          position="MIDDLE"
+          onClick={() => window.open('https://github.com/KIGTTS/KIGTTS-WebApp', '_blank', 'noopener')}
+          trailing={<SymbolIcon name="open_in_new" size={20} />}
+        />
+        <SettingItem
+          title="重新查看引导"
+          icon="replay"
+          position="LAST"
+          onClick={() => {
+            updatePersisted((p) => ({ ...p, onboardingDone: false }));
+          }}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+      </SettingsGroup>
+
+      {/* Interactive Mascot Footer matching AboutMascot.kt + OnboardingWelcomeArt.kt */}
+      <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0 6px' }}>
+        <WelcomeMascot maxWidth={420} inkScreen={persisted.theme.inkScreen} testId="about-mascot" />
+      </div>
+
+      <ModalDialog
+        open={doc !== null}
+        title={doc?.title}
+        onClose={() => setDoc(null)}
+        maxWidth={580}
+        actions={
+          <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setDoc(null)}>
+            关闭
+          </button>
+        }
+      >
+        <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13.5, margin: 0, lineHeight: 1.65 }}>
+          {doc?.content}
+        </pre>
+      </ModalDialog>
+    </PageScaffold>
+  );
+};

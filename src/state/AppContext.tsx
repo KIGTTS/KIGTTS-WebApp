@@ -1,0 +1,900 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AlbumPhoto,
+  CameraSettings,
+  CategoryItem,
+  CustomFontRecord,
+  Destination,
+  FeedbackSettings,
+  LedSettings,
+  MediaScaleMode,
+  PersonalProfile,
+  QuickActionSettings,
+  QuickPhrase,
+  RecognitionSettings,
+  SketchArtwork,
+  SpeechSettings,
+  SubtitleAppearance,
+  ThemeSettings,
+  UiLanguageCode,
+} from '../types/app';
+import {
+  applyThemeToDocument,
+  DEFAULT_THEME_SEED,
+  resolvePalette,
+} from '../theme/colorEngine';
+import {
+  blobToDataUrl,
+  clearAllMedia,
+  dataUrlToBlob,
+  deleteMediaRecord,
+  getMediaObjectUrl,
+  getMediaRecord,
+  listAllMedia,
+  revokeMediaObjectUrl,
+  saveMediaBlob,
+} from '../storage/db';
+import { DEFAULT_PRESET_IDS } from '../data/presets';
+
+const STORAGE_KEY = 'kigtts_web_state_v1';
+
+export const DEFAULT_THEME: ThemeSettings = {
+  seed: DEFAULT_THEME_SEED,
+  contrast: 'DEFAULT',
+  deeperDark: false,
+  cornerLevel: 'LARGE',
+  mode: 'SYSTEM',
+  colorSource: 'CUSTOM',
+  backgroundId: null,
+  backgroundDim: 0.35,
+  backgroundSeed: null,
+  secondaryPageBackground: true,
+  fontFamily: 'system',
+  fontName: '系统默认',
+  fontWeight: 400,
+  fontBold: false,
+  inkScreen: false,
+};
+
+export const DEFAULT_SUBTITLE_APPEARANCE: SubtitleAppearance = {
+  bold: false,
+  alignment: 'CENTER',
+  richTextEditing: true,
+  reducedMotion: false,
+  displayReflow: true,
+  customWeight: null,
+};
+
+export const DEFAULT_LED: LedSettings = {
+  enabled: false,
+  foreground: '#FFFFFF',
+  background: '#08090A',
+  dotSize: 0.78,
+  pitch: 10,
+  glow: 0.45,
+  squareDots: false,
+  scroll: false,
+  speed: 95,
+};
+
+export const DEFAULT_SPEECH: SpeechSettings = {
+  voiceURI: '',
+  rate: 1.0,
+  pitch: 1.0,
+  volume: 1.0,
+  lang: 'zh-CN',
+};
+
+export const DEFAULT_RECOGNITION: RecognitionSettings = {
+  lang: 'zh-CN',
+  continuous: true,
+  finalOnly: false,
+  captionTextSize: 20,
+};
+
+export const DEFAULT_FEEDBACK: FeedbackSettings = {
+  hapticsEnabled: true,
+  mediaQuickTextCollapse: 'KEEP',
+};
+
+export const DEFAULT_QUICK_ACTIONS: QuickActionSettings = {
+  gesturesEnabled: false,
+  gestureBindings: {
+    m_shape: '',
+    w_shape: '',
+    z_shape: '',
+    lightning: '',
+  },
+};
+
+export const DEFAULT_CAMERA: CameraSettings = {
+  shutterSound: true,
+  showGrid: true,
+  mirrorFront: true,
+  aspect: '3:4',
+  watermark: 'NONE',
+  defaultFilter: 'ORIGINAL',
+  timerSeconds: 0,
+};
+
+export function normalizeSubtitlePlaceholder(value: string): string {
+  const cleaned = value.replace(/\u0000/g, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const chars = Array.from(cleaned);
+  return chars.slice(0, 200).join('');
+}
+
+export interface PersistedState {
+  onboardingDone: boolean;
+  language: UiLanguageCode;
+  theme: ThemeSettings;
+  subtitleAppearance: SubtitleAppearance;
+  subtitleSizePercent: number;
+  /** null = use localized default ("点击输入文字"); explicit "" = hide placeholder ("不显示") */
+  subtitlePlaceholder: string | null;
+  subtitlePlaceholderCustomized?: boolean;
+  lastExpandedPanelHeight?: number;
+  panelColumns?: number;
+  autoPlayback: boolean;
+  led: LedSettings;
+  categories: CategoryItem[];
+  phrases: QuickPhrase[];
+  selectedCategory: string;
+  speech: SpeechSettings;
+  recognition: RecognitionSettings;
+  feedback: FeedbackSettings;
+  quickActions: QuickActionSettings;
+  camera: CameraSettings;
+  profile: PersonalProfile | null;
+  favorites: PersonalProfile[];
+  sketchDraft: SketchArtwork | null;
+  sketchGallery: SketchArtwork[];
+  albumPhotos: AlbumPhoto[];
+  customFonts: CustomFontRecord[];
+}
+
+function loadPersisted(): PersistedState {
+  const fallback: PersistedState = {
+    onboardingDone: false,
+    language: 'system',
+    theme: DEFAULT_THEME,
+    subtitleAppearance: DEFAULT_SUBTITLE_APPEARANCE,
+    subtitleSizePercent: 3800 / 393, // ~9.67% exact 1.0.2 default
+    subtitlePlaceholder: null,
+    subtitlePlaceholderCustomized: false,
+    lastExpandedPanelHeight: 184,
+    panelColumns: 1,
+    autoPlayback: false,
+    led: DEFAULT_LED,
+    categories: [],
+    phrases: [],
+    selectedCategory: '',
+    speech: DEFAULT_SPEECH,
+    recognition: DEFAULT_RECOGNITION,
+    feedback: DEFAULT_FEEDBACK,
+    quickActions: DEFAULT_QUICK_ACTIONS,
+    camera: DEFAULT_CAMERA,
+    profile: null,
+    favorites: [],
+    sketchDraft: null,
+    sketchGallery: [],
+    albumPhotos: [],
+    customFonts: [],
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    // Migrate pre-v2 empty string default to null unless explicitly customized
+    const migratedPlaceholder =
+      parsed.subtitlePlaceholderCustomized
+        ? parsed.subtitlePlaceholder ?? ''
+        : parsed.subtitlePlaceholder && parsed.subtitlePlaceholder.trim() !== ''
+        ? parsed.subtitlePlaceholder
+        : null;
+    // Clear untouched legacy fake template profile ("KIGTTS 娃娘" / "flower") to match clean 1.0.2 empty default
+    const rawProfile = parsed.profile ?? null;
+    const isUntouchedLegacyFake =
+      rawProfile &&
+      rawProfile.nickname === 'KIGTTS 娃娘' &&
+      rawProfile.bio === '套上头壳，一起集邮扩列吧！' &&
+      rawProfile.avatarFrame === 'flower' &&
+      !rawProfile.avatarId &&
+      !rawProfile.backgroundId;
+    return {
+      ...fallback,
+      ...parsed,
+      profile: isUntouchedLegacyFake ? null : rawProfile,
+      subtitlePlaceholder: migratedPlaceholder,
+      theme: { ...DEFAULT_THEME, ...(parsed.theme ?? {}) },
+      subtitleAppearance: { ...DEFAULT_SUBTITLE_APPEARANCE, ...(parsed.subtitleAppearance ?? {}) },
+      led: { ...DEFAULT_LED, ...(parsed.led ?? {}) },
+      speech: { ...DEFAULT_SPEECH, ...(parsed.speech ?? {}) },
+      recognition: { ...DEFAULT_RECOGNITION, ...(parsed.recognition ?? {}) },
+      feedback: { ...DEFAULT_FEEDBACK, ...(parsed.feedback ?? {}) },
+      quickActions: {
+        ...DEFAULT_QUICK_ACTIONS,
+        ...(parsed.quickActions ?? {}),
+        gestureBindings: {
+          ...DEFAULT_QUICK_ACTIONS.gestureBindings,
+          ...(parsed.quickActions?.gestureBindings ?? {}),
+        },
+      },
+      camera: { ...DEFAULT_CAMERA, ...(parsed.camera ?? {}) },
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export interface ActiveMediaCard {
+  phraseId: string;
+  type: QuickPhrase['type'];
+  title: string;
+  mediaId?: string | null;
+  webUrl?: string;
+  webHtml?: string;
+  autoPlay: boolean;
+}
+
+export interface AppContextValue {
+  // Persisted
+  persisted: PersistedState;
+  updatePersisted: (updater: (prev: PersistedState) => PersistedState) => void;
+  setTheme: (next: ThemeSettings | ((prev: ThemeSettings) => ThemeSettings)) => void;
+  setSubtitleAppearance: (next: SubtitleAppearance | ((prev: SubtitleAppearance) => SubtitleAppearance)) => void;
+  setLed: (next: LedSettings | ((prev: LedSettings) => LedSettings)) => void;
+  setLanguage: (lang: UiLanguageCode) => void;
+  // Navigation
+  destination: Destination;
+  navigate: (dest: Destination) => void;
+  navigateBack: () => void;
+  // Live home state
+  subtitleText: string;
+  setSubtitleText: (t: string) => void;
+  subtitleHtml: string;
+  setSubtitleHtml: (h: string) => void;
+  subtitleFlipped: boolean;
+  setSubtitleFlipped: React.Dispatch<React.SetStateAction<boolean>>;
+  subtitleFullscreen: boolean;
+  setSubtitleFullscreen: React.Dispatch<React.SetStateAction<boolean>>;
+  activeMedia: ActiveMediaCard | null;
+  setActiveMedia: (m: ActiveMediaCard | null) => void;
+  mediaScale: MediaScaleMode;
+  setMediaScale: (s: MediaScaleMode) => void;
+  // Quick text panel & triggers
+  triggerPhrase: (phrase: QuickPhrase) => void;
+  // Speech (TTS)
+  voices: SpeechSynthesisVoice[];
+  speaking: boolean;
+  speakText: (text?: string) => void;
+  stopSpeaking: () => void;
+  // Recognition (ASR / Listening)
+  speechRecognitionSupported: boolean;
+  captionsVisible: boolean;
+  setCaptionsVisible: (v: boolean) => void;
+  listening: boolean;
+  transcript: string;
+  interimTranscript: string;
+  toggleListening: (mode?: 'captions' | 'subtitle') => void;
+  stopListening: () => void;
+  clearTranscript: () => void;
+  // Theme background image URL
+  backgroundUrl: string | null;
+  systemDark: boolean;
+  // Toast & haptics
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+  haptic: (pattern?: number | number[]) => void;
+  // Backup & Reset
+  exportFullBackup: () => Promise<void>;
+  importFullBackup: (file: File) => Promise<void>;
+  clearWebData: () => Promise<void>;
+  // Shared card import prompt from URL hash
+  incomingSharedCard: PersonalProfile | null;
+  dismissIncomingCard: () => void;
+  saveIncomingCard: () => void;
+  // Helper for onboarding skip
+  completeOnboardingWithPresets: (
+    presetIds: string[],
+    categories: CategoryItem[],
+    phrases: QuickPhrase[],
+  ) => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted());
+  const [stack, setStack] = useState<Destination[]>([{ name: 'home' }]);
+  const destination = stack[stack.length - 1];
+
+  const [systemDark, setSystemDark] = useState(() =>
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false,
+  );
+  const [backgroundUrl, setBackgroundUrl] = useState<string | null>(null);
+
+  // Live home editor state
+  const [subtitleText, setSubtitleText] = useState('');
+  const [subtitleHtml, setSubtitleHtml] = useState('');
+  const [subtitleFlipped, setSubtitleFlipped] = useState(false);
+  const [subtitleFullscreen, setSubtitleFullscreen] = useState(false);
+  const [activeMedia, setActiveMedia] = useState<ActiveMediaCard | null>(null);
+  const [mediaScale, setMediaScale] = useState<MediaScaleMode>('FIT');
+
+  // TTS state
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [speaking, setSpeaking] = useState(false);
+
+  // ASR state
+  const [captionsVisible, setCaptionsVisible] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const recognitionRef = useRef<any>(null);
+  const listeningModeRef = useRef<'captions' | 'subtitle'>('captions');
+  const shouldKeepListeningRef = useRef(false);
+
+  // Toast
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  // Shared incoming card via URL hash
+  const [incomingSharedCard, setIncomingSharedCard] = useState<PersonalProfile | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(null), msg.length > 40 ? 3400 : 2200);
+  }, []);
+
+  const haptic = useCallback(
+    (pattern: number | number[] = 12) => {
+      if (!persisted.feedback.hapticsEnabled) return;
+      try {
+        navigator.vibrate?.(pattern);
+      } catch {
+        // ignore
+      }
+    },
+    [persisted.feedback.hapticsEnabled],
+  );
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+    } catch {
+      // storage quota full
+    }
+  }, [persisted]);
+
+  // Listen to OS dark mode changes
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    if (!mq) return;
+    const handler = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  // Load custom fonts stored in IndexedDB
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      for (const f of persisted.customFonts) {
+        const rec = await getMediaRecord(f.mediaId);
+        if (!rec || cancelled) continue;
+        try {
+          const buf = await rec.blob.arrayBuffer();
+          const face = new FontFace(f.family, buf);
+          await face.load();
+          document.fonts.add(face);
+        } catch {
+          // ignore broken font
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [persisted.customFonts]);
+
+  // Resolve and apply Material 3 Expressive theme
+  useEffect(() => {
+    const palette = resolvePalette(persisted.theme, systemDark);
+    const customFont =
+      persisted.theme.fontFamily !== 'system'
+        ? persisted.customFonts.find((f) => f.id === persisted.theme.fontFamily)?.family ||
+          persisted.theme.fontFamily
+        : undefined;
+    applyThemeToDocument(
+      persisted.theme,
+      palette,
+      persisted.subtitleAppearance.reducedMotion,
+      customFont ? `"${customFont}"` : undefined,
+    );
+  }, [persisted.theme, persisted.subtitleAppearance.reducedMotion, persisted.customFonts, systemDark]);
+
+  // Load background image URL from IndexedDB
+  useEffect(() => {
+    let active = true;
+    if (!persisted.theme.backgroundId || persisted.theme.inkScreen) {
+      setBackgroundUrl(null);
+      return;
+    }
+    getMediaObjectUrl(persisted.theme.backgroundId).then((url) => {
+      if (active) setBackgroundUrl(url);
+    });
+    return () => {
+      active = false;
+    };
+  }, [persisted.theme.backgroundId, persisted.theme.inkScreen]);
+
+  // Load browser TTS voices
+  useEffect(() => {
+    if (!('speechSynthesis' in window)) return;
+    const loadVoices = () => {
+      const list = window.speechSynthesis.getVoices();
+      if (list.length) setVoices(list);
+    };
+    loadVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices);
+    };
+  }, []);
+
+  // Parse incoming shared card from URL hash (#card=base64json)
+  useEffect(() => {
+    const checkHash = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith('#card=')) return;
+      try {
+        const b64 = decodeURIComponent(hash.slice(6));
+        const bin = atob(b64);
+        const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+        const json = new TextDecoder().decode(bytes);
+        const parsed = JSON.parse(json) as PersonalProfile;
+        if (parsed && typeof parsed.nickname === 'string') {
+          setIncomingSharedCard(parsed);
+        }
+      } catch {
+        // invalid hash
+      }
+    };
+    checkHash();
+    window.addEventListener('hashchange', checkHash);
+    return () => window.removeEventListener('hashchange', checkHash);
+  }, []);
+
+  const updatePersisted = useCallback((updater: (prev: PersistedState) => PersistedState) => {
+    setPersisted(updater);
+  }, []);
+
+  const setTheme = useCallback(
+    (next: ThemeSettings | ((prev: ThemeSettings) => ThemeSettings)) => {
+      setPersisted((prev) => ({
+        ...prev,
+        theme: typeof next === 'function' ? next(prev.theme) : next,
+      }));
+    },
+    [],
+  );
+
+  const setSubtitleAppearance = useCallback(
+    (next: SubtitleAppearance | ((prev: SubtitleAppearance) => SubtitleAppearance)) => {
+      setPersisted((prev) => ({
+        ...prev,
+        subtitleAppearance: typeof next === 'function' ? next(prev.subtitleAppearance) : next,
+      }));
+    },
+    [],
+  );
+
+  const setLed = useCallback((next: LedSettings | ((prev: LedSettings) => LedSettings)) => {
+    setPersisted((prev) => ({
+      ...prev,
+      led: typeof next === 'function' ? next(prev.led) : next,
+    }));
+  }, []);
+
+  const setLanguage = useCallback((lang: UiLanguageCode) => {
+    setPersisted((prev) => ({ ...prev, language: lang }));
+  }, []);
+
+  const navigate = useCallback((dest: Destination) => {
+    haptic(8);
+    setStack((prev) => [...prev, dest]);
+  }, [haptic]);
+
+  const navigateBack = useCallback(() => {
+    haptic(8);
+    setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, [haptic]);
+
+  // TTS playback
+  const stopSpeaking = useCallback(() => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  }, []);
+
+  const speakText = useCallback(
+    (overrideText?: string) => {
+      const target = (overrideText ?? subtitleText).trim();
+      if (!target) return;
+      if (!('speechSynthesis' in window)) {
+        showToast('当前浏览器不支持内置语音合成 (Web Speech API)');
+        return;
+      }
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(target);
+      utter.rate = persisted.speech.rate;
+      utter.pitch = persisted.speech.pitch;
+      utter.volume = persisted.speech.volume;
+      utter.lang = persisted.speech.lang || 'zh-CN';
+      if (persisted.speech.voiceURI) {
+        const matched = voices.find((v) => v.voiceURI === persisted.speech.voiceURI);
+        if (matched) utter.voice = matched;
+      }
+      utter.onstart = () => setSpeaking(true);
+      utter.onend = () => setSpeaking(false);
+      utter.onerror = () => setSpeaking(false);
+      setSpeaking(true);
+      window.speechSynthesis.speak(utter);
+    },
+    [subtitleText, persisted.speech, voices, showToast],
+  );
+
+  // Trigger quick phrase card
+  const triggerPhrase = useCallback(
+    (phrase: QuickPhrase) => {
+      haptic(10);
+      if (phrase.type === 'MEDIA' || phrase.type === 'PAGE' || phrase.type === 'AUDIO') {
+        setActiveMedia({
+          phraseId: phrase.id,
+          type: phrase.type,
+          title: phrase.title || phrase.text,
+          mediaId: phrase.mediaId,
+          webUrl: phrase.webUrl,
+          webHtml: phrase.webHtml,
+          autoPlay: phrase.autoPlay,
+        });
+        if (phrase.type === 'AUDIO' && phrase.text) {
+          setSubtitleText(phrase.text);
+          setSubtitleHtml(phrase.richHtml || '');
+        }
+      } else {
+        setActiveMedia(null);
+        setSubtitleText(phrase.text);
+        setSubtitleHtml(phrase.richHtml || '');
+        if (persisted.autoPlayback) {
+          speakText(phrase.text);
+        }
+      }
+    },
+    [haptic, persisted.autoPlayback, speakText],
+  );
+
+  // Web Speech Recognition
+  const speechRecognitionSupported = useMemo(() => {
+    const w = window as any;
+    return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
+  }, []);
+
+  const stopListening = useCallback(() => {
+    shouldKeepListeningRef.current = false;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ignore
+    }
+    recognitionRef.current = null;
+    setListening(false);
+    setInterimTranscript('');
+  }, []);
+
+  const startRecognitionSession = useCallback(
+    (mode: 'captions' | 'subtitle') => {
+      const w = window as any;
+      const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+      if (!Ctor) {
+        showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge）');
+        return;
+      }
+      listeningModeRef.current = mode;
+      shouldKeepListeningRef.current = true;
+      if (mode === 'captions') setCaptionsVisible(true);
+
+      const rec = new Ctor();
+      rec.lang = persisted.recognition.lang || 'zh-CN';
+      rec.continuous = persisted.recognition.continuous;
+      rec.interimResults = !persisted.recognition.finalOnly;
+
+      rec.onstart = () => setListening(true);
+      rec.onresult = (event: any) => {
+        let finalChunk = '';
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = res[0]?.transcript ?? '';
+          if (res.isFinal) {
+            finalChunk += text;
+          } else {
+            interim += text;
+          }
+        }
+        if (listeningModeRef.current === 'subtitle') {
+          if (finalChunk) {
+            setSubtitleText((prev) => (prev ? `${prev}${finalChunk}` : finalChunk));
+          }
+          setInterimTranscript(interim);
+        } else {
+          if (finalChunk) {
+            setTranscript((prev) => (prev ? `${prev}\n${finalChunk.trim()}` : finalChunk.trim()));
+          }
+          setInterimTranscript(interim);
+        }
+      };
+      rec.onerror = (e: any) => {
+        if (e.error === 'not-allowed') {
+          showToast('麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限');
+          shouldKeepListeningRef.current = false;
+          setListening(false);
+        } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          showToast(`语音识别中断：${e.error}`);
+        }
+      };
+      rec.onend = () => {
+        if (shouldKeepListeningRef.current && persisted.recognition.continuous) {
+          try {
+            rec.start();
+          } catch {
+            setListening(false);
+            shouldKeepListeningRef.current = false;
+          }
+        } else {
+          setListening(false);
+          setInterimTranscript('');
+        }
+      };
+
+      recognitionRef.current = rec;
+      try {
+        rec.start();
+      } catch {
+        setListening(false);
+      }
+    },
+    [persisted.recognition, showToast],
+  );
+
+  const toggleListening = useCallback(
+    (mode: 'captions' | 'subtitle' = 'captions') => {
+      haptic(12);
+      if (listening) {
+        stopListening();
+      } else {
+        startRecognitionSession(mode);
+      }
+    },
+    [haptic, listening, stopListening, startRecognitionSession],
+  );
+
+  const clearTranscript = useCallback(() => {
+    setTranscript('');
+    setInterimTranscript('');
+  }, []);
+
+  // Full backup & restore (including IndexedDB blobs as base64 data URLs)
+  const exportFullBackup = useCallback(async () => {
+    const allMedia = await listAllMedia();
+    const encodedMedia = await Promise.all(
+      allMedia.map(async (m) => ({
+        id: m.id,
+        kind: m.kind,
+        name: m.name,
+        mimeType: m.mimeType,
+        createdAt: m.createdAt,
+        dataUrl: await blobToDataUrl(m.blob),
+      })),
+    );
+    const payload = {
+      format: 'kigtts-web-backup',
+      version: '1.0.2',
+      exportedAt: Date.now(),
+      state: persisted,
+      media: encodedMedia,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kigtts-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('备份已导出');
+  }, [persisted, showToast]);
+
+  const importFullBackup = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (data.format !== 'kigtts-web-backup' || !data.state) {
+          showToast('无法识别的备份文件格式');
+          return;
+        }
+        if (Array.isArray(data.media)) {
+          for (const item of data.media) {
+            if (item.id && item.dataUrl) {
+              const blob = dataUrlToBlob(item.dataUrl);
+              await saveMediaBlob(blob, item.kind || 'IMAGE', item.name || item.id, item.id);
+              revokeMediaObjectUrl(item.id);
+            }
+          }
+        }
+        setPersisted((prev) => ({
+          ...prev,
+          ...data.state,
+          onboardingDone: true,
+        }));
+        showToast('备份还原成功');
+      } catch {
+        showToast('备份解析失败，请检查文件');
+      }
+    },
+    [showToast],
+  );
+
+  const clearWebData = useCallback(async () => {
+    await clearAllMedia();
+    localStorage.removeItem(STORAGE_KEY);
+    setPersisted((prev) => ({
+      ...loadPersisted(),
+      onboardingDone: true,
+      categories: prev.categories,
+      phrases: prev.phrases,
+      selectedCategory: prev.selectedCategory,
+    }));
+    showToast('网页缓存与媒体数据已清除');
+  }, [showToast]);
+
+  const dismissIncomingCard = useCallback(() => {
+    setIncomingSharedCard(null);
+    if (window.location.hash.startsWith('#card=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  const saveIncomingCard = useCallback(() => {
+    if (!incomingSharedCard) return;
+    setPersisted((prev) => {
+      const exists = prev.favorites.some((f) => f.id === incomingSharedCard.id);
+      const nextFavs = exists
+        ? prev.favorites.map((f) => (f.id === incomingSharedCard.id ? incomingSharedCard : f))
+        : [incomingSharedCard, ...prev.favorites];
+      return { ...prev, favorites: nextFavs };
+    });
+    showToast(`已将「${incomingSharedCard.nickname}」收进扩列收藏夹`);
+    dismissIncomingCard();
+  }, [incomingSharedCard, dismissIncomingCard, showToast]);
+
+  const completeOnboardingWithPresets = useCallback(
+    (_presetIds: string[], categories: CategoryItem[], phrases: QuickPhrase[]) => {
+      setPersisted((prev) => ({
+        ...prev,
+        onboardingDone: true,
+        categories: categories.length > 0 ? categories : prev.categories,
+        phrases: phrases.length > 0 ? phrases : prev.phrases,
+        selectedCategory: categories[0]?.name || prev.selectedCategory,
+      }));
+    },
+    [],
+  );
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      persisted,
+      updatePersisted,
+      setTheme,
+      setSubtitleAppearance,
+      setLed,
+      setLanguage,
+      destination,
+      navigate,
+      navigateBack,
+      subtitleText,
+      setSubtitleText,
+      subtitleHtml,
+      setSubtitleHtml,
+      subtitleFlipped,
+      setSubtitleFlipped,
+      subtitleFullscreen,
+      setSubtitleFullscreen,
+      activeMedia,
+      setActiveMedia,
+      mediaScale,
+      setMediaScale,
+      triggerPhrase,
+      voices,
+      speaking,
+      speakText,
+      stopSpeaking,
+      speechRecognitionSupported,
+      captionsVisible,
+      setCaptionsVisible,
+      listening,
+      transcript,
+      interimTranscript,
+      toggleListening,
+      stopListening,
+      clearTranscript,
+      backgroundUrl,
+      systemDark,
+      toastMessage,
+      showToast,
+      haptic,
+      exportFullBackup,
+      importFullBackup,
+      clearWebData,
+      incomingSharedCard,
+      dismissIncomingCard,
+      saveIncomingCard,
+      completeOnboardingWithPresets,
+    }),
+    [
+      persisted,
+      updatePersisted,
+      setTheme,
+      setSubtitleAppearance,
+      setLed,
+      setLanguage,
+      destination,
+      navigate,
+      navigateBack,
+      subtitleText,
+      subtitleHtml,
+      subtitleFlipped,
+      subtitleFullscreen,
+      activeMedia,
+      mediaScale,
+      triggerPhrase,
+      voices,
+      speaking,
+      speakText,
+      stopSpeaking,
+      speechRecognitionSupported,
+      captionsVisible,
+      listening,
+      transcript,
+      interimTranscript,
+      toggleListening,
+      stopListening,
+      clearTranscript,
+      backgroundUrl,
+      systemDark,
+      toastMessage,
+      showToast,
+      haptic,
+      exportFullBackup,
+      importFullBackup,
+      clearWebData,
+      incomingSharedCard,
+      dismissIncomingCard,
+      saveIncomingCard,
+      completeOnboardingWithPresets,
+    ],
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}
+
+export { DEFAULT_PRESET_IDS, deleteMediaRecord, getMediaObjectUrl, saveMediaBlob };

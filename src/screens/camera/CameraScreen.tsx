@@ -1,0 +1,3326 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useApp, getMediaObjectUrl, saveMediaBlob } from '../../state/AppContext';
+import type {
+  AlbumPhoto,
+  CameraAspect,
+  CameraMode,
+  PhotoFilterId,
+  PolaroidFormat,
+  WatermarkStyle,
+} from '../../types/app';
+import {
+  applyColorMatrixToCanvas,
+  BUILTIN_EXPRESSION_STICKERS,
+  PHOTO_FILTERS,
+  POLAROID_FORMATS,
+} from '../../data/presets';
+import { importAnyProfileFile } from '../../storage/profileCodec';
+import { DetentSlider, ModalDialog } from '../../components/M3Controls';
+import { SymbolIcon } from '../../components/BrandMark';
+
+type NativeAspect = '4:3' | '16:9' | '1:1' | 'FULL';
+type GridMode = 'OFF' | 'THIRDS' | 'SQUARE';
+type ProKey = 'EV' | 'SHUTTER' | 'ISO' | 'WB' | 'FOCUS';
+type PhotoEffectId = 'NONE' | 'VIGNETTE' | 'GRAIN' | 'ABERRATION' | 'BLOOM';
+
+const NATIVE_ASPECTS: { id: NativeAspect; label: string; longSide: number }[] = [
+  { id: '4:3', label: '4:3', longSide: 4 / 3 },
+  { id: '16:9', label: '16:9', longSide: 16 / 9 },
+  { id: '1:1', label: '1:1', longSide: 1 },
+  { id: 'FULL', label: '全屏', longSide: 0 },
+];
+
+const CAMERA_MODES: { id: CameraMode; label: string }[] = [
+  { id: 'SCAN', label: '扫码' },
+  { id: 'PRO', label: '专业' },
+  { id: 'VIDEO', label: '录像' },
+  { id: 'PHOTO', label: '拍照' },
+  { id: 'POLAROID', label: '拍立得' },
+];
+
+const TIMER_OPTIONS: (0 | 3 | 10)[] = [0, 3, 10];
+const GRID_OPTIONS: { id: GridMode; label: string }[] = [
+  { id: 'OFF', label: '关闭' },
+  { id: 'THIRDS', label: '三分线' },
+  { id: 'SQUARE', label: '方格' },
+];
+const WATERMARK_OPTIONS: { id: WatermarkStyle; label: string }[] = [
+  { id: 'NONE', label: '关闭' },
+  { id: 'STANDARD', label: '标准' },
+  { id: 'CLASSIC', label: '经典' },
+  { id: 'CHECK_IN', label: '打卡' },
+];
+const PHOTO_EFFECTS: { id: PhotoEffectId; label: string }[] = [
+  { id: 'NONE', label: '无' },
+  { id: 'VIGNETTE', label: '暗角' },
+  { id: 'GRAIN', label: '颗粒' },
+  { id: 'ABERRATION', label: '色差' },
+  { id: 'BLOOM', label: '柔光' },
+];
+
+const ZOOM_STOPS = [1, 2, 5];
+
+function normalizeAspect(a: CameraAspect): NativeAspect {
+  if (a === '16:9' || a === '1:1' || a === 'FULL') return a;
+  return '4:3';
+}
+
+function aspectRatioForViewport(aspect: NativeAspect, w: number, h: number): number {
+  const def = NATIVE_ASPECTS.find((x) => x.id === aspect) ?? NATIVE_ASPECTS[0];
+  const base = def.longSide === 0 ? Math.max(w, h) / Math.max(1, Math.min(w, h)) : def.longSide;
+  return w > h ? base : 1 / base;
+}
+
+function formatZoom(z: number): string {
+  return `${z.toFixed(1)}×`;
+}
+
+function formatEv(ev: number): string {
+  if (Math.abs(ev) < 0.05) return '0';
+  return `${ev > 0 ? '+' : ''}${ev.toFixed(1)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Exact Native Geometry (`CameraUiPolicy.kt` + `CameraCaptureBaseline.kt`)
+// ---------------------------------------------------------------------------
+
+interface RectBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function cameraPhotoWindow(width: number, height: number, ratio: number): { width: number; height: number } {
+  if (width <= 0 || height <= 0 || ratio <= 0) return { width: 0, height: 0 };
+  const fittedW = Math.min(width, height * ratio);
+  return { width: fittedW, height: Math.min(height, fittedW / ratio) };
+}
+
+function cameraDockTrailingGap(longSide: number, shortSide: number): number {
+  const REFERENCE_DEVICE_RATIO = 21 / 9;
+  const LONG_DEVICE_RATIO = 24 / 9;
+  const COMPACT_DEVICE_RATIO = 16 / 9;
+  const CAMERA_HEADER_CLEARANCE = 52;
+  const CAMERA_PREVIEW_SIDE_INSET = 12;
+  const CAMERA_DOCK_RAIL_SPACE = 54 + 4 + 12;
+  const REFERENCE_PORTRAIT_DOCK = 140;
+  const STAGE_VERTICAL_PADDING = 4;
+  const MIN_DOCK_TRAILING_GAP = 12;
+  const MAX_DOCK_TRAILING_GAP = 164;
+
+  const refLen = shortSide * REFERENCE_DEVICE_RATIO;
+  const refFrameEnd =
+    CAMERA_HEADER_CLEARANCE +
+    CAMERA_PREVIEW_SIDE_INSET +
+    Math.max(0, shortSide - 2 * CAMERA_PREVIEW_SIDE_INSET) / 0.75;
+  const refGap = Math.max(
+    MIN_DOCK_TRAILING_GAP,
+    Math.min(
+      MAX_DOCK_TRAILING_GAP,
+      refLen - STAGE_VERTICAL_PADDING - refFrameEnd - CAMERA_DOCK_RAIL_SPACE - REFERENCE_PORTRAIT_DOCK,
+    ),
+  );
+  const usualGap = Math.max(MIN_DOCK_TRAILING_GAP, refGap - Math.max(0, refLen - longSide));
+  const compactGap = Math.max(
+    MIN_DOCK_TRAILING_GAP,
+    refGap - shortSide * (REFERENCE_DEVICE_RATIO - COMPACT_DEVICE_RATIO),
+  );
+  const longProgress = Math.max(
+    0,
+    Math.min(1, (longSide - refLen) / Math.max(1, shortSide * (LONG_DEVICE_RATIO - REFERENCE_DEVICE_RATIO))),
+  );
+  return usualGap + (compactGap - usualGap) * longProgress;
+}
+
+function cameraLongScreenPreviewShift(width: number, height: number, dockStart: number): number {
+  const REFERENCE_DEVICE_RATIO = 21 / 9;
+  const extra = Math.max(0, height + 8 - width * REFERENCE_DEVICE_RATIO);
+  const frameDepth = Math.max(0, width - 24) / 0.75;
+  const free = dockStart - 70 - 52 - 12 - frameDepth;
+  return Math.min(extra * 0.42, Math.max(0, free), 48);
+}
+
+function cameraCenteredCaptureWindow(
+  width: number,
+  height: number,
+  ratio: number,
+  vertical: boolean,
+  fullFrame: boolean,
+  endLimit: number | null,
+  portraitShift: number,
+): RectBox {
+  const fs = fullFrame ? 1 : 0;
+  const header = Math.min(vertical ? 60 : 52, (vertical ? width : height) / 2) * (1 - fs);
+  const side = Math.min(12, Math.min(width, height) * 0.25);
+  const mainGap = side * (1 - fs);
+
+  const left = vertical ? header + side : side;
+  const top = vertical ? mainGap : header + mainGap;
+  const rightEdge = width - side;
+  const bottomEdge = height - mainGap;
+
+  const right =
+    endLimit !== null && vertical && endLimit - left >= 48 ? Math.min(endLimit, rightEdge) : rightEdge;
+  const bottom =
+    endLimit !== null && !vertical && endLimit - top >= 48 ? Math.min(endLimit, bottomEdge) : bottomEdge;
+
+  const size = cameraPhotoWindow(right - left, bottom - top, ratio);
+  const centerX = left + Math.max(0, right - left - size.width) * 0.5;
+  const standard = 4 / 3;
+  const squareProgress = vertical ? Math.max(0, Math.min(1, (standard - ratio) / (standard - 1))) : 0;
+  const standardWidth = cameraPhotoWindow(right - left, bottom - top, standard).width;
+  const squareOffset = Math.max(0, (standardWidth - size.width) * 0.5) * squareProgress;
+
+  const x = vertical
+    ? left + squareOffset * (1 - fs) + (centerX - left) * fs
+    : centerX;
+  const y = vertical
+    ? top + Math.max(0, bottom - top - size.height) * 0.5
+    : top + Math.min(portraitShift * (1 - fs), Math.max(0, bottom - top - size.height));
+
+  return { left: x, top: y, width: size.width, height: size.height };
+}
+
+// Generate crisp 80×80 reference swatches for Filter & Effect tiles (`CameraLookThumbnails.kt`)
+let cachedBaseSwatch: HTMLCanvasElement | null = null;
+function getBaseSwatchCanvas(): HTMLCanvasElement {
+  if (cachedBaseSwatch) return cachedBaseSwatch;
+  const c = document.createElement('canvas');
+  c.width = 80;
+  c.height = 80;
+  const ctx = c.getContext('2d')!;
+  const sky = ctx.createLinearGradient(0, 0, 80, 80);
+  sky.addColorStop(0, '#88d4da');
+  sky.addColorStop(0.55, '#f2d3b1');
+  sky.addColorStop(1, '#d88c82');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, 80, 80);
+  ctx.fillStyle = 'rgba(255, 250, 240, 0.85)';
+  ctx.beginPath();
+  ctx.arc(24, 22, 11, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#3b6d6c';
+  ctx.beginPath();
+  ctx.moveTo(0, 80);
+  ctx.quadraticCurveTo(26, 44, 54, 58);
+  ctx.quadraticCurveTo(68, 65, 80, 50);
+  ctx.lineTo(80, 80);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#204244';
+  ctx.beginPath();
+  ctx.moveTo(0, 80);
+  ctx.quadraticCurveTo(38, 60, 80, 68);
+  ctx.lineTo(80, 80);
+  ctx.closePath();
+  ctx.fill();
+  cachedBaseSwatch = c;
+  return c;
+}
+
+function buildFilterSwatchUrl(filterId: PhotoFilterId): string {
+  const base = getBaseSwatchCanvas();
+  const c = document.createElement('canvas');
+  c.width = 80;
+  c.height = 80;
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(base, 0, 0);
+  if (filterId !== 'ORIGINAL') {
+    applyColorMatrixToCanvas(ctx, 80, 80, filterId, 1);
+  }
+  return c.toDataURL('image/png');
+}
+
+// Inline Tick Ruler supporting both Portrait (horizontal) and Landscape (vertical) (`CameraTickRuler.kt`)
+const CameraTickRuler: React.FC<{
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  label: string;
+  vertical?: boolean;
+  onChange: (v: number) => void;
+}> = ({ min, max, step, value, label, vertical = false, onChange }) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const ratio = max > min ? (value - min) / (max - min) : 0.5;
+  const ticks = Math.min(25, Math.max(9, Math.round((max - min) / step) + 1));
+
+  const updateFromPointer = (clientX: number, clientY: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const frac = vertical
+      ? Math.max(0, Math.min(1, (r.bottom - clientY) / Math.max(1, r.height)))
+      : Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+    const raw = min + frac * (max - min);
+    const snapped = Math.round(raw / step) * step;
+    onChange(Number(Math.max(min, Math.min(max, snapped)).toFixed(2)));
+  };
+
+  if (vertical) {
+    return (
+      <div
+        ref={trackRef}
+        onPointerDown={(e) => {
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          updateFromPointer(e.clientX, e.clientY);
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons === 0) return;
+          updateFromPointer(e.clientX, e.clientY);
+        }}
+        style={{
+          flex: 1,
+          width: 44,
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'ns-resize',
+          touchAction: 'none',
+          padding: '8px 0',
+        }}
+      >
+        <span
+          style={{
+            position: 'absolute',
+            left: 2,
+            top: '50%',
+            transform: 'translateY(-50%) rotate(-90deg)',
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: 'var(--md-sys-color-primary)',
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+          }}
+        >
+          {label}
+        </span>
+        <div
+          style={{
+            position: 'relative',
+            width: 16,
+            height: '100%',
+            marginLeft: 12,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          {Array.from({ length: ticks }).map((_, idx) => {
+            const isMid = idx === Math.floor(ticks / 2);
+            return (
+              <span
+                key={idx}
+                style={{
+                  width: isMid ? 12 : 7,
+                  height: isMid ? 2 : 1.2,
+                  borderRadius: 1,
+                  background: isMid
+                    ? 'var(--md-sys-color-primary)'
+                    : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 55%, transparent)',
+                }}
+              />
+            );
+          })}
+          <span
+            style={{
+              position: 'absolute',
+              bottom: `${ratio * 100}%`,
+              left: '50%',
+              transform: 'translate(-50%, 50%)',
+              width: 18,
+              height: 4,
+              borderRadius: 2,
+              background: 'var(--md-sys-color-primary)',
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      onPointerDown={(e) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (e.buttons === 0) return;
+        updateFromPointer(e.clientX, e.clientY);
+      }}
+      style={{
+        flex: 1,
+        height: 44,
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'ew-resize',
+        touchAction: 'none',
+        padding: '0 8px',
+      }}
+    >
+      <div
+        style={{
+          fontSize: 11.5,
+          fontWeight: 700,
+          color: 'var(--md-sys-color-primary)',
+          lineHeight: 1,
+          marginBottom: 4,
+        }}
+      >
+        {label}
+      </div>
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: 16,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+        }}
+      >
+        {Array.from({ length: ticks }).map((_, idx) => {
+          const isMid = idx === Math.floor(ticks / 2);
+          return (
+            <span
+              key={idx}
+              style={{
+                width: isMid ? 2 : 1.2,
+                height: isMid ? 12 : 7,
+                borderRadius: 1,
+                background: isMid
+                  ? 'var(--md-sys-color-primary)'
+                  : 'color-mix(in srgb, var(--md-sys-color-on-surface-variant) 55%, transparent)',
+              }}
+            />
+          );
+        })}
+        <span
+          style={{
+            position: 'absolute',
+            left: `${ratio * 100}%`,
+            top: '50%',
+            transform: 'translate(-50%, -50%)',
+            width: 4,
+            height: 18,
+            borderRadius: 2,
+            background: 'var(--md-sys-color-primary)',
+          }}
+        />
+      </div>
+    </div>
+  );
+};
+
+// Vertical strength slider for Landscape Filter/Sticker drawer
+const VerticalStrengthSlider: React.FC<{
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  onChange: (v: number) => void;
+}> = ({ min, max, step, value, onChange }) => {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const ratio = max > min ? (value - min) / (max - min) : 0;
+
+  const updateFromY = (clientY: number) => {
+    const el = trackRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (r.bottom - clientY) / Math.max(1, r.height)));
+    const snapped = Math.round((min + frac * (max - min)) / step) * step;
+    onChange(Number(Math.max(min, Math.min(max, snapped)).toFixed(2)));
+  };
+
+  return (
+    <div
+      ref={trackRef}
+      onPointerDown={(e) => {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        updateFromY(e.clientY);
+      }}
+      onPointerMove={(e) => {
+        if (e.buttons === 0) return;
+        updateFromY(e.clientY);
+      }}
+      style={{
+        flex: 1,
+        width: 36,
+        margin: '8px 0',
+        position: 'relative',
+        display: 'flex',
+        justifyContent: 'center',
+        cursor: 'ns-resize',
+        touchAction: 'none',
+      }}
+    >
+      <div
+        style={{
+          width: 4,
+          height: '100%',
+          borderRadius: 999,
+          background: 'var(--md-sys-color-surface-container-highest)',
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: `${ratio * 100}%`,
+            background: 'var(--md-sys-color-primary)',
+            borderRadius: 999,
+          }}
+        />
+      </div>
+      <div
+        style={{
+          position: 'absolute',
+          left: '50%',
+          bottom: `${ratio * 100}%`,
+          transform: 'translate(-50%, 50%)',
+          width: 16,
+          height: 16,
+          borderRadius: '50%',
+          background: 'var(--md-sys-color-primary)',
+          boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+        }}
+      />
+    </div>
+  );
+};
+
+export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMode }) => {
+  const { persisted, updatePersisted, navigate, navigateBack, showToast, haptic } = useApp();
+
+  const [viewport, setViewport] = useState(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Exact `CameraUiPolicy.kt`: width > height * 1.25f
+  const vertical = viewport.w > viewport.h * 1.25;
+
+  // Core camera states matching `CardCameraScreen.kt` + `CameraOptions.kt`
+  const [mode, setMode] = useState<CameraMode>(initialMode || 'PHOTO');
+  const [facing, setFacing] = useState<'environment' | 'user'>('user');
+  const [aspect, setAspect] = useState<NativeAspect>(() => normalizeAspect(persisted.camera.aspect));
+  const [polaroidFormat, setPolaroidFormat] = useState<PolaroidFormat>('MINI');
+  const [filter, setFilter] = useState<PhotoFilterId>(persisted.camera.defaultFilter);
+  const [filterStrength, setFilterStrength] = useState(1);
+  const [effect, setEffect] = useState<PhotoEffectId>('NONE');
+  const [effectStrength, setEffectStrength] = useState(0.6);
+  const [watermark, setWatermark] = useState<WatermarkStyle>(persisted.camera.watermark);
+  const [gridMode, setGridMode] = useState<GridMode>(persisted.camera.showGrid ? 'THIRDS' : 'OFF');
+  const [showLevel, setShowLevel] = useState(true);
+  const [rollDeg, setRollDeg] = useState(0);
+  const [timerSec, setTimerSec] = useState<0 | 3 | 10>(
+    persisted.camera.timerSeconds === 10 ? 10 : persisted.camera.timerSeconds === 3 ? 3 : 0,
+  );
+  const [countdown, setCountdown] = useState<number | null>(null);
+  const [countdownTimerId, setCountdownTimerId] = useState<number | null>(null);
+
+  // Overlays & pickers
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterTab, setFilterTab] = useState<'FILTERS' | 'EFFECTS'>('FILTERS');
+  const [stickersOpen, setStickersOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [settingsDragY, setSettingsDragY] = useState(0);
+  const settingsDragRef = useRef<{ startY: number; dragging: boolean } | null>(null);
+  const [activeStickerSrc, setActiveStickerSrc] = useState<string | null>(null);
+  const [stickerPos, setStickerPos] = useState({ x: 0.5, y: 0.42, scale: 0.34 });
+
+  // Zoom, EV & Pro parameters
+  const [zoom, setZoom] = useState(1.0);
+  const [ev, setEv] = useState(0);
+  const [proShutter, setProShutter] = useState(0);
+  const [proIso, setProIso] = useState(0);
+  const [proWb, setProWb] = useState(5500);
+  const [proManualFocus, setProManualFocus] = useState(false);
+  const [activeParam, setActiveParam] = useState<ProKey | null>(null);
+
+  // Focus ring indicator
+  const [focusRing, setFocusRing] = useState<{ x: number; y: number; key: number } | null>(null);
+
+  // Mode strip auto-collapse (2.6s matching `CameraModeStrip.kt`)
+  const [modeStripExpanded, setModeStripExpanded] = useState(true);
+  const [modeStripWake, setModeStripWake] = useState(0);
+
+  // Scan result dialog (for SCAN mode)
+  const [scanResult, setScanResult] = useState<string | null>(null);
+
+  // Stream & recording state
+  const [streamReady, setStreamReady] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [flashing, setFlashing] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const [lastThumbUrl, setLastThumbUrl] = useState<string | null>(null);
+
+  // Floating temporary shutter (`CameraFloatingShutter.kt`)
+  const [floatShutter, setFloatShutter] = useState<{ x: number; y: number } | null>(null);
+  const [floatDimmed, setFloatDimmed] = useState(false);
+  const [floatHoverDock, setFloatHoverDock] = useState(false);
+  const [floatWake, setFloatWake] = useState(0);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const shutterAudioRef = useRef<HTMLAudioElement | null>(null);
+  const mainShutterRef = useRef<HTMLButtonElement | null>(null);
+  const importPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const scanImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const filterSwatches = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const f of PHOTO_FILTERS) {
+      map[f.id] = buildFilterSwatchUrl(f.id);
+    }
+    return map;
+  }, []);
+
+  useEffect(() => {
+    shutterAudioRef.current = new Audio('./assets/audio/shutter.ogg');
+  }, []);
+
+  // Smooth mount -> enter & exit -> unmount lifecycle for Camera Settings Bottom Sheet
+  useEffect(() => {
+    if (settingsOpen) {
+      setSettingsDragY(0);
+      setSettingsMounted(true);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setSettingsVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    } else {
+      setSettingsVisible(false);
+      const t = window.setTimeout(() => {
+        setSettingsMounted(false);
+        setSettingsDragY(0);
+      }, 220);
+      return () => window.clearTimeout(t);
+    }
+  }, [settingsOpen]);
+
+  // Mode strip 2.6s auto-collapse (`CameraModeStrip.kt:70`)
+  useEffect(() => {
+    setModeStripExpanded(true);
+    const id = window.setTimeout(() => setModeStripExpanded(false), 2600);
+    return () => window.clearTimeout(id);
+  }, [mode, modeStripWake, vertical]);
+
+  // Floating shutter 3s auto-dim (`CameraFloatingShutter.kt:92`)
+  useEffect(() => {
+    if (!floatShutter) {
+      setFloatDimmed(false);
+      return;
+    }
+    setFloatDimmed(false);
+    const id = window.setTimeout(() => setFloatDimmed(true), 3000);
+    return () => window.clearTimeout(id);
+  }, [floatShutter, floatWake]);
+
+  useEffect(() => {
+    if (!showLevel) return;
+    const onOrient = (e: DeviceOrientationEvent) => {
+      if (typeof e.gamma === 'number' && Number.isFinite(e.gamma)) {
+        setRollDeg(Math.max(-45, Math.min(45, e.gamma)));
+      }
+    };
+    window.addEventListener('deviceorientation', onOrient);
+    return () => window.removeEventListener('deviceorientation', onOrient);
+  }, [showLevel]);
+
+  useEffect(() => {
+    let ok = true;
+    const latest = persisted.albumPhotos.find((p) => p.kind === 'IMAGE');
+    if (!latest) {
+      setLastThumbUrl(null);
+      return;
+    }
+    getMediaObjectUrl(latest.mediaId).then((u) => ok && setLastThumbUrl(u));
+    return () => {
+      ok = false;
+    };
+  }, [persisted.albumPhotos]);
+
+  const startStream = useCallback(async () => {
+    setCameraError(null);
+    setStreamReady(false);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('当前浏览器不支持相机');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: mode === 'VIDEO',
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        setStreamReady(true);
+      }
+    } catch {
+      setCameraError('未检测到摄像头或未授予权限');
+    }
+  }, [facing, mode]);
+
+  useEffect(() => {
+    startStream();
+    return () => {
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((tr) => tr.stop());
+        streamRef.current = null;
+      }
+    };
+  }, [startStream]);
+
+  useEffect(() => {
+    if (mode !== 'SCAN' || !streamReady || scanResult) return;
+    const BD = (
+      window as unknown as {
+        BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+          detect: (src: ImageBitmapSource) => Promise<{ rawValue?: string }[]>;
+        };
+      }
+    ).BarcodeDetector;
+    if (!BD) return;
+    const detector = new BD({ formats: ['qr_code'] });
+    let cancelled = false;
+    const timer = window.setInterval(async () => {
+      if (cancelled || !videoRef.current || videoRef.current.videoWidth === 0) return;
+      try {
+        const codes = await detector.detect(videoRef.current);
+        const val = codes[0]?.rawValue?.trim();
+        if (val && !cancelled) {
+          haptic(16);
+          setScanResult(val);
+        }
+      } catch {
+        // ignore transient frame error
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [mode, streamReady, scanResult, haptic]);
+
+  useEffect(() => {
+    if (!recording) {
+      setRecordSeconds(0);
+      return;
+    }
+    const id = window.setInterval(() => setRecordSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [recording]);
+
+  useEffect(() => {
+    if (mode === 'SCAN') {
+      setFiltersOpen(false);
+      setStickersOpen(false);
+      setActiveParam(null);
+    }
+    if (mode !== 'PRO' && activeParam && activeParam !== 'EV') {
+      setActiveParam(null);
+    }
+  }, [mode, activeParam]);
+
+  const playShutterFeedback = useCallback(() => {
+    haptic(18);
+    setFlashing(true);
+    window.setTimeout(() => setFlashing(false), 140);
+    if (persisted.camera.shutterSound && shutterAudioRef.current) {
+      shutterAudioRef.current.currentTime = 0;
+      shutterAudioRef.current.play().catch(() => {});
+    }
+  }, [haptic, persisted.camera.shutterSound]);
+
+  const effectiveAspectRatio = useMemo(() => {
+    if (mode === 'POLAROID') return POLAROID_FORMATS[polaroidFormat].photoAspect;
+    if (mode === 'SCAN') return aspectRatioForViewport('4:3', viewport.w, viewport.h);
+    return aspectRatioForViewport(aspect, viewport.w, viewport.h);
+  }, [mode, polaroidFormat, aspect, viewport.w, viewport.h]);
+
+  const fullFrame = mode !== 'POLAROID' && mode !== 'SCAN' && aspect === 'FULL';
+
+  // Exact `CameraCaptureBaseline.kt` + `CameraPageLayout.kt` geometry (both Portrait and Landscape!)
+  const layout = useMemo(() => {
+    const W = viewport.w;
+    const H = viewport.h;
+    const stageH = Math.max(0, H - 8);
+    const dockDepth = vertical ? 164 : 140;
+    const available = vertical ? W : stageH;
+    const lastDockStart = Math.max(0, available - dockDepth);
+    const trailing = cameraDockTrailingGap(vertical ? W : H, vertical ? H : W);
+    const rawDockStart = lastDockStart - trailing + (vertical ? 8 : 4);
+    const dockStart = Math.max(Math.min(72, lastDockStart), Math.min(lastDockStart, rawDockStart));
+    const railEnd = Math.max(0, dockStart - 4);
+    const portraitShift = vertical ? 0 : cameraLongScreenPreviewShift(W, stageH, dockStart);
+
+    // Reference 4:3 frame bounds (anchors the Pro & Zoom bands)
+    const refFrame = cameraCenteredCaptureWindow(
+      W,
+      stageH,
+      vertical ? 4 / 3 : 3 / 4,
+      vertical,
+      false,
+      null,
+      portraitShift,
+    );
+
+    const isPro = mode === 'PRO';
+    const portraitProLimit = Math.max(0, railEnd - 54 - 12);
+    const endLimit = !vertical && isPro && !fullFrame ? portraitProLimit : null;
+
+    const rawPhoto = fullFrame
+      ? { left: 0, top: 0, width: W, height: H }
+      : cameraCenteredCaptureWindow(W, stageH, effectiveAspectRatio, vertical, false, endLimit, portraitShift);
+    const photo: RectBox = fullFrame
+      ? rawPhoto
+      : { ...rawPhoto, top: rawPhoto.top + 4 };
+
+    // Pro band (`54px`) & Zoom band (`48px`) anchored cleanly to `railEnd`.
+    // Cap Pro band major length on tablets/desktops so items stay compact & centered instead of stretching full height.
+    const proMaxLen = vertical ? 380 : 440;
+    const proH = Math.min(refFrame.height, proMaxLen);
+    const proW = Math.min(refFrame.width, proMaxLen);
+    const proBand: RectBox = vertical
+      ? {
+          left: Math.max(0, railEnd - 54),
+          top: refFrame.top + 4 + (refFrame.height - proH) / 2,
+          width: 54,
+          height: proH,
+        }
+      : {
+          left: refFrame.left + (refFrame.width - proW) / 2,
+          top: Math.max(0, railEnd - 54) + 4,
+          width: proW,
+          height: 54,
+        };
+
+    const zoomEnd = isPro ? Math.max(0, (vertical ? proBand.left : proBand.top - 4) - 8) : Math.max(0, railEnd - 3);
+    const zoomBand: RectBox = vertical
+      ? { left: Math.max(0, zoomEnd - 48), top: refFrame.top + 4, width: 48, height: refFrame.height }
+      : { left: refFrame.left, top: Math.max(0, zoomEnd - 48) + 4, width: refFrame.width, height: 48 };
+
+    const dockPosInStage = dockStart + (vertical ? 0 : 4);
+    const overlay =
+      fullFrame ||
+      (vertical
+        ? photo.left + photo.width > dockStart + 0.5
+        : photo.top + photo.height > dockPosInStage + 0.5);
+
+    // Viewfinder picker clearance so filter/sticker drawer clears the zoom rail cleanly (`CameraViewfinderPicker.kt`)
+    const pickerClearance = vertical
+      ? Math.max(8, photo.left + photo.width - zoomBand.left + 8)
+      : Math.max(8, photo.top + photo.height - zoomBand.top + 8);
+
+    return {
+      photo,
+      proBand,
+      zoomBand,
+      dockDepth,
+      dockPos: dockPosInStage,
+      overlay,
+      pickerClearance: Math.min(vertical ? photo.width * 0.45 : photo.height * 0.45, pickerClearance),
+    };
+  }, [viewport.w, viewport.h, vertical, fullFrame, effectiveAspectRatio, mode]);
+
+  // Combined CSS preview filter (filter + EV + WB + Pro)
+  const activeFilterDef = PHOTO_FILTERS.find((f) => f.id === filter) ?? PHOTO_FILTERS[0];
+  const combinedCssFilter = useMemo(() => {
+    const parts: string[] = [];
+    if (filter !== 'ORIGINAL' && filterStrength > 0 && activeFilterDef.cssPreview !== 'none') {
+      parts.push(activeFilterDef.cssPreview);
+    }
+    const bright = 1 + ev * 0.16 + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
+    if (Math.abs(bright - 1) > 0.01) parts.push(`brightness(${Math.max(0.45, Math.min(1.65, bright)).toFixed(2)})`);
+    const contrast = 1 + proShutter * 0.18 + (effect === 'BLOOM' ? -0.06 * effectStrength : 0);
+    if (Math.abs(contrast - 1) > 0.01) parts.push(`contrast(${Math.max(0.7, Math.min(1.35, contrast)).toFixed(2)})`);
+    if (proWb > 5600) {
+      const warm = ((proWb - 5500) / 2000) * 0.35;
+      parts.push(`sepia(${warm.toFixed(2)})`);
+    } else if (proWb < 5400) {
+      const cool = ((5500 - proWb) / 2700) * 18;
+      parts.push(`hue-rotate(${(-cool).toFixed(1)}deg)`);
+    }
+    if (effect === 'BLOOM' && effectStrength > 0) {
+      parts.push(`saturate(${(1 + effectStrength * 0.18).toFixed(2)})`);
+    }
+    return parts.length > 0 ? parts.join(' ') : 'none';
+  }, [filter, filterStrength, activeFilterDef.cssPreview, ev, proIso, proShutter, proWb, effect, effectStrength]);
+
+  const capturePhotoNow = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !streamReady || video.videoWidth === 0) return;
+    playShutterFeedback();
+
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const targetRatio = effectiveAspectRatio;
+
+    const zoomedW = vw / zoom;
+    const zoomedH = vh / zoom;
+    let sw = zoomedW;
+    let sh = zoomedH;
+    if (zoomedW / zoomedH > targetRatio) {
+      sw = zoomedH * targetRatio;
+    } else {
+      sh = zoomedW / targetRatio;
+    }
+    const sx = (vw - sw) / 2;
+    const sy = (vh - sh) / 2;
+
+    const outW = Math.max(1, Math.round(sw));
+    const outH = Math.max(1, Math.round(sh));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    if (facing === 'user' && persisted.camera.mirrorFront) {
+      ctx.translate(outW, 0);
+      ctx.scale(-1, 1);
+    }
+    const bright = 1 + ev * 0.16 + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
+    if (Math.abs(bright - 1) > 0.01) {
+      ctx.filter = `brightness(${Math.max(0.45, Math.min(1.65, bright)).toFixed(2)})`;
+    }
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+    ctx.restore();
+
+    if (filter !== 'ORIGINAL' && filterStrength > 0) {
+      applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength);
+    }
+
+    if (effect === 'VIGNETTE' && effectStrength > 0) {
+      const grad = ctx.createRadialGradient(
+        outW / 2,
+        outH / 2,
+        Math.min(outW, outH) * 0.34,
+        outW / 2,
+        outH / 2,
+        Math.hypot(outW, outH) * 0.54,
+      );
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, `rgba(0,0,0,${(effectStrength * 0.65).toFixed(2)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, outW, outH);
+    }
+
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.93));
+    if (!blob) return;
+
+    const media = await saveMediaBlob(blob, 'IMAGE', `photo-${Date.now()}.jpg`);
+    const photo: AlbumPhoto = {
+      id: `alb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'IMAGE',
+      mediaId: media.id,
+      createdAt: Date.now(),
+      caption: '',
+      polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+      polaroidFrame: 'classic',
+      filter: 'ORIGINAL',
+      filterStrength: 1,
+      watermark,
+      stickers: activeStickerSrc
+        ? [
+            {
+              id: `stk_${Date.now()}`,
+              src: activeStickerSrc,
+              x: stickerPos.x,
+              y: stickerPos.y,
+              scale: stickerPos.scale,
+              rotation: 0,
+            },
+          ]
+        : [],
+    };
+    updatePersisted((prev) => ({ ...prev, albumPhotos: [photo, ...prev.albumPhotos] }));
+    showToast(mode === 'POLAROID' ? '拍立得已存入相册' : '照片已保存');
+  }, [
+    streamReady,
+    playShutterFeedback,
+    effectiveAspectRatio,
+    zoom,
+    facing,
+    persisted.camera.mirrorFront,
+    ev,
+    proIso,
+    filter,
+    filterStrength,
+    effect,
+    effectStrength,
+    mode,
+    polaroidFormat,
+    watermark,
+    activeStickerSrc,
+    stickerPos,
+    updatePersisted,
+    showToast,
+  ]);
+
+  const toggleVideoRecord = useCallback(() => {
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    if (!streamRef.current || typeof MediaRecorder === 'undefined') {
+      showToast('当前浏览器不支持录像');
+      return;
+    }
+    chunksRef.current = [];
+    try {
+      const rec = new MediaRecorder(streamRef.current);
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunksRef.current.push(e.data);
+      };
+      rec.onstop = async () => {
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || 'video/webm' });
+        const media = await saveMediaBlob(blob, 'VIDEO', `video-${Date.now()}.webm`);
+        const entry: AlbumPhoto = {
+          id: `alb_${Date.now()}`,
+          kind: 'VIDEO',
+          mediaId: media.id,
+          createdAt: Date.now(),
+          caption: '',
+          polaroidFormat: null,
+          polaroidFrame: 'classic',
+          filter: 'ORIGINAL',
+          filterStrength: 1,
+          watermark: 'NONE',
+          stickers: [],
+        };
+        updatePersisted((prev) => ({ ...prev, albumPhotos: [entry, ...prev.albumPhotos] }));
+        showToast('录像已保存');
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+      haptic(20);
+    } catch {
+      showToast('无法启动录像');
+    }
+  }, [recording, showToast, updatePersisted, haptic]);
+
+  const cancelCountdown = useCallback(() => {
+    if (countdownTimerId !== null) {
+      clearInterval(countdownTimerId);
+      setCountdownTimerId(null);
+    }
+    setCountdown(null);
+  }, [countdownTimerId]);
+
+  const triggerShutter = useCallback(() => {
+    if (mode === 'SCAN') return;
+    if (mode === 'VIDEO') {
+      toggleVideoRecord();
+      return;
+    }
+    if (countdown !== null) {
+      cancelCountdown();
+      return;
+    }
+    if (timerSec > 0) {
+      let left: number = timerSec;
+      setFiltersOpen(false);
+      setStickersOpen(false);
+      setCountdown(left);
+      const iv = window.setInterval(() => {
+        left -= 1;
+        if (left <= 0) {
+          clearInterval(iv);
+          setCountdownTimerId(null);
+          setCountdown(null);
+          capturePhotoNow();
+        } else {
+          setCountdown(left);
+        }
+      }, 1000);
+      setCountdownTimerId(iv);
+      return;
+    }
+    capturePhotoNow();
+  }, [mode, toggleVideoRecord, countdown, cancelCountdown, timerSec, capturePhotoNow]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat && !settingsOpen) {
+        e.preventDefault();
+        triggerShutter();
+      } else if (e.key === 'Escape') {
+        if (settingsOpen) setSettingsOpen(false);
+        else if (filtersOpen) setFiltersOpen(false);
+        else if (stickersOpen) setStickersOpen(false);
+        else if (activeParam) setActiveParam(null);
+        else navigateBack();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [triggerShutter, settingsOpen, filtersOpen, stickersOpen, activeParam, navigateBack]);
+
+  const handleImportPhoto = async (file: File) => {
+    const rec = await saveMediaBlob(file, 'IMAGE', file.name);
+    const photo: AlbumPhoto = {
+      id: `alb_${Date.now()}`,
+      kind: 'IMAGE',
+      mediaId: rec.id,
+      createdAt: Date.now(),
+      caption: '',
+      polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+      polaroidFrame: 'classic',
+      filter,
+      filterStrength,
+      watermark,
+      stickers: [],
+    };
+    updatePersisted((prev) => ({ ...prev, albumPhotos: [photo, ...prev.albumPhotos] }));
+    navigate({ name: 'album', initialPhotoId: photo.id });
+  };
+
+  const handleScanImage = async (file: File) => {
+    try {
+      const { profile } = await importAnyProfileFile(file);
+      updatePersisted((p) => ({
+        ...p,
+        favorites: [profile, ...p.favorites.filter((x) => x.id !== profile.id)],
+      }));
+      showToast(`已导入名片「${profile.nickname || '未命名'}」到收藏夹`);
+      return;
+    } catch {
+      // fallback to QR detection
+    }
+    try {
+      const BD = (
+        window as unknown as {
+          BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+            detect: (src: ImageBitmapSource) => Promise<{ rawValue?: string }[]>;
+          };
+        }
+      ).BarcodeDetector;
+      if (BD) {
+        const bmp = await createImageBitmap(file);
+        const codes = await new BD({ formats: ['qr_code'] }).detect(bmp);
+        bmp.close();
+        if (codes[0]?.rawValue) {
+          setScanResult(codes[0].rawValue);
+          return;
+        }
+      }
+      showToast('未识别到二维码或名片');
+    } catch {
+      showToast('无法读取图片');
+    }
+  };
+
+  const cycleAspectOrFormat = () => {
+    if (mode === 'POLAROID') {
+      const order: PolaroidFormat[] = ['MINI', 'SQUARE', 'WIDE'];
+      const next = order[(order.indexOf(polaroidFormat) + 1) % order.length];
+      setPolaroidFormat(next);
+      showToast(POLAROID_FORMATS[next].label);
+    } else {
+      const idx = NATIVE_ASPECTS.findIndex((a) => a.id === aspect);
+      const next = NATIVE_ASPECTS[(idx + 1) % NATIVE_ASPECTS.length];
+      setAspect(next.id);
+      updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: next.id } }));
+      showToast(`画幅 ${next.label}`);
+    }
+  };
+
+  // Dragging off the main shutter spawns temporary floating shutter (`CameraFloatingShutter.kt`)
+  const beginShutterPointer = (e: React.PointerEvent) => {
+    if (mode === 'VIDEO' || mode === 'SCAN' || countdown !== null) return;
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let dragged = false;
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!dragged && Math.hypot(ev.clientX - startX, ev.clientY - startY) > 16) {
+        dragged = true;
+        haptic(12);
+      }
+      if (dragged) {
+        const x = Math.max(30, Math.min(viewport.w - 30, ev.clientX));
+        const y = Math.max(30, Math.min(viewport.h - 30, ev.clientY));
+        setFloatShutter({ x, y });
+        setFloatWake((w) => w + 1);
+      }
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  };
+
+  const beginFloatShutterPointer = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const orig = floatShutter ?? { x: startX, y: startY };
+    let moved = false;
+    setFloatWake((w) => w + 1);
+
+    const isOverDock = (x: number, y: number) => {
+      const dockEl = mainShutterRef.current;
+      if (!dockEl) return false;
+      const r = dockEl.getBoundingClientRect();
+      return x >= r.left - 12 && x <= r.right + 12 && y >= r.top - 12 && y <= r.bottom + 12;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 8) moved = true;
+      if (moved) {
+        const nx = Math.max(30, Math.min(viewport.w - 30, orig.x + dx));
+        const ny = Math.max(30, Math.min(viewport.h - 30, orig.y + dy));
+        setFloatShutter({ x: nx, y: ny });
+        setFloatHoverDock(isOverDock(nx, ny));
+        setFloatWake((w) => w + 1);
+      }
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (moved) {
+        if (isOverDock(ev.clientX, ev.clientY)) {
+          setFloatShutter(null);
+        }
+        setFloatHoverDock(false);
+      } else {
+        triggerShutter();
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  };
+
+  // Zoom drag: horizontal in portrait, vertical in landscape (`CameraZoomControls.kt:72`)
+  const beginZoomDrag = (e: React.PointerEvent) => {
+    if (activeParam) return;
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startZoom = zoom;
+    let dragged = false;
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const delta = vertical ? ev.clientY - startY : ev.clientX - startX;
+      if (!dragged && Math.abs(delta) > 8) dragged = true;
+      if (dragged) {
+        const next = Math.max(1, Math.min(5, startZoom * Math.pow(2, delta / 120)));
+        setZoom(Number(next.toFixed(1)));
+      }
+    };
+    const onEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  };
+
+  const activeModeIdx = Math.max(0, CAMERA_MODES.findIndex((m) => m.id === mode));
+  const reversedModes = useMemo(() => [...CAMERA_MODES].reverse(), []);
+  const reversedActiveIdx = CAMERA_MODES.length - 1 - activeModeIdx;
+
+  const closestZoomStop = ZOOM_STOPS.reduce((best, s) =>
+    Math.abs(Math.log(zoom / s)) < Math.abs(Math.log(zoom / best)) ? s : best,
+  );
+  const aspectIconName =
+    mode === 'POLAROID'
+      ? polaroidFormat === 'MINI'
+        ? 'crop_portrait'
+        : polaroidFormat === 'WIDE'
+        ? 'crop_landscape'
+        : 'crop_square'
+      : 'aspect_ratio';
+
+  const toolsOpen = settingsOpen || filtersOpen || stickersOpen || activeParam !== null;
+
+  // Camera Settings Panel 3-column tiles (`CameraSettingsPanel.kt`)
+  const settingTiles: {
+    id: string;
+    title: string;
+    value: string;
+    icon: string;
+    onClick: () => void;
+  }[] = [
+    {
+      id: 'aspect',
+      title: '画幅',
+      value:
+        mode === 'POLAROID'
+          ? POLAROID_FORMATS[polaroidFormat].label
+          : NATIVE_ASPECTS.find((a) => a.id === aspect)?.label || '4:3',
+      icon: 'aspect_ratio',
+      onClick: cycleAspectOrFormat,
+    },
+    {
+      id: 'timer',
+      title: '倒计时',
+      value: timerSec === 0 ? '关闭' : `${timerSec} 秒`,
+      icon: 'timer',
+      onClick: () => {
+        const next = TIMER_OPTIONS[(TIMER_OPTIONS.indexOf(timerSec) + 1) % TIMER_OPTIONS.length];
+        setTimerSec(next);
+        updatePersisted((p) => ({ ...p, camera: { ...p.camera, timerSeconds: next } }));
+      },
+    },
+    {
+      id: 'grid',
+      title: '辅助线',
+      value: GRID_OPTIONS.find((g) => g.id === gridMode)?.label || '关闭',
+      icon: 'grid_3x3',
+      onClick: () => {
+        const idx = GRID_OPTIONS.findIndex((g) => g.id === gridMode);
+        const next = GRID_OPTIONS[(idx + 1) % GRID_OPTIONS.length].id;
+        setGridMode(next);
+        updatePersisted((p) => ({ ...p, camera: { ...p.camera, showGrid: next !== 'OFF' } }));
+      },
+    },
+    {
+      id: 'level',
+      title: '水平仪',
+      value: showLevel ? '开启' : '关闭',
+      icon: 'straighten',
+      onClick: () => setShowLevel((v) => !v),
+    },
+    {
+      id: 'filters',
+      title: '滤镜',
+      value: activeFilterDef.fallbackName,
+      icon: 'photo_filter',
+      onClick: () => {
+        setSettingsOpen(false);
+        setStickersOpen(false);
+        setActiveParam(null);
+        setFiltersOpen(true);
+      },
+    },
+    {
+      id: 'shutter-sound',
+      title: '快门声音',
+      value: persisted.camera.shutterSound ? '开启' : '关闭',
+      icon: 'volume_up',
+      onClick: () =>
+        updatePersisted((p) => ({
+          ...p,
+          camera: { ...p.camera, shutterSound: !p.camera.shutterSound },
+        })),
+    },
+    {
+      id: 'mirror',
+      title: '前置镜像',
+      value: persisted.camera.mirrorFront ? '开启' : '关闭',
+      icon: 'flip',
+      onClick: () =>
+        updatePersisted((p) => ({
+          ...p,
+          camera: { ...p.camera, mirrorFront: !p.camera.mirrorFront },
+        })),
+    },
+    {
+      id: 'watermark',
+      title: '边框水印',
+      value: WATERMARK_OPTIONS.find((w) => w.id === watermark)?.label || '关闭',
+      icon: 'filter_frames',
+      onClick: () => {
+        const idx = WATERMARK_OPTIONS.findIndex((w) => w.id === watermark);
+        const next = WATERMARK_OPTIONS[(idx + 1) % WATERMARK_OPTIONS.length].id;
+        setWatermark(next);
+        updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: next } }));
+      },
+    },
+    {
+      id: 'import',
+      title: '导入照片',
+      value: '相册',
+      icon: 'add_photo_alternate',
+      onClick: () => {
+        setSettingsOpen(false);
+        importPhotoInputRef.current?.click();
+      },
+    },
+  ];
+
+  const modeInkActive = layout.overlay ? '#81D4D6' : 'var(--md-sys-color-primary)';
+  const modeInkIdle = layout.overlay ? 'rgba(255,255,255,0.84)' : 'var(--md-sys-color-on-surface-variant)';
+
+  const proItems: { key: ProKey; short: string; val: string }[] = [
+    { key: 'EV', short: 'EV', val: formatEv(ev) },
+    {
+      key: 'SHUTTER',
+      short: 'S',
+      val: proShutter === 0 ? '自动' : `${proShutter > 0 ? '+' : ''}${Math.round(proShutter * 100)}`,
+    },
+    { key: 'ISO', short: 'ISO', val: proIso === 0 ? '自动' : `${proIso}` },
+    { key: 'WB', short: 'WB', val: Math.abs(proWb - 5500) <= 50 ? '自动' : `${proWb}K` },
+    { key: 'FOCUS', short: 'F', val: proManualFocus ? 'MF' : 'AF' },
+  ];
+
+  const resetAllPro = () => {
+    setEv(0);
+    setProShutter(0);
+    setProIso(0);
+    setProWb(5500);
+    setProManualFocus(false);
+    setActiveParam(null);
+  };
+
+  return (
+    <div
+      className="cam-root"
+      data-testid="polaroid-camera"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
+      {/* Hidden file inputs */}
+      <input
+        ref={importPhotoInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleImportPhoto(f);
+        }}
+      />
+      <input
+        ref={scanImageInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.webp,.mhtml,.mht,image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleScanImage(f);
+        }}
+      />
+
+      {/* 1. Rounded Viewfinder Window (`CameraPaperPreview.kt`) */}
+      <div
+        data-testid="camera-photo-window"
+        onClick={(e) => {
+          if (cameraError || filtersOpen || stickersOpen) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          setFocusRing({ x: e.clientX - r.left, y: e.clientY - r.top, key: Date.now() });
+          haptic(8);
+          window.setTimeout(
+            () => setFocusRing((cur) => (cur && Date.now() - cur.key >= 1100 ? null : cur)),
+            1150,
+          );
+        }}
+        style={{
+          position: 'absolute',
+          left: Math.round(layout.photo.left),
+          top: Math.round(layout.photo.top),
+          width: Math.round(layout.photo.width),
+          height: Math.round(layout.photo.height),
+          borderRadius: fullFrame ? 0 : 'var(--kigtts-corner)',
+          background: '#000000',
+          overflow: 'hidden',
+          transition:
+            'left 220ms cubic-bezier(0.4, 0, 0.2, 1), top 220ms cubic-bezier(0.4, 0, 0.2, 1), width 220ms cubic-bezier(0.4, 0, 0.2, 1), height 220ms cubic-bezier(0.4, 0, 0.2, 1), border-radius 220ms ease',
+        }}
+      >
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          style={{
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            transform: `${facing === 'user' && persisted.camera.mirrorFront ? 'scaleX(-1) ' : ''}scale(${zoom})`,
+            transformOrigin: 'center center',
+            filter: combinedCssFilter,
+            display: cameraError ? 'none' : 'block',
+            transition: 'transform 120ms ease-out',
+          }}
+        />
+
+        {!cameraError && effect === 'VIGNETTE' && effectStrength > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: `radial-gradient(circle, transparent 42%, rgba(0,0,0,${(effectStrength * 0.65).toFixed(2)}) 100%)`,
+            }}
+          />
+        )}
+        {!cameraError && effect === 'GRAIN' && effectStrength > 0 && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              opacity: effectStrength * 0.26,
+              backgroundImage:
+                'radial-gradient(rgba(255,255,255,0.6) 0.5px, transparent 0.5px), radial-gradient(rgba(0,0,0,0.6) 0.5px, transparent 0.5px)',
+              backgroundSize: '4px 4px',
+              backgroundPosition: '0 0, 2px 2px',
+            }}
+          />
+        )}
+
+        {cameraError && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 14,
+              padding: 24,
+              textAlign: 'center',
+              color: 'rgba(255,255,255,0.88)',
+            }}
+          >
+            <SymbolIcon name="no_photography" size={40} style={{ opacity: 0.7 }} />
+            <div style={{ fontSize: 14, opacity: 0.85 }}>{cameraError}</div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="button" className="m3e-btn m3e-btn-tonal" onClick={startStream}>
+                重试
+              </button>
+              <button
+                type="button"
+                className="m3e-btn m3e-btn-filled"
+                onClick={() => importPhotoInputRef.current?.click()}
+              >
+                <SymbolIcon name="add_photo_alternate" size={18} />
+                <span>导入照片</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Composition Guides (`CameraCompositionGuides.kt`) */}
+        {!cameraError && mode !== 'SCAN' && (gridMode !== 'OFF' || showLevel) && (
+          <svg
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+          >
+            {gridMode !== 'OFF' &&
+              Array.from({ length: gridMode === 'SQUARE' ? 3 : 2 }, (_, i) => {
+                const frac = ((i + 1) / (gridMode === 'SQUARE' ? 4 : 3)) * 100;
+                return (
+                  <g key={i}>
+                    <line x1={`${frac}%`} y1="0%" x2={`${frac}%`} y2="100%" stroke="rgba(0,0,0,0.18)" strokeWidth={2} />
+                    <line x1={`${frac}%`} y1="0%" x2={`${frac}%`} y2="100%" stroke="rgba(255,255,255,0.48)" strokeWidth={0.75} />
+                    <line x1="0%" y1={`${frac}%`} x2="100%" y2={`${frac}%`} stroke="rgba(0,0,0,0.18)" strokeWidth={2} />
+                    <line x1="0%" y1={`${frac}%`} x2="100%" y2={`${frac}%`} stroke="rgba(255,255,255,0.48)" strokeWidth={0.75} />
+                  </g>
+                );
+              })}
+            {showLevel && (
+              <g transform={`translate(${layout.photo.width / 2}, ${layout.photo.height / 2})`}>
+                <line x1={-43} y1={0} x2={-32} y2={0} stroke="rgba(255,255,255,0.55)" strokeWidth={1.2} />
+                <line x1={32} y1={0} x2={43} y2={0} stroke="rgba(255,255,255,0.55)" strokeWidth={1.2} />
+                <g transform={`rotate(${rollDeg})`}>
+                  <line x1={-28} y1={0} x2={28} y2={0} stroke="rgba(0,0,0,0.38)" strokeWidth={3.5} strokeLinecap="round" />
+                  <line
+                    x1={-28}
+                    y1={0}
+                    x2={28}
+                    y2={0}
+                    stroke={Math.abs(rollDeg) < 1.5 ? '#FFDD66' : 'rgba(255,255,255,0.88)'}
+                    strokeWidth={1.8}
+                    strokeLinecap="round"
+                  />
+                </g>
+              </g>
+            )}
+          </svg>
+        )}
+
+        {/* Scan Viewfinder Frame Overlay */}
+        {mode === 'SCAN' && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 14,
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              style={{
+                width: vertical ? '44%' : '62%',
+                maxWidth: 220,
+                aspectRatio: '1 / 1',
+                borderRadius: 24,
+                border: '2.5px solid rgba(255,255,255,0.72)',
+                boxShadow: '0 0 0 9999px rgba(0,0,0,0.32)',
+              }}
+            />
+            <span
+              style={{
+                fontSize: 13,
+                color: '#fff',
+                background: 'rgba(0,0,0,0.45)',
+                padding: '4px 12px',
+                borderRadius: 999,
+              }}
+            >
+              对准二维码，或选取图片识别
+            </span>
+          </div>
+        )}
+
+        {/* Recording Badge in Landscape */}
+        {recording && vertical && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '4px 12px',
+              borderRadius: 999,
+              background: 'rgba(0,0,0,0.52)',
+              color: '#fff',
+              fontSize: 13,
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              pointerEvents: 'none',
+            }}
+          >
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--md-sys-color-error)' }} />
+            <span>
+              {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+
+        {/* Draggable Expression Sticker Overlay */}
+        {activeStickerSrc && mode !== 'SCAN' && (
+          <img
+            src={activeStickerSrc}
+            alt="贴纸"
+            draggable={false}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons === 0) return;
+              const parent = e.currentTarget.parentElement;
+              if (!parent) return;
+              const r = parent.getBoundingClientRect();
+              setStickerPos((prev) => ({
+                ...prev,
+                x: Math.max(0.08, Math.min(0.92, (e.clientX - r.left) / r.width)),
+                y: Math.max(0.08, Math.min(0.92, (e.clientY - r.top) / r.height)),
+              }));
+            }}
+            style={{
+              position: 'absolute',
+              left: `${stickerPos.x * 100}%`,
+              top: `${stickerPos.y * 100}%`,
+              width: `${stickerPos.scale * 100}%`,
+              transform: 'translate(-50%, -50%)',
+              cursor: 'move',
+              touchAction: 'none',
+            }}
+          />
+        )}
+
+        {focusRing && (
+          <div key={focusRing.key} className="cam-focus-ring" style={{ left: focusRing.x, top: focusRing.y }} />
+        )}
+
+        {countdown !== null && (
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 92,
+              fontWeight: 800,
+              color: '#fff',
+              textShadow: '0 4px 24px rgba(0,0,0,0.6)',
+              pointerEvents: 'none',
+            }}
+          >
+            {countdown}
+          </div>
+        )}
+
+        {flashing && (
+          <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.6)', pointerEvents: 'none' }} />
+        )}
+
+        {/* Inside-Viewfinder Picker: Filters & Effects (`CameraViewfinderPicker.kt` + `CameraFilterPicker.kt`)
+            Portrait: bottom horizontal drawer | Landscape: right-edge vertical drawer */}
+        {filtersOpen && mode !== 'SCAN' && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-testid="camera-filters"
+            style={
+              vertical
+                ? {
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    width: 144,
+                    background: 'var(--md-sys-color-surface-container)',
+                    color: 'var(--md-sys-color-on-surface)',
+                    padding: 8,
+                    display: 'flex',
+                    flexDirection: 'row',
+                    gap: 8,
+                    zIndex: 12,
+                  }
+                : {
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: 'var(--md-sys-color-surface-container)',
+                    color: 'var(--md-sys-color-on-surface)',
+                    padding: '8px 10px 10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    zIndex: 12,
+                  }
+            }
+          >
+            {vertical ? (
+              <>
+                <div
+                  style={{
+                    width: 40,
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="plain-icon-btn"
+                    style={{ width: 38, height: 38 }}
+                    title="收起滤镜"
+                    onClick={() => setFiltersOpen(false)}
+                  >
+                    <SymbolIcon name="chevron_right" size={22} />
+                  </button>
+
+                  <VerticalStrengthSlider
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={filterTab === 'FILTERS' ? filterStrength : effectStrength}
+                    onChange={(v) =>
+                      filterTab === 'FILTERS' ? setFilterStrength(v) : setEffectStrength(v)
+                    }
+                  />
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <button
+                      type="button"
+                      title="滤镜"
+                      onClick={() => setFilterTab('FILTERS')}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: '16px 16px 6px 6px',
+                        background:
+                          filterTab === 'FILTERS'
+                            ? 'var(--md-sys-color-primary)'
+                            : 'var(--md-sys-color-surface-container-highest)',
+                        color:
+                          filterTab === 'FILTERS'
+                            ? 'var(--md-sys-color-on-primary)'
+                            : 'var(--md-sys-color-on-surface)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SymbolIcon name="photo_filter" size={17} />
+                    </button>
+                    <button
+                      type="button"
+                      title="特效"
+                      onClick={() => setFilterTab('EFFECTS')}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: '6px 6px 16px 16px',
+                        background:
+                          filterTab === 'EFFECTS'
+                            ? 'var(--md-sys-color-primary)'
+                            : 'var(--md-sys-color-surface-container-highest)',
+                        color:
+                          filterTab === 'EFFECTS'
+                            ? 'var(--md-sys-color-on-primary)'
+                            : 'var(--md-sys-color-on-surface)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SymbolIcon name="auto_awesome" size={17} />
+                    </button>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    width: 80,
+                    height: '100%',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    scrollbarWidth: 'none',
+                  }}
+                >
+                  {filterTab === 'FILTERS'
+                    ? PHOTO_FILTERS.map((f) => {
+                        const selected = filter === f.id;
+                        return (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setFilter(f.id)}
+                            style={{
+                              position: 'relative',
+                              width: 80,
+                              height: 80,
+                              flexShrink: 0,
+                              borderRadius: 12,
+                              overflow: 'hidden',
+                              border: selected
+                                ? '3px solid var(--md-sys-color-primary)'
+                                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                              padding: 0,
+                            }}
+                          >
+                            <img
+                              src={filterSwatches[f.id]}
+                              alt={f.fallbackName}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                            <div
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: 34,
+                                background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                                display: 'flex',
+                                alignItems: 'flex-end',
+                                padding: '0 7px 5px',
+                              }}
+                            >
+                              <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500 }}>
+                                {f.fallbackName}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    : PHOTO_EFFECTS.map((ef) => {
+                        const selected = effect === ef.id;
+                        return (
+                          <button
+                            key={ef.id}
+                            type="button"
+                            onClick={() => setEffect(ef.id)}
+                            style={{
+                              position: 'relative',
+                              width: 80,
+                              height: 80,
+                              flexShrink: 0,
+                              borderRadius: 12,
+                              overflow: 'hidden',
+                              border: selected
+                                ? '3px solid var(--md-sys-color-primary)'
+                                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                              padding: 0,
+                            }}
+                          >
+                            <img
+                              src={filterSwatches.ORIGINAL}
+                              alt={ef.label}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                            />
+                            <div
+                              style={{
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                padding: '3px 7px 5px',
+                                background: 'rgba(0,0,0,0.68)',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <span style={{ color: '#fff', fontSize: 11.5 }}>
+                                {selected && ef.id !== 'NONE' ? `• ${ef.label}` : ef.label}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 40 }}>
+                  <div style={{ display: 'inline-flex', gap: 3 }}>
+                    <button
+                      type="button"
+                      title="滤镜"
+                      onClick={() => setFilterTab('FILTERS')}
+                      style={{
+                        width: 34,
+                        height: 32,
+                        borderRadius: '16px 6px 6px 16px',
+                        background:
+                          filterTab === 'FILTERS'
+                            ? 'var(--md-sys-color-primary)'
+                            : 'var(--md-sys-color-surface-container-highest)',
+                        color:
+                          filterTab === 'FILTERS'
+                            ? 'var(--md-sys-color-on-primary)'
+                            : 'var(--md-sys-color-on-surface)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SymbolIcon name="photo_filter" size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      title="特效"
+                      onClick={() => setFilterTab('EFFECTS')}
+                      style={{
+                        width: 34,
+                        height: 32,
+                        borderRadius: '6px 16px 16px 6px',
+                        background:
+                          filterTab === 'EFFECTS'
+                            ? 'var(--md-sys-color-primary)'
+                            : 'var(--md-sys-color-surface-container-highest)',
+                        color:
+                          filterTab === 'EFFECTS'
+                            ? 'var(--md-sys-color-on-primary)'
+                            : 'var(--md-sys-color-on-surface)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <SymbolIcon name="auto_awesome" size={18} />
+                    </button>
+                  </div>
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <DetentSlider
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      defaultValue={filterTab === 'FILTERS' ? 1 : 0.6}
+                      value={filterTab === 'FILTERS' ? filterStrength : effectStrength}
+                      onChange={(v) =>
+                        filterTab === 'FILTERS' ? setFilterStrength(v) : setEffectStrength(v)
+                      }
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className="plain-icon-btn"
+                    style={{ width: 38, height: 38 }}
+                    title="收起滤镜"
+                    onClick={() => setFiltersOpen(false)}
+                  >
+                    <SymbolIcon name="expand_more" size={22} />
+                  </button>
+                </div>
+
+                {filterTab === 'FILTERS' ? (
+                  <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                    {PHOTO_FILTERS.map((f) => {
+                      const selected = filter === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setFilter(f.id)}
+                          style={{
+                            position: 'relative',
+                            width: 80,
+                            height: 80,
+                            flexShrink: 0,
+                            borderRadius: 12,
+                            overflow: 'hidden',
+                            border: selected
+                              ? '3px solid var(--md-sys-color-primary)'
+                              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                            padding: 0,
+                          }}
+                        >
+                          <img
+                            src={filterSwatches[f.id]}
+                            alt={f.fallbackName}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                          />
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 34,
+                              background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                              display: 'flex',
+                              alignItems: 'flex-end',
+                              padding: '0 7px 5px',
+                            }}
+                          >
+                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500, lineHeight: 1.2 }}>
+                              {f.fallbackName}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                    {PHOTO_EFFECTS.map((ef) => {
+                      const selected = effect === ef.id;
+                      return (
+                        <button
+                          key={ef.id}
+                          type="button"
+                          onClick={() => setEffect(ef.id)}
+                          style={{
+                            position: 'relative',
+                            width: 80,
+                            height: 80,
+                            flexShrink: 0,
+                            borderRadius: 12,
+                            overflow: 'hidden',
+                            border: selected
+                              ? '3px solid var(--md-sys-color-primary)'
+                              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                            padding: 0,
+                          }}
+                        >
+                          <img
+                            src={filterSwatches.ORIGINAL}
+                            alt={ef.label}
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              objectFit: 'cover',
+                              display: 'block',
+                              filter: ef.id === 'BLOOM' ? 'brightness(1.12) saturate(1.2)' : undefined,
+                            }}
+                          />
+                          {ef.id === 'VIGNETTE' && (
+                            <div
+                              style={{
+                                position: 'absolute',
+                                inset: 0,
+                                background: 'radial-gradient(circle, transparent 32%, rgba(0,0,0,0.72) 100%)',
+                              }}
+                            />
+                          )}
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              padding: '3px 7px 5px',
+                              background: 'rgba(0,0,0,0.68)',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500 }}>
+                              {selected && ef.id !== 'NONE' ? `• ${ef.label}` : ef.label}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Inside-Viewfinder Picker: Face Stickers (`CameraFaceStickerPicker.kt`)
+            Portrait: bottom horizontal drawer | Landscape: right-edge vertical drawer */}
+        {stickersOpen && mode !== 'SCAN' && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-testid="camera-sticker-picker"
+            style={
+              vertical
+                ? {
+                    position: 'absolute',
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    width: 144,
+                    background: 'var(--md-sys-color-surface-container)',
+                    color: 'var(--md-sys-color-on-surface)',
+                    padding: 8,
+                    display: 'flex',
+                    flexDirection: 'row',
+                    gap: 8,
+                    zIndex: 12,
+                  }
+                : {
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    background: 'var(--md-sys-color-surface-container)',
+                    color: 'var(--md-sys-color-on-surface)',
+                    padding: '8px 10px 10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    zIndex: 12,
+                  }
+            }
+          >
+            {vertical ? (
+              <>
+                <div
+                  style={{
+                    width: 40,
+                    height: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="plain-icon-btn"
+                    style={{ width: 38, height: 38 }}
+                    title="关闭"
+                    onClick={() => setStickersOpen(false)}
+                  >
+                    <SymbolIcon name="chevron_right" size={22} />
+                  </button>
+                  {activeStickerSrc && (
+                    <VerticalStrengthSlider
+                      min={0.14}
+                      max={0.85}
+                      step={0.02}
+                      value={stickerPos.scale}
+                      onChange={(sc) => setStickerPos((p) => ({ ...p, scale: sc }))}
+                    />
+                  )}
+                </div>
+                <div
+                  style={{
+                    width: 80,
+                    height: '100%',
+                    overflowY: 'auto',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    scrollbarWidth: 'none',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setActiveStickerSrc(null)}
+                    style={{
+                      position: 'relative',
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      background: 'var(--md-sys-color-surface-container-high)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: !activeStickerSrc ? '3px solid var(--md-sys-color-primary)' : 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <SymbolIcon name="block" size={24} style={{ marginBottom: 10 }} />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 28,
+                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        padding: '0 7px 4px',
+                      }}
+                    >
+                      <span style={{ color: '#fff', fontSize: 11.5 }}>关闭</span>
+                    </div>
+                  </button>
+                  {BUILTIN_EXPRESSION_STICKERS.map((s) => {
+                    const active = activeStickerSrc === s.src;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setActiveStickerSrc(s.src)}
+                        style={{
+                          position: 'relative',
+                          width: 80,
+                          height: 80,
+                          flexShrink: 0,
+                          borderRadius: 12,
+                          background: 'var(--md-sys-color-surface-container-high)',
+                          border: active ? '3px solid var(--md-sys-color-primary)' : 'none',
+                          padding: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <img src={s.src} alt={s.name} style={{ maxWidth: '100%', maxHeight: '100%' }} />
+                        <div
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 28,
+                            background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
+                            display: 'flex',
+                            alignItems: 'flex-end',
+                            padding: '0 7px 4px',
+                          }}
+                        >
+                          <span style={{ color: '#fff', fontSize: 11.5 }}>{s.name}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', height: 40, gap: 8 }}>
+                  <span style={{ fontSize: 14, fontWeight: 600, paddingLeft: 4 }}>表情贴纸</span>
+                  {activeStickerSrc && (
+                    <div style={{ flex: 1, minWidth: 0, padding: '0 6px' }}>
+                      <DetentSlider
+                        min={0.14}
+                        max={0.85}
+                        step={0.02}
+                        defaultValue={0.34}
+                        value={stickerPos.scale}
+                        onChange={(sc) => setStickerPos((p) => ({ ...p, scale: sc }))}
+                      />
+                    </div>
+                  )}
+                  {!activeStickerSrc && <div style={{ flex: 1 }} />}
+                  <button
+                    type="button"
+                    className="plain-icon-btn"
+                    style={{ width: 38, height: 38 }}
+                    title="关闭"
+                    onClick={() => setStickersOpen(false)}
+                  >
+                    <SymbolIcon name="expand_more" size={22} />
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStickerSrc(null)}
+                    style={{
+                      position: 'relative',
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      background: 'var(--md-sys-color-surface-container-high)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      border: !activeStickerSrc ? '3px solid var(--md-sys-color-primary)' : 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <SymbolIcon name="block" size={24} style={{ marginBottom: 10 }} />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 28,
+                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        padding: '0 7px 4px',
+                      }}
+                    >
+                      <span style={{ color: '#fff', fontSize: 11.5 }}>关闭</span>
+                    </div>
+                  </button>
+                  {BUILTIN_EXPRESSION_STICKERS.map((s) => {
+                    const active = activeStickerSrc === s.src;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setActiveStickerSrc(s.src)}
+                        style={{
+                          position: 'relative',
+                          width: 80,
+                          height: 80,
+                          flexShrink: 0,
+                          borderRadius: 12,
+                          background: 'var(--md-sys-color-surface-container-high)',
+                          border: active ? '3px solid var(--md-sys-color-primary)' : 'none',
+                          padding: 6,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <img src={s.src} alt={s.name} style={{ maxWidth: '100%', maxHeight: '100%' }} />
+                        <div
+                          style={{
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            height: 28,
+                            background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
+                            display: 'flex',
+                            alignItems: 'flex-end',
+                            padding: '0 7px 4px',
+                          }}
+                        >
+                          <span style={{ color: '#fff', fontSize: 11.5 }}>{s.name}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 2. Floating Top-Left Back Button (`CameraCornerToolbar.kt`) */}
+      <div
+        data-testid="camera-corner-toolbar"
+        style={{
+          position: 'absolute',
+          top: 8,
+          left: 8,
+          zIndex: 20,
+        }}
+      >
+        <button
+          type="button"
+          className="cam-tonal-btn"
+          aria-label="返回"
+          onClick={() => {
+            if (recording) toggleVideoRecord();
+            else if (filtersOpen) setFiltersOpen(false);
+            else if (stickersOpen) setStickersOpen(false);
+            else if (activeParam) setActiveParam(null);
+            else navigateBack();
+          }}
+        >
+          <SymbolIcon name="arrow_back" size={22} />
+        </button>
+      </div>
+
+      {/* 3. Connected Capsule Control Group (`CameraControlGroup.kt`)
+          Portrait: Top-Right horizontal | Landscape: Bottom-Left vertical */}
+      <div
+        data-testid="camera-switch-strip"
+        className={`cam-capsule-group ${vertical ? 'is-vertical' : ''}`}
+        style={{
+          position: 'absolute',
+          top: vertical ? undefined : 8,
+          right: vertical ? undefined : 8,
+          bottom: vertical ? 8 : undefined,
+          left: vertical ? 8 : undefined,
+          zIndex: 20,
+        }}
+      >
+        {mode !== 'SCAN' && (
+          <button
+            type="button"
+            className={`cam-capsule-btn ${filtersOpen || filter !== 'ORIGINAL' || effect !== 'NONE' ? 'is-active' : ''}`}
+            title="滤镜"
+            data-testid="camera-filter-toggle"
+            onClick={() => {
+              setStickersOpen(false);
+              setActiveParam(null);
+              setFiltersOpen((v) => !v);
+            }}
+          >
+            <SymbolIcon name="photo_filter" size={22} />
+          </button>
+        )}
+        {mode !== 'SCAN' && (
+          <button
+            type="button"
+            className="cam-capsule-btn"
+            title={mode === 'POLAROID' ? POLAROID_FORMATS[polaroidFormat].label : `画幅 ${aspect}`}
+            data-testid="camera-format"
+            onClick={cycleAspectOrFormat}
+          >
+            <SymbolIcon name={aspectIconName} size={22} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="cam-capsule-btn"
+          title="相机设置"
+          data-testid="camera-settings"
+          onClick={() => {
+            setFiltersOpen(false);
+            setStickersOpen(false);
+            setActiveParam(null);
+            setSettingsOpen(true);
+          }}
+        >
+          <SymbolIcon name="tune" size={22} />
+        </button>
+      </div>
+
+      {/* 4. Floating Parameter Rail (`CameraParameterRail.kt` + `CameraZoomControls.kt` + `CameraExposureRail.kt`)
+          Portrait: [EV] [Zoom/Ruler] [Face] horizontal
+          Landscape: [Face (top)] [Zoom/Vertical Ruler] [EV (bottom)] vertical anchored to `layout.zoomBand` */}
+      {mode !== 'SCAN' && !filtersOpen && !stickersOpen && (
+        <div
+          data-testid="camera-zoom-rail"
+          style={{
+            position: 'absolute',
+            left: Math.round(layout.zoomBand.left),
+            top: Math.round(layout.zoomBand.top),
+            width: Math.round(layout.zoomBand.width),
+            height: Math.round(layout.zoomBand.height),
+            display: 'flex',
+            flexDirection: vertical ? 'column' : 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 10,
+            zIndex: 18,
+            transition: 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease',
+          }}
+        >
+          {/* In Portrait: Left = EV; In Landscape: Top = Face (`CameraExposureRail.kt`: opposite=-1 -> up) */}
+          {!activeParam && vertical && (
+            <button
+              type="button"
+              className={`cam-tonal-btn ${activeStickerSrc ? 'is-active' : ''}`}
+              title="表情贴纸"
+              data-testid="camera-face-stickers"
+              onClick={() => {
+                setFiltersOpen(false);
+                setStickersOpen(true);
+              }}
+            >
+              <SymbolIcon name="face" size={21} />
+            </button>
+          )}
+          {!activeParam && !vertical && mode !== 'PRO' && (
+            <button
+              type="button"
+              className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
+              title="曝光补偿"
+              data-testid="camera-global-exposure"
+              onClick={() => setActiveParam('EV')}
+            >
+              <SymbolIcon name="exposure" size={21} />
+            </button>
+          )}
+
+          {/* Centered Morphing Capsule (`CameraZoomControls.kt`) */}
+          <div
+            onPointerDown={beginZoomDrag}
+            style={{
+              width: vertical
+                ? 48
+                : activeParam
+                ? Math.min(340, layout.zoomBand.width)
+                : ZOOM_STOPS.length * 48,
+              height: vertical
+                ? activeParam
+                  ? Math.min(340, layout.zoomBand.height)
+                  : ZOOM_STOPS.length * 48
+                : 48,
+              borderRadius: 999,
+              background: 'color-mix(in srgb, var(--md-sys-color-surface-container) 88%, transparent)',
+              display: 'flex',
+              flexDirection: vertical ? 'column' : 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+              transition: 'width 220ms ease, height 220ms ease',
+              touchAction: 'none',
+            }}
+          >
+            {activeParam ? (
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: vertical ? 'column-reverse' : 'row',
+                  alignItems: 'center',
+                  width: '100%',
+                  height: '100%',
+                }}
+              >
+                <button
+                  type="button"
+                  className="plain-icon-btn"
+                  style={{ width: 44, height: 44, flexShrink: 0 }}
+                  title="重置"
+                  onClick={() => {
+                    if (activeParam === 'EV') setEv(0);
+                    else if (activeParam === 'SHUTTER') setProShutter(0);
+                    else if (activeParam === 'ISO') setProIso(0);
+                    else if (activeParam === 'WB') setProWb(5500);
+                    else if (activeParam === 'FOCUS') setProManualFocus(false);
+                  }}
+                >
+                  <SymbolIcon name="restart_alt" size={20} />
+                </button>
+                {activeParam === 'EV' && (
+                  <CameraTickRuler
+                    min={-2}
+                    max={2}
+                    step={0.2}
+                    value={ev}
+                    label={`EV ${formatEv(ev)}`}
+                    vertical={vertical}
+                    onChange={setEv}
+                  />
+                )}
+                {activeParam === 'SHUTTER' && (
+                  <CameraTickRuler
+                    min={-1}
+                    max={1}
+                    step={0.1}
+                    value={proShutter}
+                    label={
+                      proShutter === 0
+                        ? 'S 自动'
+                        : `S ${proShutter > 0 ? '+' : ''}${Math.round(proShutter * 100)}%`
+                    }
+                    vertical={vertical}
+                    onChange={setProShutter}
+                  />
+                )}
+                {activeParam === 'ISO' && (
+                  <CameraTickRuler
+                    min={0}
+                    max={1600}
+                    step={100}
+                    value={proIso}
+                    label={proIso === 0 ? 'ISO 自动' : `ISO ${proIso}`}
+                    vertical={vertical}
+                    onChange={setProIso}
+                  />
+                )}
+                {activeParam === 'WB' && (
+                  <CameraTickRuler
+                    min={2800}
+                    max={7500}
+                    step={100}
+                    value={proWb}
+                    label={Math.abs(proWb - 5500) <= 50 ? 'WB 自动' : `${proWb}K`}
+                    vertical={vertical}
+                    onChange={setProWb}
+                  />
+                )}
+                {activeParam === 'FOCUS' && (
+                  <div
+                    style={{
+                      flex: 1,
+                      display: 'flex',
+                      flexDirection: vertical ? 'column' : 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className={`m3e-btn ${!proManualFocus ? 'm3e-btn-filled' : 'm3e-btn-text'}`}
+                      style={{ minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
+                      onClick={() => setProManualFocus(false)}
+                    >
+                      AF
+                    </button>
+                    <button
+                      type="button"
+                      className={`m3e-btn ${proManualFocus ? 'm3e-btn-filled' : 'm3e-btn-text'}`}
+                      style={{ minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
+                      onClick={() => setProManualFocus(true)}
+                    >
+                      MF
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="plain-icon-btn"
+                  style={{ width: 44, height: 44, flexShrink: 0 }}
+                  title="收起"
+                  onClick={() => setActiveParam(null)}
+                >
+                  <SymbolIcon name="close" size={20} />
+                </button>
+              </div>
+            ) : (
+              ZOOM_STOPS.map((stop) => {
+                const selected = stop === closestZoomStop;
+                return (
+                  <button
+                    key={stop}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setZoom(stop);
+                      haptic(8);
+                    }}
+                    style={{
+                      width: 48,
+                      height: 48,
+                      borderRadius: '50%',
+                      background: selected ? 'var(--md-sys-color-surface-container-highest)' : 'transparent',
+                      color: selected ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface)',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {selected ? formatZoom(zoom) : `${stop}`}
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* In Portrait: Right = Face; In Landscape: Bottom = EV (`CameraExposureRail.kt`: opposite=false -> down) */}
+          {!activeParam && !vertical && (
+            <button
+              type="button"
+              className={`cam-tonal-btn ${activeStickerSrc ? 'is-active' : ''}`}
+              title="表情贴纸"
+              data-testid="camera-face-stickers"
+              onClick={() => {
+                setFiltersOpen(false);
+                setStickersOpen(true);
+              }}
+            >
+              <SymbolIcon name="face" size={21} />
+            </button>
+          )}
+          {!activeParam && vertical && mode !== 'PRO' && (
+            <button
+              type="button"
+              className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
+              title="曝光补偿"
+              data-testid="camera-global-exposure"
+              onClick={() => setActiveParam('EV')}
+            >
+              <SymbolIcon name="exposure" size={21} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 5. Pro Control Band (`CameraProControls.kt` — BOTH Portrait horizontal AND Landscape vertical!) */}
+      {mode === 'PRO' && !filtersOpen && !stickersOpen && (
+        <div
+          data-testid="camera-pro-controls"
+          style={{
+            position: 'absolute',
+            left: Math.round(layout.proBand.left),
+            top: Math.round(layout.proBand.top),
+            width: Math.round(layout.proBand.width),
+            height: Math.round(layout.proBand.height),
+            borderRadius: 16,
+            background: 'color-mix(in srgb, var(--md-sys-color-surface-container) 90%, transparent)',
+            display: 'flex',
+            flexDirection: vertical ? 'column' : 'row',
+            alignItems: 'center',
+            padding: vertical ? '6px 0' : '0 6px',
+            zIndex: 18,
+          }}
+        >
+          {!vertical && (
+            <button
+              type="button"
+              className="plain-icon-btn"
+              style={{ width: 42, height: 42, flexShrink: 0 }}
+              title="重置参数"
+              onClick={resetAllPro}
+            >
+              <SymbolIcon name="restart_alt" size={20} />
+            </button>
+          )}
+
+          {(vertical ? [...proItems].reverse() : proItems).map((item) => {
+            const on = activeParam === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveParam(on ? null : item.key)}
+                style={{
+                  flex: 1,
+                  width: vertical ? '100%' : undefined,
+                  height: vertical ? undefined : '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: on ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface)',
+                  padding: '0 2px',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: vertical ? 11.5 : 13,
+                    fontWeight: 600,
+                    lineHeight: 1.2,
+                    maxWidth: '100%',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {item.val}
+                </span>
+                <span style={{ fontSize: 10, opacity: 0.72, lineHeight: 1.2 }}>{item.short}</span>
+              </button>
+            );
+          })}
+
+          {vertical && (
+            <button
+              type="button"
+              className="plain-icon-btn"
+              style={{ width: 42, height: 42, flexShrink: 0 }}
+              title="重置参数"
+              onClick={resetAllPro}
+            >
+              <SymbolIcon name="restart_alt" size={20} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 6. Dark Gradient Scrim Backdrop only when Preview Overlaps Dock (`CameraDockBackdrop`) */}
+      <div
+        data-testid="camera-dock-backdrop"
+        style={{
+          position: 'absolute',
+          left: vertical ? Math.round(layout.dockPos) : 0,
+          right: 0,
+          top: vertical ? 0 : Math.round(layout.dockPos),
+          bottom: 0,
+          pointerEvents: 'none',
+          opacity: layout.overlay ? 1 : 0,
+          transition: 'opacity 220ms ease',
+          background: vertical
+            ? 'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)'
+            : 'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)',
+          zIndex: 14,
+        }}
+      />
+
+      {/* 7. Bottom / Side Dock positioned via exact `CameraCaptureBaseline.dockPositionInStage()` */}
+      <div
+        data-testid={vertical ? 'camera-side-controls' : 'camera-bottom-controls'}
+        style={
+          vertical
+            ? {
+                position: 'absolute',
+                left: Math.round(layout.dockPos),
+                top: 0,
+                bottom: 0,
+                width: layout.dockDepth,
+                display: 'flex',
+                flexDirection: 'row',
+                alignItems: 'center',
+                zIndex: 16,
+              }
+            : {
+                position: 'absolute',
+                left: 0,
+                right: 0,
+                top: Math.round(layout.dockPos),
+                height: layout.dockDepth,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                zIndex: 16,
+              }
+        }
+      >
+        {recording && !vertical && (
+          <div
+            style={{
+              position: 'absolute',
+              top: -26,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              fontSize: 13.5,
+              fontWeight: 600,
+              color: modeInkIdle,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--md-sys-color-error)' }} />
+            <span>
+              {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+
+        {/* Native Auto-Collapsing Centered Mode Strip (`CameraModeStrip.kt` — BOTH Portrait & -90° Landscape!) */}
+        {vertical ? (
+          <div
+            style={{
+              width: 72,
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <div
+              data-testid="camera-mode-strip"
+              onPointerDown={() => {
+                setModeStripExpanded(true);
+                setModeStripWake((w) => w + 1);
+              }}
+              onMouseEnter={() => {
+                setModeStripExpanded(true);
+                setModeStripWake((w) => w + 1);
+              }}
+              style={{
+                position: 'relative',
+                width: 48,
+                height: modeStripExpanded ? viewport.h : Math.min(104, viewport.h),
+                borderRadius: 24,
+                overflow: 'hidden',
+                background: modeStripExpanded
+                  ? 'transparent'
+                  : layout.overlay
+                  ? 'rgba(0,0,0,0.38)'
+                  : 'var(--md-sys-color-surface-container-highest)',
+                transition: 'height 220ms ease, background 220ms ease',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: '50%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  transform: `translateY(${-(reversedActiveIdx * 92 + 46)}px)`,
+                  transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
+                }}
+              >
+                {reversedModes.map((m) => {
+                  const active = mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`camera-mode-${m.id}`}
+                      onClick={() => {
+                        setMode(m.id);
+                        setModeStripWake((w) => w + 1);
+                        haptic(8);
+                      }}
+                      style={{
+                        width: 48,
+                        height: 92,
+                        flexShrink: 0,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: active ? modeInkActive : modeInkIdle,
+                        transition: 'color 180ms ease',
+                      }}
+                    >
+                      <span
+                        style={{
+                          transform: 'rotate(-90deg)',
+                          fontSize: 14,
+                          fontWeight: active ? 700 : 500,
+                          whiteSpace: 'nowrap',
+                          display: 'inline-block',
+                        }}
+                      >
+                        {m.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              width: '100%',
+              height: 48,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <div
+              data-testid="camera-mode-strip"
+              onPointerDown={() => {
+                setModeStripExpanded(true);
+                setModeStripWake((w) => w + 1);
+              }}
+              onMouseEnter={() => {
+                setModeStripExpanded(true);
+                setModeStripWake((w) => w + 1);
+              }}
+              style={{
+                position: 'relative',
+                width: modeStripExpanded ? viewport.w : Math.min(104, viewport.w),
+                height: 40,
+                borderRadius: 24,
+                overflow: 'hidden',
+                background: modeStripExpanded
+                  ? 'transparent'
+                  : layout.overlay
+                  ? 'rgba(0,0,0,0.38)'
+                  : 'var(--md-sys-color-surface-container-highest)',
+                transition: 'width 220ms ease, background 220ms ease',
+              }}
+            >
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: '50%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  transform: `translateX(${-(activeModeIdx * 84 + 42)}px)`,
+                  transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
+                }}
+              >
+                {CAMERA_MODES.map((m) => {
+                  const active = mode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      data-testid={`camera-mode-${m.id}`}
+                      onClick={() => {
+                        setMode(m.id);
+                        setModeStripWake((w) => w + 1);
+                        haptic(8);
+                      }}
+                      style={{
+                        width: 84,
+                        height: 40,
+                        flexShrink: 0,
+                        fontSize: 14,
+                        fontWeight: active ? 700 : 500,
+                        color: active ? modeInkActive : modeInkIdle,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        whiteSpace: 'nowrap',
+                        transition: 'color 180ms ease',
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Action Bar: Gallery (44dp) · Signature Shutter (76dp) · Switch Lens (44dp) (`CameraControls.kt`) */}
+        <div
+          style={
+            vertical
+              ? {
+                  width: 92,
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column-reverse',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '12px 0',
+                }
+              : {
+                  width: '100%',
+                  maxWidth: 440,
+                  height: 92,
+                  padding: '0 22px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }
+          }
+        >
+          <button
+            type="button"
+            className="cam-tonal-btn"
+            data-testid="camera-gallery"
+            title={mode === 'SCAN' ? '选取图片' : '相册'}
+            onClick={() => {
+              if (mode === 'SCAN') {
+                scanImageInputRef.current?.click();
+              } else {
+                navigate({ name: 'album' });
+              }
+            }}
+            style={{ overflow: 'hidden', padding: 0 }}
+          >
+            {mode === 'SCAN' ? (
+              <SymbolIcon name="image" size={22} />
+            ) : lastThumbUrl ? (
+              <img
+                src={lastThumbUrl}
+                alt="相册"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            ) : (
+              <SymbolIcon name="photo_library" size={22} />
+            )}
+          </button>
+
+          {mode === 'VIDEO' ? (
+            <button
+              type="button"
+              ref={mainShutterRef}
+              data-testid="camera-video-shutter"
+              aria-label={recording ? '停止录像' : '开始录像'}
+              className={`cam-shutter-video ${layout.overlay ? 'is-overlay' : ''} ${recording ? 'is-recording' : ''}`}
+              onClick={triggerShutter}
+            >
+              <span className="cam-shutter-video-dot" />
+            </button>
+          ) : mode === 'SCAN' ? (
+            <div
+              style={{
+                width: 76,
+                height: 76,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: modeInkIdle,
+              }}
+            >
+              <SymbolIcon name="qr_code_scanner" size={32} />
+            </div>
+          ) : (
+            <button
+              type="button"
+              ref={mainShutterRef}
+              data-testid="camera-shutter"
+              aria-label={countdown !== null ? '取消倒计时' : '拍照'}
+              title="点按拍照，拖出临时快门"
+              className={`cam-shutter-photo ${layout.overlay ? 'is-overlay' : ''}`}
+              onClick={triggerShutter}
+              onPointerDown={beginShutterPointer}
+            >
+              <SymbolIcon name={countdown !== null ? 'timer_off' : 'photo_camera'} size={32} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="cam-tonal-btn"
+            data-testid="camera-flip"
+            title="切换镜头"
+            onClick={() => {
+              setFacing((f) => (f === 'user' ? 'environment' : 'user'));
+              haptic(10);
+            }}
+          >
+            <SymbolIcon name="cameraswitch" size={22} />
+          </button>
+        </div>
+      </div>
+
+      {/* 8. Draggable Floating Temporary Shutter (`CameraFloatingShutter.kt`) */}
+      {floatShutter && mode !== 'VIDEO' && mode !== 'SCAN' && !toolsOpen && (
+        <button
+          type="button"
+          data-testid="camera-floating-shutter"
+          aria-label="临时快门"
+          title="点按拍照，拖回快门键收回"
+          className="cam-shutter-photo is-overlay"
+          onPointerDown={beginFloatShutterPointer}
+          style={{
+            position: 'fixed',
+            left: floatShutter.x,
+            top: floatShutter.y,
+            width: 60,
+            height: 60,
+            borderRadius: 30,
+            transform: `translate(-50%, -50%) scale(${floatHoverDock ? 0.78 : 1})`,
+            opacity: floatDimmed ? 0.5 : 1,
+            zIndex: 45,
+            boxShadow: '0 4px 16px rgba(0,0,0,0.3)',
+            transition: 'opacity 160ms ease, transform 115ms ease, border-radius 130ms ease',
+          }}
+        >
+          <SymbolIcon name={countdown !== null ? 'timer_off' : 'photo_camera'} size={26} />
+        </button>
+      )}
+
+      {/* 9. Native Camera Settings Bottom Sheet with smooth enter/exit & swipe-down dismiss (`CameraSettingsPanel.kt`) */}
+      {settingsMounted && (
+        <div
+          className={`cam-settings-scrim ${settingsVisible ? 'is-open' : ''}`}
+          onClick={() => setSettingsOpen(false)}
+          data-testid="camera-settings-sheet"
+        >
+          <div
+            className="cam-settings-sheet"
+            onClick={(e) => e.stopPropagation()}
+            style={
+              settingsDragY > 0
+                ? { transform: `translateY(${settingsDragY}px)`, transition: 'none' }
+                : undefined
+            }
+          >
+            <div
+              onPointerDown={(e) => {
+                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                settingsDragRef.current = { startY: e.clientY, dragging: true };
+              }}
+              onPointerMove={(e) => {
+                if (!settingsDragRef.current?.dragging) return;
+                const dy = Math.max(0, e.clientY - settingsDragRef.current.startY);
+                setSettingsDragY(dy);
+              }}
+              onPointerUp={(e) => {
+                if (!settingsDragRef.current?.dragging) return;
+                const dy = e.clientY - settingsDragRef.current.startY;
+                settingsDragRef.current = null;
+                if (dy > 72) {
+                  setSettingsDragY(0);
+                  setSettingsOpen(false);
+                } else {
+                  setSettingsDragY(0);
+                }
+              }}
+              onPointerCancel={() => {
+                settingsDragRef.current = null;
+                setSettingsDragY(0);
+              }}
+              style={{
+                display: 'flex',
+                justifyContent: 'center',
+                padding: '6px 0 8px',
+                cursor: 'grab',
+                touchAction: 'none',
+              }}
+            >
+              <span
+                style={{
+                  width: 32,
+                  height: 4,
+                  borderRadius: 999,
+                  background: 'var(--md-sys-color-outline-variant)',
+                }}
+              />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <SymbolIcon name="tune" size={22} />
+              <span style={{ fontSize: 20, fontWeight: 600 }}>相机设置</span>
+            </div>
+
+            <div className="cam-settings-grid">
+              {settingTiles.map((tile, idx) => {
+                const row = Math.floor(idx / 3);
+                const col = idx % 3;
+                const totalRows = Math.ceil(settingTiles.length / 3);
+                const cornerClasses = [
+                  row === 0 && col === 0 ? 'is-tl' : '',
+                  row === 0 && col === 2 ? 'is-tr' : '',
+                  row === totalRows - 1 && col === 0 ? 'is-bl' : '',
+                  row === totalRows - 1 && col === 2 ? 'is-br' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    className={`cam-setting-tile ${cornerClasses}`}
+                    onClick={tile.onClick}
+                  >
+                    <SymbolIcon
+                      name={tile.icon}
+                      size={26}
+                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                    />
+                    <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2 }}>{tile.title}</span>
+                    <span
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--md-sys-color-on-surface-variant)',
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {tile.value}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Scan Result Dialog */}
+      <ModalDialog
+        open={scanResult !== null}
+        title="扫码结果"
+        onClose={() => setScanResult(null)}
+        actions={
+          <>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-tonal"
+              onClick={() => {
+                if (scanResult) {
+                  navigator.clipboard?.writeText(scanResult);
+                  showToast('已复制');
+                }
+              }}
+            >
+              复制
+            </button>
+            {scanResult && /^https?:\/\//i.test(scanResult) && (
+              <button
+                type="button"
+                className="m3e-btn m3e-btn-filled"
+                onClick={() => window.open(scanResult, '_blank', 'noopener,noreferrer')}
+              >
+                打开链接
+              </button>
+            )}
+            <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setScanResult(null)}>
+              关闭
+            </button>
+          </>
+        }
+      >
+        <div style={{ wordBreak: 'break-all', fontSize: 14.5, lineHeight: 1.5 }}>{scanResult}</div>
+      </ModalDialog>
+    </div>
+  );
+};
