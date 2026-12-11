@@ -108,7 +108,7 @@ export const QuickTextSheet: React.FC<{
   availableLandscapeWidth: number;
   hasBackdrop: boolean;
   onEditQuickTexts: () => void;
-}> = ({
+}> = React.memo(({
   landscape,
   open,
   setOpen,
@@ -155,13 +155,38 @@ export const QuickTextSheet: React.FC<{
     moved: boolean;
   } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const extentRafRef = useRef<number | null>(null);
+  const pendingExtentRef = useRef<number | null>(null);
+
+  const scheduleLiveExtent = (val: number) => {
+    pendingExtentRef.current = val;
+    if (extentRafRef.current === null) {
+      extentRafRef.current = requestAnimationFrame(() => {
+        extentRafRef.current = null;
+        if (pendingExtentRef.current !== null) {
+          setLiveExtent(pendingExtentRef.current);
+        }
+      });
+    }
+  };
+
+  const cancelLiveExtentRaf = () => {
+    if (extentRafRef.current !== null) {
+      cancelAnimationFrame(extentRafRef.current);
+      extentRafRef.current = null;
+    }
+    pendingExtentRef.current = null;
+  };
+
+  useEffect(() => () => cancelLiveExtentRaf(), []);
 
   useEffect(() => {
     const el = sheetRef.current;
     if (!el) return;
     const obs = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        setSheetInnerWidth(Math.max(160, entry.contentRect.width - 16));
+        const nextW = Math.max(160, Math.round(entry.contentRect.width - 16));
+        setSheetInnerWidth((prev) => (prev === nextW ? prev : nextW));
       }
     });
     obs.observe(el);
@@ -696,10 +721,12 @@ export const QuickTextSheet: React.FC<{
                   dragRef.current.lastAnchor = nearestStop;
                   haptic(8);
                 }
-                setLiveExtent(dampedW);
+                scheduleLiveExtent(dampedW);
               }}
               onPointerUp={() => {
                 setHandlePressed(false);
+                const latestPending = pendingExtentRef.current;
+                cancelLiveExtentRaf();
                 const dr = dragRef.current;
                 dragRef.current = null;
                 setDragging(false);
@@ -708,7 +735,7 @@ export const QuickTextSheet: React.FC<{
                   handleToggleSheet();
                   return;
                 }
-                const cur = liveExtent ?? currentLandscapeW;
+                const cur = latestPending ?? liveExtent ?? currentLandscapeW;
                 setLiveExtent(null);
                 const nearest = landscapeGeo.settle(cur, dr.velocityPxPerSec);
                 const restored = landscapeGeo.widthFor(
@@ -874,10 +901,12 @@ export const QuickTextSheet: React.FC<{
                 dragRef.current.lastAnchor = nearestStop;
                 haptic(8);
               }
-              setLiveExtent(dampedH);
+              scheduleLiveExtent(dampedH);
             }}
             onPointerUp={() => {
               setHandlePressed(false);
+              const latestPending = pendingExtentRef.current;
+              cancelLiveExtentRaf();
               if (longPressTimerRef.current) {
                 clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
@@ -892,7 +921,7 @@ export const QuickTextSheet: React.FC<{
               }
               // Exact HomeSheetMotion.kt + PortraitPanelGeometry.kt stepped row settle:
               // COLLAPSED (72), PEEK (184 = 1 row), 276 (2 rows), 368 (3 rows), 460 (4 rows)...
-              const cur = liveExtent ?? currentPortraitH;
+              const cur = latestPending ?? liveExtent ?? currentPortraitH;
               setLiveExtent(null);
               const nearest = portraitGeo.settle(cur, dr.velocityPxPerSec);
               const restored = portraitGeo.nearest(
@@ -908,6 +937,7 @@ export const QuickTextSheet: React.FC<{
             }}
             onPointerCancel={() => {
               setHandlePressed(false);
+              cancelLiveExtentRaf();
               if (longPressTimerRef.current) {
                 clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
@@ -1018,4 +1048,4 @@ export const QuickTextSheet: React.FC<{
       {renderContextMenu()}
     </>
   );
-};
+});

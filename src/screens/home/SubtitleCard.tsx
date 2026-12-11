@@ -74,7 +74,7 @@ export const SubtitleCard: React.FC<{
   setEditing: (v: boolean) => void;
   hasBackdrop: boolean;
   onOpenListeningSettings: () => void;
-}> = ({ neighbors, editing, setEditing, hasBackdrop, onOpenListeningSettings }) => {
+}> = React.memo(({ neighbors, editing, setEditing, hasBackdrop, onOpenListeningSettings }) => {
   const {
     persisted,
     updatePersisted,
@@ -206,19 +206,32 @@ export const SubtitleCard: React.FC<{
   }, []);
 
   useEffect(() => {
+    let resizeRaf: number | null = null;
+    let pendingW: number | null = null;
+    let pendingH: number | null = null;
     const onResize = () => setViewportWidth(window.innerWidth);
     window.addEventListener('resize', onResize);
     const body = bodyRef.current;
     const obs = new ResizeObserver((entries) => {
       for (const entry of entries) {
         if (entry.target === body) {
-          setBodyWidth(Math.max(1, entry.contentRect.width));
-          setBodyHeight(Math.max(1, entry.contentRect.height));
+          pendingW = Math.max(1, Math.round(entry.contentRect.width));
+          pendingH = Math.max(1, Math.round(entry.contentRect.height));
         }
+      }
+      if (resizeRaf === null && pendingW !== null && pendingH !== null) {
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = null;
+          const w = pendingW;
+          const h = pendingH;
+          if (w !== null) setBodyWidth((prev) => (prev === w ? prev : w));
+          if (h !== null) setBodyHeight((prev) => (prev === h ? prev : h));
+        });
       }
     });
     if (body) obs.observe(body);
     return () => {
+      if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       window.removeEventListener('resize', onResize);
       obs.disconnect();
     };
@@ -296,18 +309,21 @@ export const SubtitleCard: React.FC<{
     );
   }, [persisted.theme.fontFamily, fontRev]);
 
-  // Independent viewport auto-fit for placeholder vs body text (`SubtitleAutoSize.kt` + `SubtitleInput.kt`)
+  // Independent viewport auto-fit for placeholder vs body text (`SubtitleAutoSize.kt` + `SubtitleInput.kt`).
+  // Skip measuring the hidden placeholder when actual subtitle text is present (halves layout measurements).
   const fittedPlaceholderSize = useMemo(
     () =>
-      measureFittingSubtitleSize(
-        placeholderText,
-        preferredFontSize,
-        bodyWidth,
-        bodyHeight,
-        resolvedFontFamily,
-        effectiveWeight,
-      ),
-    [placeholderText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight],
+      subtitleText.length > 0 || !placeholderText
+        ? preferredFontSize
+        : measureFittingSubtitleSize(
+            placeholderText,
+            preferredFontSize,
+            bodyWidth,
+            bodyHeight,
+            resolvedFontFamily,
+            effectiveWeight,
+          ),
+    [subtitleText.length > 0, placeholderText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight],
   );
 
   const fittedTextSize = useMemo(
@@ -406,7 +422,7 @@ export const SubtitleCard: React.FC<{
           placeholder={placeholderText}
           settings={persisted.led}
           fontWeight={effectiveWeight}
-          fontFamily={getComputedStyle(document.documentElement).getPropertyValue('--kigtts-font-family') || 'sans-serif'}
+          fontFamily={resolvedFontFamily}
           reducedMotion={appearance.reducedMotion}
         />
       )}
@@ -1184,4 +1200,4 @@ export const SubtitleCard: React.FC<{
       />
     </div>
   );
-};
+});

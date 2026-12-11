@@ -30,6 +30,7 @@ function getMeasurerEl(): HTMLDivElement | null {
     'top:0',
     'visibility:hidden',
     'pointer-events:none',
+    'contain:layout style',
     'line-height:1.25',
     'white-space:pre-wrap',
     'word-break:break-word',

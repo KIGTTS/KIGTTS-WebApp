@@ -57,6 +57,24 @@ export function usePinchFontZoom<T extends HTMLElement>({
     let startDist = 0;
     let startVal = valueRef.current;
     let zoomed = false;
+    let pendingVal: number | null = null;
+    let emitRaf: number | null = null;
+
+    const flushPendingChange = () => {
+      emitRaf = null;
+      if (pendingVal !== null) {
+        const next = pendingVal;
+        pendingVal = null;
+        onChangeRef.current(next);
+      }
+    };
+
+    const scheduleChange = (next: number) => {
+      pendingVal = next;
+      if (emitRaf === null) {
+        emitRaf = requestAnimationFrame(flushPendingChange);
+      }
+    };
 
     const roundAndClamp = (raw: number): number => {
       const clamped = Math.max(minRef.current, Math.min(maxRef.current, raw));
@@ -100,7 +118,7 @@ export function usePinchFontZoom<T extends HTMLElement>({
             if (Math.abs(next - valueRef.current) >= 0.05) {
               zoomed = true;
               valueRef.current = next;
-              onChangeRef.current(next);
+              scheduleChange(next);
             }
           }
         }
@@ -119,6 +137,10 @@ export function usePinchFontZoom<T extends HTMLElement>({
         return;
       }
       if (e.touches.length === 0) {
+        if (emitRaf !== null) {
+          cancelAnimationFrame(emitRaf);
+          flushPendingChange();
+        }
         isPinchingRef.current = false;
         suppressClickUntilRef.current = performance.now() + 280;
         if (zoomed) {
@@ -150,6 +172,7 @@ export function usePinchFontZoom<T extends HTMLElement>({
     el.addEventListener('wheel', onWheel, { passive: false });
 
     return () => {
+      if (emitRaf !== null) cancelAnimationFrame(emitRaf);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', endPinch);

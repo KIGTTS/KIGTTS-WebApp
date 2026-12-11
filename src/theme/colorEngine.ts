@@ -659,24 +659,44 @@ function rgbToHex(r: number, g: number, b: number): string {
 }
 
 /**
- * Samples the visible top-edge band of a `cover`-fitted background image, composited with the
- * active dim scrim, so iOS Safari / standalone status bars blend seamlessly into the wallpaper.
+ * Synchronously blends a cached top-edge RGB tuple with the active dim scrim color.
  */
-export async function sampleTopEdgeColorHex(
-  imageUrl: string,
+export function blendRgbWithScrimHex(
+  rgb: [number, number, number],
   scrimHex: string,
   scrimOpacity: number,
+): string {
+  const alpha = Math.max(0, Math.min(1, scrimOpacity));
+  const [sr, sg, sb] = parseHexRgb(scrimHex);
+  const r = rgb[0] * (1 - alpha) + sr * alpha;
+  const g = rgb[1] * (1 - alpha) + sg * alpha;
+  const b = rgb[2] * (1 - alpha) + sb * alpha;
+  return rgbToHex(r, g, b);
+}
+
+/**
+ * Samples the raw top-edge 5% RGB average of a `cover`-fitted background image once per image/aspect
+ * so subsequent page switches blend synchronously with zero flicker.
+ */
+export async function sampleTopEdgeRgb(
+  imageUrl: string,
   viewportW = typeof window !== 'undefined' ? window.innerWidth : 390,
   viewportH = typeof window !== 'undefined' ? window.innerHeight : 844,
-): Promise<string | null> {
+): Promise<[number, number, number] | null> {
   try {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    // Never set crossOrigin on local blob:/data: URLs (some iOS WebKit builds reject it)
+    if (!imageUrl.startsWith('blob:') && !imageUrl.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
       img.onerror = () => reject(new Error('load failed'));
       img.src = imageUrl;
     });
+    if (typeof img.decode === 'function') {
+      await img.decode().catch(() => {});
+    }
     const iw = img.naturalWidth;
     const ih = img.naturalHeight;
     if (!iw || !ih) return null;
@@ -701,7 +721,7 @@ export async function sampleTopEdgeColorHex(
     canvas.height = 6;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(img, sx, sy, sw, Math.max(1, sh * 0.12), 0, 0, 24, 6);
+    ctx.drawImage(img, sx, sy, sw, Math.max(1, sh * 0.05), 0, 0, 24, 6);
     const { data } = ctx.getImageData(0, 0, 24, 6);
     let rSum = 0;
     let gSum = 0;
@@ -712,12 +732,7 @@ export async function sampleTopEdgeColorHex(
       gSum += data[i + 1];
       bSum += data[i + 2];
     }
-    const alpha = Math.max(0, Math.min(1, scrimOpacity));
-    const [sr, sg, sb] = parseHexRgb(scrimHex);
-    const r = (rSum / count) * (1 - alpha) + sr * alpha;
-    const g = (gSum / count) * (1 - alpha) + sg * alpha;
-    const b = (bSum / count) * (1 - alpha) + sb * alpha;
-    return rgbToHex(r, g, b);
+    return [rSum / count, gSum / count, bSum / count];
   } catch {
     return null;
   }

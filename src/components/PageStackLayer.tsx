@@ -359,7 +359,7 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
   return (
     <div
       ref={layerRef}
-      className={`page-layer is-${role}`}
+      className={`page-layer is-${role} ${showBackdrop && backgroundUrl ? 'has-backdrop' : ''}`}
       data-page-role={role}
       data-page-name={dest.name}
       aria-hidden={role !== 'foreground'}
@@ -367,7 +367,10 @@ export const PageStackLayer: React.FC<PageStackLayerProps> = ({
     >
       {showBackdrop && backgroundUrl && (
         <div className={`page-layer-bg ${isSecondaryBackdrop ? 'is-secondary' : ''}`} aria-hidden="true">
-          <img src={backgroundUrl} alt="" className="app-bg-img" />
+          <div
+            className="page-layer-bg-img"
+            style={{ backgroundImage: `url("${backgroundUrl}")` }}
+          />
           <div className="app-bg-scrim" style={{ opacity: bgScrimOpacity }} />
         </div>
       )}

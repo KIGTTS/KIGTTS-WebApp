@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp, type ExitingStackEntry, type StackEntry } from './state/AppContext';
-import { sampleTopEdgeColorHex } from './theme/colorEngine';
+import { blendRgbWithScrimHex, sampleTopEdgeRgb } from './theme/colorEngine';
 import { installIosViewportFix } from './utils/iosViewportFix';
 import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
@@ -98,40 +98,59 @@ const AppRouter: React.FC = () => {
   // Home uses sharp NONE (0px) + raw dim; secondary pages use PAGE (3px) + 0.2 + 0.8 * dim.
   const clampedDim = Math.max(0, Math.min(1, persisted.theme.backgroundDim));
   const activeScrimOpacity = isSecondaryPage ? 1 - 0.8 * (1 - clampedDim) : clampedDim;
+  const [topEdgeRgb, setTopEdgeRgb] = useState<[number, number, number] | null>(null);
 
-  // Keep iOS Safari & Standalone status bar (`theme-color` + root chrome bg) seamlessly blended
-  // with the top edge of custom background images instead of showing a stark white bar.
+  // Decode & sample the raw top-edge RGB ONCE per backgroundUrl / orientation resize (never on page switches)
   useEffect(() => {
     let cancelled = false;
-    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (!backgroundUrl) {
+      setTopEdgeRgb(null);
+      return;
+    }
+    const run = () => {
+      sampleTopEdgeRgb(backgroundUrl).then((rgb) => {
+        if (!cancelled && rgb) setTopEdgeRgb(rgb);
+      });
+    };
+    run();
+    window.addEventListener('resize', run);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('resize', run);
+    };
+  }, [backgroundUrl]);
+
+  // Synchronously blend iOS Safari & Standalone status bar color on page/dim changes (zero flash)
+  useEffect(() => {
+    const root = document.documentElement;
     const fallbackBg =
-      getComputedStyle(document.documentElement)
+      getComputedStyle(root)
         .getPropertyValue('--md-sys-color-background')
         .trim() || '#f6fafa';
 
-    const applyStatusColor = (hex: string) => {
-      if (metaTheme) metaTheme.setAttribute('content', hex);
-      document.documentElement.style.backgroundColor = hex;
-      document.body.style.backgroundColor = hex;
-    };
+    const statusHex =
+      showBg && backgroundUrl && topEdgeRgb
+        ? blendRgbWithScrimHex(topEdgeRgb, fallbackBg, activeScrimOpacity)
+        : showBg && backgroundUrl && persisted.theme.backgroundSeed && activeScrimOpacity < 0.7
+          ? persisted.theme.backgroundSeed
+          : fallbackBg;
 
-    if (!showBg || !backgroundUrl) {
-      applyStatusColor(fallbackBg);
-      return;
+    root.style.setProperty('--kigtts-status-bg', statusHex);
+    root.style.backgroundColor = statusHex;
+    document.body.style.backgroundColor = statusHex;
+    const existing = document.querySelector('meta[name="theme-color"]');
+    if (existing) {
+      existing.setAttribute('content', statusHex);
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.content = statusHex;
+      document.head.appendChild(meta);
     }
-
-    sampleTopEdgeColorHex(backgroundUrl, fallbackBg, activeScrimOpacity).then((sampled) => {
-      if (!cancelled && sampled) {
-        applyStatusColor(sampled);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
   }, [
     showBg,
     backgroundUrl,
+    topEdgeRgb,
     activeScrimOpacity,
     persisted.theme.mode,
     persisted.theme.seed,
@@ -213,6 +232,23 @@ const AppRouter: React.FC = () => {
 
   return (
     <div className="app-shell">
+      {/* Keep background bitmap decoded & pinned in GPU cache across page transitions (prevents 1-frame decode flash) */}
+      {backgroundUrl && !persisted.theme.inkScreen && (
+        <img
+          src={backgroundUrl}
+          alt=""
+          aria-hidden="true"
+          decoding="sync"
+          style={{
+            position: 'fixed',
+            width: 1,
+            height: 1,
+            opacity: 0.001,
+            pointerEvents: 'none',
+            zIndex: -1,
+          }}
+        />
+      )}
       <div
         className={`ios-status-bar-shield ${
           (showBg && backgroundUrl) || destination.name === 'camera' ? 'is-minimal' : ''

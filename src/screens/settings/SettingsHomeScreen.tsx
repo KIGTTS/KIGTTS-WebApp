@@ -157,7 +157,15 @@ export const SettingsHomeScreen: React.FC = () => {
                 ? '一键添加到桌面，离线全屏使用'
                 : '查看添加到主屏幕 / 桌面步骤',
             icon: 'add_to_home_screen',
-            action: () => setInstallGuideOpen(true),
+            action: () => {
+              if (!pwa.isStandalone && pwa.canNativePrompt) {
+                pwa.promptInstall().then((res) => {
+                  if (res !== 'accepted') setInstallGuideOpen(true);
+                });
+              } else {
+                setInstallGuideOpen(true);
+              }
+            },
             keywords: '安装 桌面 快捷方式 主屏幕 pwa ios safari 离线 install shortcut home screen',
           },
           {

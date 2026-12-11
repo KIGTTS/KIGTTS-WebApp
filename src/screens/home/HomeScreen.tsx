@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
@@ -122,6 +122,17 @@ export const HomeScreen: React.FC = () => {
   const hasBackdrop = Boolean(backgroundUrl) && !persisted.theme.inkScreen;
   const showInstallBanner = !pwa.isStandalone && !installBannerDismissed && !expanded;
 
+  const openListenSettings = useCallback(() => setListenSettingsOpen(true), []);
+  const openQuickTextEditor = useCallback(() => setQuickTextEditing(true), []);
+  const landscapeNeighbors = useMemo(
+    () => ({ start: captionsVisible && !expanded, end: sheetOpen && !expanded }),
+    [captionsVisible, expanded, sheetOpen],
+  );
+  const portraitNeighbors = useMemo(
+    () => ({ above: captionsVisible && !expanded, below: sheetOpen && !expanded }),
+    [captionsVisible, expanded, sheetOpen],
+  );
+
   const handleInstallBannerAction = async () => {
     if (pwa.canNativePrompt) {
       const res = await pwa.promptInstall();
@@ -238,11 +249,11 @@ export const HomeScreen: React.FC = () => {
           )}
 
           <SubtitleCard
-            neighbors={{ start: captionsVisible && !expanded, end: sheetOpen && !expanded }}
+            neighbors={landscapeNeighbors}
             editing={editing}
             setEditing={setEditing}
             hasBackdrop={hasBackdrop}
-            onOpenListeningSettings={() => setListenSettingsOpen(true)}
+            onOpenListeningSettings={openListenSettings}
           />
 
           {!expanded && (
@@ -257,7 +268,7 @@ export const HomeScreen: React.FC = () => {
               availablePortraitHeight={viewport.h}
               availableLandscapeWidth={availableLandscapeW}
               hasBackdrop={hasBackdrop}
-              onEditQuickTexts={() => setQuickTextEditing(true)}
+              onEditQuickTexts={openQuickTextEditor}
             />
           )}
           </div>
@@ -326,11 +337,11 @@ export const HomeScreen: React.FC = () => {
         )}
 
         <SubtitleCard
-          neighbors={{ above: captionsVisible && !expanded, below: sheetOpen && !expanded }}
+          neighbors={portraitNeighbors}
           editing={editing}
           setEditing={setEditing}
           hasBackdrop={hasBackdrop}
-          onOpenListeningSettings={() => setListenSettingsOpen(true)}
+          onOpenListeningSettings={openListenSettings}
         />
       </div>
 
@@ -347,7 +358,7 @@ export const HomeScreen: React.FC = () => {
           availablePortraitHeight={viewport.h}
           availableLandscapeWidth={400}
           hasBackdrop={hasBackdrop}
-          onEditQuickTexts={() => setQuickTextEditing(true)}
+          onEditQuickTexts={openQuickTextEditor}
         />
       )}
 

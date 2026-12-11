@@ -402,14 +402,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => document.removeEventListener('click', onInteractiveClick, false);
   }, [persisted.feedback.hapticsEnabled]);
 
-  // Persist to localStorage
+  // Persist to localStorage (debounced 280ms to prevent main-thread JSON stalls during 120Hz pinch/sliders,
+  // with synchronous flush on pagehide/backgrounding so zero state is ever lost)
+  const latestPersistedRef = useRef(persisted);
+  latestPersistedRef.current = persisted;
+  const persistDirtyRef = useRef(false);
+
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
-    } catch {
-      // storage quota full
-    }
+    persistDirtyRef.current = true;
+    const timer = window.setTimeout(() => {
+      persistDirtyRef.current = false;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPersistedRef.current));
+      } catch {
+        // storage quota full
+      }
+    }, 280);
+    return () => window.clearTimeout(timer);
   }, [persisted]);
+
+  useEffect(() => {
+    const flushNow = () => {
+      if (!persistDirtyRef.current) return;
+      persistDirtyRef.current = false;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(latestPersistedRef.current));
+      } catch {
+        // ignore
+      }
+    };
+    const onVisChange = () => {
+      if (document.hidden) flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      flushNow();
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, []);
 
   // Listen to OS dark mode changes
   useEffect(() => {

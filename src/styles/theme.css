@@ -54,6 +54,7 @@
   --kigtts-vv-top: 0px;
   --kigtts-vv-height: 100%;
   --kigtts-keyboard-inset: 0px;
+  --kigtts-status-bg: var(--md-sys-color-background);
 }
 
 *,
@@ -71,7 +72,7 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: var(--md-sys-color-background);
+  background-color: var(--kigtts-status-bg);
   color: var(--md-sys-color-on-background);
   font-family: var(--kigtts-font-family);
   font-weight: var(--kigtts-font-weight);
@@ -206,7 +207,7 @@ select:focus-visible {
   width: 100%;
   height: var(--kigtts-vv-height);
   overflow: hidden;
-  background: var(--md-sys-color-background);
+  background: var(--kigtts-status-bg);
 }
 
 /* iOS 26+ Standalone WebApp solid top-edge shield:
@@ -246,7 +247,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--md-sys-color-background);
+  background: var(--kigtts-status-bg);
 }
 
 .page-layer {
@@ -261,6 +262,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   -webkit-backface-visibility: hidden;
 }
 
+.page-layer.has-backdrop {
+  background: var(--kigtts-status-bg);
+}
+
 .page-layer.is-background,
 .page-layer.is-buried,
 .page-layer.is-exiting {
@@ -273,8 +278,21 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
+.page-layer-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transform: translateZ(0);
+}
+
+.page-layer-bg.is-secondary .page-layer-bg-img,
 .page-layer-bg.is-secondary .app-bg-img {
   filter: blur(3px);
   transform: scale(1.03);
@@ -554,6 +572,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   overflow: hidden;
+  contain: layout style paint;
   transition: border-radius 220ms var(--kigtts-spring), background 240ms ease;
 }
 
@@ -847,6 +866,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style paint;
   flex-shrink: 0;
   position: relative;
 }
@@ -907,6 +927,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style paint;
   transition: height 260ms cubic-bezier(0.4, 0, 0.2, 1), background 200ms ease, border-radius 220ms var(--kigtts-spring);
 }
 
