@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/i18n';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
 import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
 import { registerBackHandler } from '../../utils/backNavigation';
+import { usePageActive } from '../../utils/pageNavigationMotion';
 import { dismissInstallBanner, isInstallBannerDismissed, usePwaInstall } from '../../utils/pwaInstall';
 import { SubtitleCard } from './SubtitleCard';
 import { ListeningPanel, ListeningQuickSettingsDialog } from './ListeningPanel';
@@ -30,6 +31,36 @@ export const HomeScreen: React.FC = () => {
   }));
   const [editing, setEditing] = useState(false);
   const [quickTextEditing, setQuickTextEditing] = useState(false);
+  const [quickEditorMounted, setQuickEditorMounted] = useState(false);
+  const [quickEditorVisible, setQuickEditorVisible] = useState(false);
+  const pageActive = usePageActive();
+  const instantMotion = persisted.theme.inkScreen || persisted.subtitleAppearance.reducedMotion;
+
+  // Two-phase enter/exit animation for QuickTextEditor overlay while keeping Home mounted underneath
+  useEffect(() => {
+    if (quickTextEditing) {
+      setQuickEditorMounted(true);
+      if (instantMotion) {
+        setQuickEditorVisible(true);
+        return;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setQuickEditorVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setQuickEditorVisible(false);
+    if (instantMotion) {
+      setQuickEditorMounted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setQuickEditorMounted(false), 230);
+    return () => window.clearTimeout(timer);
+  }, [quickTextEditing, instantMotion]);
   // Match AppState.kt: panel starts collapsed (null), showing [Draw] [快捷文本] [Camera] dock
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetHeight, setSheetHeight] = useState<number>(
@@ -43,9 +74,9 @@ export const HomeScreen: React.FC = () => {
   const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
   const pwa = usePwaInstall();
 
-  // Support lower-edge swipe-back for QuickTextEditor & Fullscreen subtitle
+  // Support lower-edge swipe-back for QuickTextEditor & Fullscreen subtitle (only when Home is active)
   useEffect(() => {
-    if (!quickTextEditing && !subtitleFullscreen) return;
+    if (!pageActive || (!quickTextEditing && !subtitleFullscreen)) return;
     return registerBackHandler(() => {
       if (quickTextEditing) {
         setQuickTextEditing(false);
@@ -57,7 +88,7 @@ export const HomeScreen: React.FC = () => {
       }
       return false;
     });
-  }, [quickTextEditing, subtitleFullscreen, setSubtitleFullscreen]);
+  }, [pageActive, quickTextEditing, subtitleFullscreen, setSubtitleFullscreen]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -65,8 +96,9 @@ export const HomeScreen: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // ESC exits fullscreen or editing
+  // ESC exits fullscreen or editing (only when Home is active)
   useEffect(() => {
+    if (!pageActive) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (quickTextEditing) setQuickTextEditing(false);
@@ -76,7 +108,7 @@ export const HomeScreen: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [quickTextEditing, subtitleFullscreen, editing, setSubtitleFullscreen]);
+  }, [pageActive, quickTextEditing, subtitleFullscreen, editing, setSubtitleFullscreen]);
 
   const landscape = viewport.w > viewport.h && viewport.w >= 720;
   const expanded = editing || subtitleFullscreen;
@@ -134,9 +166,14 @@ export const HomeScreen: React.FC = () => {
     );
   };
 
-  if (quickTextEditing) {
-    return <QuickTextEditor onClose={() => setQuickTextEditing(false)} />;
-  }
+  const quickEditorOverlay = quickEditorMounted ? (
+    <div
+      className={`quick-editor-overlay ${quickEditorVisible ? 'is-open' : ''}`}
+      aria-hidden={!quickEditorVisible}
+    >
+      <QuickTextEditor onClose={() => setQuickTextEditing(false)} />
+    </div>
+  ) : null;
 
   // LANDSCAPE LAYOUT (LandscapeHomeScreen.kt)
   if (landscape) {
@@ -224,6 +261,7 @@ export const HomeScreen: React.FC = () => {
           onClose={() => setListenSettingsOpen(false)}
         />
         <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
+        {quickEditorOverlay}
       </div>
     );
   }
@@ -311,6 +349,7 @@ export const HomeScreen: React.FC = () => {
         onClose={() => setListenSettingsOpen(false)}
       />
       <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
+      {quickEditorOverlay}
     </div>
   );
 };

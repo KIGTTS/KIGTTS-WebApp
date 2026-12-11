@@ -24,6 +24,7 @@ import {
   resolvePalette,
 } from '../theme/colorEngine';
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
+import type { PredictiveReturnHandoff } from '../utils/pageNavigationMotion';
 import { isAndroidDevice, isIosDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
@@ -229,6 +230,15 @@ function loadPersisted(): PersistedState {
   }
 }
 
+export interface StackEntry {
+  id: number;
+  dest: Destination;
+}
+
+export interface ExitingStackEntry extends StackEntry {
+  handoff?: PredictiveReturnHandoff | null;
+}
+
 export interface ActiveMediaCard {
   phraseId: string;
   type: QuickPhrase['type'];
@@ -249,9 +259,12 @@ export interface AppContextValue {
   setLanguage: (lang: UiLanguageCode) => void;
   // Navigation
   destination: Destination;
+  stack: StackEntry[];
+  exitingEntries: ExitingStackEntry[];
   canGoBack: boolean;
   navigate: (dest: Destination) => void;
-  navigateBack: () => void;
+  navigateBack: (handoff?: PredictiveReturnHandoff) => void;
+  retireExitingEntry: (id: number) => void;
   // Live home state
   subtitleText: string;
   setSubtitleText: (t: string) => void;
@@ -309,8 +322,20 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [persisted, setPersisted] = useState<PersistedState>(() => loadPersisted());
-  const [stack, setStack] = useState<Destination[]>([{ name: 'home' }]);
-  const destination = stack[stack.length - 1];
+  const nextEntryIdRef = useRef(2);
+  const [navState, setNavState] = useState<{
+    stack: StackEntry[];
+    exiting: ExitingStackEntry[];
+  }>({
+    stack: [{ id: 1, dest: { name: 'home' } }],
+    exiting: [],
+  });
+  const stack = navState.stack;
+  const exitingEntries = navState.exiting;
+  const destination = stack[stack.length - 1].dest;
+  const instantMotionRef = useRef(false);
+  instantMotionRef.current =
+    persisted.theme.inkScreen || persisted.subtitleAppearance.reducedMotion;
 
   const [systemDark, setSystemDark] = useState(() =>
     window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false,
@@ -510,9 +535,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const stackLenRef = useRef(stack.length);
   stackLenRef.current = stack.length;
 
+  const retireExitingEntry = useCallback((id: number) => {
+    setNavState((prev) => {
+      if (!prev.exiting.some((e) => e.id === id)) return prev;
+      return {
+        ...prev,
+        exiting: prev.exiting.filter((e) => e.id !== id),
+      };
+    });
+  }, []);
+
   const navigate = useCallback((dest: Destination) => {
     haptic(8);
-    setStack((prev) => [...prev, dest]);
+    const id = nextEntryIdRef.current++;
+    setNavState((prev) => ({
+      stack: [...prev.stack, { id, dest }],
+      exiting: prev.exiting,
+    }));
     // Only sync browser history on Android so hardware/system Back button works cleanly.
     // On iOS, NEVER pushState because WebKit's native Back/Forward edge swipes conflict
     // with our in-app lower-edge swipe-back gesture and create broken Forward states.
@@ -525,10 +564,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [haptic]);
 
-  const navigateBack = useCallback(() => {
-    haptic(8);
-    setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  }, [haptic]);
+  const popTopEntry = useCallback((handoff?: PredictiveReturnHandoff) => {
+    setNavState((prev) => {
+      if (prev.stack.length <= 1) return prev;
+      const popped = prev.stack[prev.stack.length - 1];
+      const nextStack = prev.stack.slice(0, -1);
+      if (instantMotionRef.current) {
+        return { stack: nextStack, exiting: [] };
+      }
+      return {
+        stack: nextStack,
+        exiting: [...prev.exiting.slice(-2), { ...popped, handoff: handoff ?? null }],
+      };
+    });
+  }, []);
+
+  const navigateBack = useCallback(
+    (handoff?: PredictiveReturnHandoff) => {
+      haptic(8);
+      popTopEntry(handoff);
+    },
+    [haptic, popTopEntry],
+  );
 
   // Sync Android hardware/system Back button via popstate (disabled on iOS to prevent WebApp swipe conflict)
   useEffect(() => {
@@ -542,12 +599,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       if (stackLenRef.current > 1) {
         haptic(8);
-        setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+        popTopEntry();
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [haptic]);
+  }, [haptic, popTopEntry]);
 
   // TTS playback
   const stopSpeaking = useCallback(() => {
@@ -840,9 +897,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLed,
       setLanguage,
       destination,
+      stack,
+      exitingEntries,
       canGoBack,
       navigate,
       navigateBack,
+      retireExitingEntry,
       subtitleText,
       setSubtitleText,
       subtitleHtml,
@@ -890,9 +950,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLed,
       setLanguage,
       destination,
+      stack,
+      exitingEntries,
       canGoBack,
       navigate,
       navigateBack,
+      retireExitingEntry,
       subtitleText,
       subtitleHtml,
       subtitleFlipped,

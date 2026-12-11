@@ -18,6 +18,7 @@ import { importAnyProfileFile } from '../../storage/profileCodec';
 import { DetentSlider, ModalDialog } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
 import { registerBackHandler } from '../../utils/backNavigation';
+import { usePageActive } from '../../utils/pageNavigationMotion';
 
 type NativeAspect = '4:3' | '16:9' | '1:1' | 'FULL';
 type GridMode = 'OFF' | 'THIRDS' | 'SQUARE';
@@ -505,6 +506,7 @@ const VerticalStrengthSlider: React.FC<{
 
 export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMode }) => {
   const { persisted, updatePersisted, navigate, navigateBack, showToast, haptic } = useApp();
+  const pageActive = usePageActive();
 
   const [viewport, setViewport] = useState(() => ({
     w: window.innerWidth,
@@ -758,7 +760,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   }, [mode, activeParam]);
 
   useEffect(() => {
-    if (!settingsOpen && !filtersOpen && !stickersOpen && !activeParam) return;
+    if (!pageActive || (!settingsOpen && !filtersOpen && !stickersOpen && !activeParam)) return;
     return registerBackHandler(() => {
       if (settingsOpen) {
         setSettingsOpen(false);
@@ -778,7 +780,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       }
       return false;
     });
-  }, [settingsOpen, filtersOpen, stickersOpen, activeParam]);
+  }, [pageActive, settingsOpen, filtersOpen, stickersOpen, activeParam]);
 
   const playShutterFeedback = useCallback(() => {
     haptic(18);
@@ -1102,6 +1104,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   }, [mode, toggleVideoRecord, countdown, cancelCountdown, timerSec, capturePhotoNow]);
 
   useEffect(() => {
+    if (!pageActive) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !e.repeat && !settingsOpen) {
         e.preventDefault();
@@ -1116,7 +1119,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [triggerShutter, settingsOpen, filtersOpen, stickersOpen, activeParam, navigateBack]);
+  }, [pageActive, triggerShutter, settingsOpen, filtersOpen, stickersOpen, activeParam, navigateBack]);
 
   const handleImportPhoto = async (file: File) => {
     const rec = await saveMediaBlob(file, 'IMAGE', file.name);
@@ -2431,7 +2434,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       >
         <button
           type="button"
-          className="cam-tonal-btn"
+          className="cam-tonal-btn back-btn-motion"
           aria-label="返回"
           onClick={() => {
             if (recording) toggleVideoRecord();
@@ -2441,7 +2444,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             else navigateBack();
           }}
         >
-          <SymbolIcon name="arrow_back" size={22} />
+          <SymbolIcon name="arrow_back" size={22} className="back-btn-arrow" />
         </button>
       </div>
 

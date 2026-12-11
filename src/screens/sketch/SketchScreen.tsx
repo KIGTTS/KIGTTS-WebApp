@@ -570,6 +570,7 @@ export const SketchScreen: React.FC = () => {
       <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden' }}>
         <canvas
           ref={canvasRef}
+          data-allow-multitouch="true"
           style={{
             width: '100%',
             height: '100%',

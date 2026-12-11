@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SymbolIcon } from './BrandMark';
 import { registerBackHandler } from '../utils/backNavigation';
@@ -322,6 +322,73 @@ export const ElasticButtonGroup: React.FC<{
   );
 };
 
+/**
+ * Native KIGTTS 1.0.2 `PageBackNavigation.kt` + `MotionIconButton` + `ImmediateButtonPress.kt`:
+ * Guarantees a visible minimum press pulse (110ms) with circle->squircle shape morph,
+ * tonal state pill, and crisp leftward arrow nudge even on ultra-quick taps.
+ */
+export const PageBackButton: React.FC<{
+  onBack: () => void;
+  ariaLabel?: string;
+  className?: string;
+}> = ({ onBack, ariaLabel = '返回', className = '' }) => {
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const pressStartRef = useRef(0);
+  const releaseTimerRef = useRef<number | null>(null);
+
+  const clearTimer = () => {
+    if (releaseTimerRef.current !== null) {
+      window.clearTimeout(releaseTimerRef.current);
+      releaseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearTimer(), []);
+
+  const triggerPressDown = () => {
+    clearTimer();
+    pressStartRef.current = performance.now();
+    btnRef.current?.classList.add('is-pressed');
+  };
+
+  const triggerPressUp = () => {
+    const elapsed = performance.now() - pressStartRef.current;
+    const remain = Math.max(0, 110 - elapsed);
+    clearTimer();
+    if (remain === 0) {
+      btnRef.current?.classList.remove('is-pressed');
+    } else {
+      releaseTimerRef.current = window.setTimeout(() => {
+        btnRef.current?.classList.remove('is-pressed');
+      }, remain);
+    }
+  };
+
+  return (
+    <button
+      ref={btnRef}
+      type="button"
+      className={`plain-icon-btn page-back-btn back-btn-motion ${className}`}
+      aria-label={ariaLabel}
+      onPointerDown={triggerPressDown}
+      onPointerUp={triggerPressUp}
+      onPointerLeave={triggerPressUp}
+      onPointerCancel={triggerPressUp}
+      onClick={() => {
+        if (btnRef.current && !btnRef.current.classList.contains('is-pressed')) {
+          triggerPressDown();
+          releaseTimerRef.current = window.setTimeout(() => {
+            btnRef.current?.classList.remove('is-pressed');
+          }, 120);
+        }
+        onBack();
+      }}
+    >
+      <SymbolIcon name="arrow_back" size={24} className="back-btn-arrow" />
+    </button>
+  );
+};
+
 export const PageScaffold: React.FC<{
   title: string;
   subtitle?: string;
@@ -333,15 +400,19 @@ export const PageScaffold: React.FC<{
   children: React.ReactNode;
 }> = ({ title, subtitle, onBack, actions, large = true, hasBackdrop = false, noScroll = false, children }) => {
   const [scrolled, setScrolled] = useState(false);
+  const showCompactTitle = !large || scrolled;
 
   return (
     <div className={`page-scaffold ${hasBackdrop ? 'has-backdrop' : ''}`}>
       <header className="page-topbar">
-        <button type="button" className="plain-icon-btn" onClick={onBack} aria-label="返回">
-          <SymbolIcon name="arrow_back" size={24} />
-        </button>
+        <PageBackButton onBack={onBack} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          {(!large || scrolled) && <h1 className="page-topbar-title">{title}</h1>}
+          <h1
+            className={`page-topbar-title ${showCompactTitle ? 'is-visible' : ''}`}
+            aria-hidden={!showCompactTitle}
+          >
+            {title}
+          </h1>
         </div>
         {actions && <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>{actions}</div>}
       </header>
@@ -381,6 +452,38 @@ export const ModalDialog: React.FC<{
   maxWidth?: number;
   children: React.ReactNode;
 }> = ({ open, title, onClose, actions, maxWidth = 440, children }) => {
+  const [mounted, setMounted] = useState(open);
+  const [visible, setVisible] = useState(open);
+
+  useEffect(() => {
+    const instant =
+      typeof document !== 'undefined' &&
+      (document.documentElement.dataset.inkScreen === 'true' ||
+        document.documentElement.dataset.reducedMotion === 'true');
+    if (open) {
+      setMounted(true);
+      if (instant) {
+        setVisible(true);
+        return;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setVisible(false);
+    if (instant) {
+      setMounted(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setMounted(false), 185);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -397,9 +500,12 @@ export const ModalDialog: React.FC<{
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!mounted) return null;
   return createPortal(
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className={`modal-backdrop ${visible ? 'is-open' : open ? '' : 'is-closing'}`}
+      onClick={onClose}
+    >
       <div
         className="modal-card"
         style={{ maxWidth }}
@@ -628,7 +734,7 @@ export const ColorPickerModal: React.FC<{
             outline: 'none',
             background: 'transparent',
             color: 'var(--md-sys-color-on-surface)',
-            fontSize: 15,
+            fontSize: 16,
             fontWeight: 500,
             fontFamily: 'inherit',
             fontVariantNumeric: 'tabular-nums',
