@@ -8,15 +8,45 @@ interface StepRow {
   num: string;
   icon: string;
   title: string;
-  detail: string;
+  detail: React.ReactNode;
 }
+
+const InlineGuideIcon: React.FC<{ name: string; flipX?: boolean; label: string }> = ({
+  name,
+  flipX = false,
+  label,
+}) => (
+  <span
+    aria-label={label}
+    style={{
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      verticalAlign: '-3px',
+      padding: '1px 5px',
+      margin: '0 2px',
+      borderRadius: 6,
+      background: 'var(--md-sys-color-surface-container-highest)',
+      color: 'var(--md-sys-color-on-surface)',
+      lineHeight: 1,
+    }}
+  >
+    <SymbolIcon name={name} size={15} style={flipX ? { transform: 'scaleX(-1)' } : undefined} />
+  </span>
+);
 
 const IOS_STEPS: StepRow[] = [
   {
     num: '1',
     icon: 'ios_share',
     title: '打开 Safari「共享」菜单',
-    detail: '新版 Safari（紧凑工具栏）请先轻点地址栏旁的「···」再选「共享」；经典底部/顶部栏可直接轻点「共享」图标。',
+    detail: (
+      <>
+        新版 Safari（紧凑工具栏）请先轻点地址栏旁的
+        <InlineGuideIcon name="segment" flipX label="页面菜单图标" />
+        再选「共享」；经典底部/顶部栏可直接轻点「共享」图标。
+      </>
+    ),
   },
   {
     num: '2',
@@ -28,7 +58,7 @@ const IOS_STEPS: StepRow[] = [
     num: '3',
     icon: 'check_circle',
     title: '确认「作为网页 App 打开」并「添加」',
-    detail: '保持开启「作为网页 App 打开」（默认开启），轻点右上角「添加」即可全屏离线使用。',
+    detail: '保持开启「作为网页 App 打开」（默认开启），轻点右上角「添加」即可添加到桌面使用。',
   },
 ];
 
