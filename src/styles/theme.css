@@ -2186,6 +2186,113 @@ select:focus-visible {
   transform: translateY(0);
 }
 
+/* Home Dismissible PWA Install Prompt Bar */
+.install-prompt-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 6px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  flex-shrink: 0;
+  min-height: 40px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.home-root.is-landscape .install-prompt-bar {
+  margin: 8px 12px 0;
+}
+
+:root[data-ink-screen='true'] .install-prompt-bar {
+  background: var(--md-sys-color-surface);
+  border: 1.5px solid var(--md-sys-color-outline);
+  box-shadow: none;
+}
+
+.install-prompt-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.install-prompt-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.install-prompt-cta {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.install-prompt-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-sys-color-on-surface-variant);
+  flex-shrink: 0;
+}
+
+/* iOS / Mobile Lower Left & Right Edge Swipe-Back Predictive Pill */
+.edge-swipe-pill {
+  position: fixed;
+  z-index: 1200;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.edge-swipe-pill.is-committed {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.edge-swipe-pill.is-retracting {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+:root[data-ink-screen='true'] .edge-swipe-pill {
+  background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface);
+  border: 2px solid var(--md-sys-color-on-surface);
+  box-shadow: none;
+}
+
+:root[data-ink-screen='true'] .edge-swipe-pill.is-committed {
+  background: var(--md-sys-color-on-surface);
+  color: var(--md-sys-color-surface);
+}
+
 .cam-settings-scrim:not(.is-open) .cam-settings-sheet {
   transition: transform 200ms cubic-bezier(0.4, 0, 1, 1);
 }

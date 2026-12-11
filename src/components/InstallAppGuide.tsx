@@ -1,0 +1,257 @@
+import React, { useEffect, useState } from 'react';
+import { ModalDialog, SegmentedChoice } from './M3Controls';
+import { SymbolIcon } from './BrandMark';
+import { usePwaInstall, type InstallPlatform } from '../utils/pwaInstall';
+import { useApp } from '../state/AppContext';
+
+interface StepRow {
+  num: string;
+  icon: string;
+  title: string;
+  detail: string;
+}
+
+const IOS_STEPS: StepRow[] = [
+  {
+    num: '1',
+    icon: 'ios_share',
+    title: '点击 Safari 的「分享」按钮',
+    detail: 'iPhone 在屏幕底部工具栏，iPad 在顶部地址栏右侧。',
+  },
+  {
+    num: '2',
+    icon: 'add_box',
+    title: '选择「添加到主屏幕」',
+    detail: '在弹出的分享菜单中向上滑动即可看到。',
+  },
+  {
+    num: '3',
+    icon: 'check_circle',
+    title: '点击右上角「添加」',
+    detail: '桌面将出现 KIGTTS 图标，打开即可全屏离线使用。',
+  },
+];
+
+const ANDROID_STEPS: StepRow[] = [
+  {
+    num: '1',
+    icon: 'open_in_browser',
+    title: '使用 Chrome / Edge 等浏览器打开',
+    detail: '若在微信或 QQ 内打开，请先点右上角选择「在浏览器中打开」。',
+  },
+  {
+    num: '2',
+    icon: 'more_vert',
+    title: '点击右上角菜单「⋮」',
+    detail: '选择「添加到主屏幕」或「安装应用」。',
+  },
+  {
+    num: '3',
+    icon: 'add_to_home_screen',
+    title: '确认安装',
+    detail: '桌面快捷方式将以独立全屏应用启动，支持离线访问。',
+  },
+];
+
+const DESKTOP_STEPS: StepRow[] = [
+  {
+    num: '1',
+    icon: 'download',
+    title: 'Chrome / Edge',
+    detail: '点击地址栏右侧的安装图标，或在右上角菜单中选择「将此站点安装为应用」。',
+  },
+  {
+    num: '2',
+    icon: 'ios_share',
+    title: 'macOS Safari',
+    detail: '点击顶部菜单栏「文件」→「添加到程序坞」（或地址栏分享按钮）。',
+  },
+  {
+    num: '3',
+    icon: 'laptop_mac',
+    title: '独立窗口运行',
+    detail: '安装后可像本地软件一样从桌面或程序坞直接启动。',
+  },
+];
+
+export const InstallAppGuideDialog: React.FC<{
+  open: boolean;
+  onClose: () => void;
+}> = ({ open, onClose }) => {
+  const { showToast } = useApp();
+  const pwa = usePwaInstall();
+  const [tab, setTab] = useState<InstallPlatform>(pwa.platform);
+  const [installing, setInstalling] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setTab(pwa.platform);
+    }
+  }, [open, pwa.platform]);
+
+  const handleNativeInstall = async () => {
+    setInstalling(true);
+    const outcome = await pwa.promptInstall();
+    setInstalling(false);
+    if (outcome === 'accepted') {
+      showToast('已开始添加到桌面');
+      onClose();
+    }
+  };
+
+  const steps = tab === 'ios' ? IOS_STEPS : tab === 'android' ? ANDROID_STEPS : DESKTOP_STEPS;
+
+  return (
+    <ModalDialog
+      open={open}
+      title="添加到桌面"
+      onClose={onClose}
+      maxWidth={440}
+      actions={
+        <button type="button" className="m3e-btn m3e-btn-filled" onClick={onClose}>
+          知道了
+        </button>
+      }
+    >
+      {/* Compact App Identity Preview */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 14,
+          padding: 12,
+          borderRadius: 18,
+          background: 'var(--md-sys-color-surface-container-low)',
+        }}
+      >
+        <img
+          src="./assets/icons/apple-touch-icon.png"
+          alt="KIGTTS"
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 12,
+            flexShrink: 0,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.16)',
+          }}
+        />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 15.5, fontWeight: 700 }}>KIGTTS</div>
+          <div style={{ fontSize: 12.5, color: 'var(--md-sys-color-on-surface-variant)', marginTop: 2 }}>
+            {pwa.isStandalone ? '当前已作为独立桌面应用运行' : '添加到主屏幕后可全屏显示、支持离线打开'}
+          </div>
+        </div>
+        {pwa.isStandalone && (
+          <SymbolIcon
+            name="check_circle"
+            size={22}
+            style={{ color: 'var(--md-sys-color-primary)', flexShrink: 0 }}
+          />
+        )}
+      </div>
+
+      {/* Native one-tap install button when Chromium/Edge provides beforeinstallprompt */}
+      {pwa.canNativePrompt && !pwa.isStandalone && (
+        <button
+          type="button"
+          className="m3e-btn m3e-btn-filled"
+          disabled={installing}
+          onClick={handleNativeInstall}
+          style={{ width: '100%', minHeight: 44, fontSize: 14.5 }}
+        >
+          <SymbolIcon name="add_to_home_screen" size={18} />
+          <span>{installing ? '正在唤起安装…' : '一键添加到桌面'}</span>
+        </button>
+      )}
+
+      {/* Special hint when opened inside WeChat/QQ or non-Safari iOS browser */}
+      {!pwa.isStandalone && (pwa.isInAppBrowser || (tab === 'ios' && pwa.isIosNonSafari)) && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 10,
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: 'var(--md-sys-color-secondary-container)',
+            color: 'var(--md-sys-color-on-secondary-container)',
+            fontSize: 12.5,
+            lineHeight: 1.5,
+          }}
+        >
+          <SymbolIcon name="open_in_browser" size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            {tab === 'ios'
+              ? '当前并非 Safari 浏览器：请先点击菜单选择「在 Safari 中打开」，再按下方步骤添加到主屏幕。'
+              : '检测到当前处于内置浏览器中，请先点击右上角「···」选择「在系统浏览器中打开」。'}
+          </span>
+        </div>
+      )}
+
+      {/* Platform Switcher */}
+      <SegmentedChoice<InstallPlatform>
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'ios', label: 'iPhone / iPad' },
+          { value: 'android', label: 'Android' },
+          { value: 'desktop', label: '电脑桌面' },
+        ]}
+      />
+
+      {/* Numbered 3-Step Visual Guide */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {steps.map((st) => (
+          <div
+            key={st.num}
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 12,
+              padding: '10px 12px',
+              borderRadius: 16,
+              background: 'var(--md-sys-color-surface-container-low)',
+            }}
+          >
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 12,
+                background: 'var(--md-sys-color-primary-container)',
+                color: 'var(--md-sys-color-on-primary-container)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <SymbolIcon name={st.icon} size={19} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>
+                {st.num}. {st.title}
+              </div>
+              <div
+                style={{
+                  fontSize: 12.5,
+                  color: 'var(--md-sys-color-on-surface-variant)',
+                  marginTop: 2,
+                  lineHeight: 1.45,
+                }}
+              >
+                {st.detail}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {tab === 'ios' && (
+        <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)', lineHeight: 1.5, padding: '0 2px' }}>
+          提示：iOS 主屏幕应用与普通 Safari 标签页的本地数据各自独立，建议添加到主屏幕后再做配置或通过「备份与还原」迁移。
+        </div>
+      )}
+    </ModalDialog>
+  );
+};

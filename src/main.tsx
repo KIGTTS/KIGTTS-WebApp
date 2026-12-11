@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client';
 import 'material-icons/iconfont/filled.css';
 import './styles/theme.css';
 import { App } from './App';
+import { initPwaInstallListener } from './utils/pwaInstall';
+
+initPwaInstallListener();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

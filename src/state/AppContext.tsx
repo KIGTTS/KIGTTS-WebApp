@@ -23,6 +23,7 @@ import {
   DEFAULT_THEME_SEED,
   resolvePalette,
 } from '../theme/colorEngine';
+import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
 import {
   blobToDataUrl,
   clearAllMedia,
@@ -246,6 +247,7 @@ export interface AppContextValue {
   setLanguage: (lang: UiLanguageCode) => void;
   // Navigation
   destination: Destination;
+  canGoBack: boolean;
   navigate: (dest: Destination) => void;
   navigateBack: () => void;
   // Live home state
@@ -502,14 +504,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPersisted((prev) => ({ ...prev, language: lang }));
   }, []);
 
+  const canGoBack = stack.length > 1;
+  const stackLenRef = useRef(stack.length);
+  stackLenRef.current = stack.length;
+
   const navigate = useCallback((dest: Destination) => {
     haptic(8);
     setStack((prev) => [...prev, dest]);
+    try {
+      window.history.pushState({ kigttsRoute: dest.name }, '');
+    } catch {
+      // ignore history errors in restricted frames
+    }
   }, [haptic]);
 
   const navigateBack = useCallback(() => {
     haptic(8);
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, [haptic]);
+
+  // Sync browser/Android hardware back button & Safari popstate cleanly
+  useEffect(() => {
+    const onPopState = () => {
+      if (wasBackRecentlyHandled()) return;
+      markBackHandled();
+      if (dispatchCustomBackHandler()) {
+        haptic(8);
+        return;
+      }
+      if (stackLenRef.current > 1) {
+        haptic(8);
+        setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, [haptic]);
 
   // TTS playback
@@ -803,6 +832,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLed,
       setLanguage,
       destination,
+      canGoBack,
       navigate,
       navigateBack,
       subtitleText,
@@ -852,6 +882,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLed,
       setLanguage,
       destination,
+      canGoBack,
       navigate,
       navigateBack,
       subtitleText,

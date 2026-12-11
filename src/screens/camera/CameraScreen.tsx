@@ -17,6 +17,7 @@ import {
 import { importAnyProfileFile } from '../../storage/profileCodec';
 import { DetentSlider, ModalDialog } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
+import { registerBackHandler } from '../../utils/backNavigation';
 
 type NativeAspect = '4:3' | '16:9' | '1:1' | 'FULL';
 type GridMode = 'OFF' | 'THIRDS' | 'SQUARE';
@@ -755,6 +756,29 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       setActiveParam(null);
     }
   }, [mode, activeParam]);
+
+  useEffect(() => {
+    if (!settingsOpen && !filtersOpen && !stickersOpen && !activeParam) return;
+    return registerBackHandler(() => {
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (filtersOpen) {
+        setFiltersOpen(false);
+        return true;
+      }
+      if (stickersOpen) {
+        setStickersOpen(false);
+        return true;
+      }
+      if (activeParam) {
+        setActiveParam(null);
+        return true;
+      }
+      return false;
+    });
+  }, [settingsOpen, filtersOpen, stickersOpen, activeParam]);
 
   const playShutterFeedback = useCallback(() => {
     haptic(18);

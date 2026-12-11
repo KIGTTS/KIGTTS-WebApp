@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
+import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
+import { registerBackHandler } from '../../utils/backNavigation';
+import { dismissInstallBanner, isInstallBannerDismissed, usePwaInstall } from '../../utils/pwaInstall';
 import { SubtitleCard } from './SubtitleCard';
 import { ListeningPanel, ListeningQuickSettingsDialog } from './ListeningPanel';
 import { QuickTextSheet } from './QuickTextSheet';
@@ -36,6 +39,25 @@ export const HomeScreen: React.FC = () => {
   const [captionHeight, setCaptionHeight] = useState(128);
   const [captionWidth, setCaptionWidth] = useState(160);
   const [listenSettingsOpen, setListenSettingsOpen] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
+  const pwa = usePwaInstall();
+
+  // Support lower-edge swipe-back for QuickTextEditor & Fullscreen subtitle
+  useEffect(() => {
+    if (!quickTextEditing && !subtitleFullscreen) return;
+    return registerBackHandler(() => {
+      if (quickTextEditing) {
+        setQuickTextEditing(false);
+        return true;
+      }
+      if (subtitleFullscreen) {
+        setSubtitleFullscreen(false);
+        return true;
+      }
+      return false;
+    });
+  }, [quickTextEditing, subtitleFullscreen, setSubtitleFullscreen]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
@@ -59,6 +81,48 @@ export const HomeScreen: React.FC = () => {
   const landscape = viewport.w > viewport.h && viewport.w >= 720;
   const expanded = editing || subtitleFullscreen;
   const hasBackdrop = Boolean(backgroundUrl) && !persisted.theme.inkScreen;
+  const showInstallBanner = !pwa.isStandalone && !installBannerDismissed && !expanded;
+
+  const handleInstallBannerAction = async () => {
+    if (pwa.canNativePrompt) {
+      const res = await pwa.promptInstall();
+      if (res === 'accepted') {
+        dismissInstallBanner();
+        setInstallBannerDismissed(true);
+        showToast('已开始添加到桌面');
+        return;
+      }
+    }
+    setInstallGuideOpen(true);
+  };
+
+  const handleDismissInstallBanner = () => {
+    dismissInstallBanner();
+    setInstallBannerDismissed(true);
+  };
+
+  const renderInstallBanner = () =>
+    showInstallBanner ? (
+      <div className="install-prompt-bar" data-testid="install-prompt-bar">
+        <img src="./assets/icons/apple-touch-icon.png" alt="" className="install-prompt-icon" />
+        <span className="install-prompt-text">添加到桌面，支持全屏与离线使用</span>
+        <button
+          type="button"
+          className="install-prompt-cta"
+          onClick={handleInstallBannerAction}
+        >
+          {pwa.canNativePrompt ? '一键添加' : '查看引导'}
+        </button>
+        <button
+          type="button"
+          className="install-prompt-close"
+          aria-label="关闭添加到桌面提示"
+          onClick={handleDismissInstallBanner}
+        >
+          <SymbolIcon name="close" size={16} />
+        </button>
+      </div>
+    ) : null;
 
   const toggleAutoPlayback = () => {
     const next = !persisted.autoPlayback;
@@ -113,8 +177,10 @@ export const HomeScreen: React.FC = () => {
           </button>
         </aside>
 
-        {/* Main Row: Optional Listening Column + Subtitle Card + Quick Text Panel */}
-        <div className={`home-body-landscape ${expanded ? 'is-expanded' : ''}`}>
+        {/* Main Column: Optional Dismissible Install Bar + Listening/Subtitle/QuickText Row */}
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          {renderInstallBanner()}
+          <div className={`home-body-landscape ${expanded ? 'is-expanded' : ''}`}>
           {captionsVisible && !expanded && (
             <ListeningPanel
               horizontal
@@ -150,12 +216,14 @@ export const HomeScreen: React.FC = () => {
               onEditQuickTexts={() => setQuickTextEditing(true)}
             />
           )}
+          </div>
         </div>
 
         <ListeningQuickSettingsDialog
           open={listenSettingsOpen}
           onClose={() => setListenSettingsOpen(false)}
         />
+        <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
       </div>
     );
   }
@@ -195,6 +263,8 @@ export const HomeScreen: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {renderInstallBanner()}
 
       {/* Middle Area: Optional Listening Panel + Subtitle Card */}
       <div className={`home-body-portrait ${expanded ? 'is-expanded' : ''}`}>
@@ -240,6 +310,7 @@ export const HomeScreen: React.FC = () => {
         open={listenSettingsOpen}
         onClose={() => setListenSettingsOpen(false)}
       />
+      <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
     </div>
   );
 };

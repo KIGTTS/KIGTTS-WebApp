@@ -13,7 +13,10 @@ import {
   ToggleSetting,
 } from '../../components/M3Controls';
 import { LogoWordmark, SymbolIcon, WelcomeWordmark } from '../../components/BrandMark';
+import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
 import { WelcomeMascot } from '../../components/WelcomeMascot';
+import { registerBackHandler } from '../../utils/backNavigation';
+import { usePwaInstall } from '../../utils/pwaInstall';
 
 export const OnboardingScreen: React.FC = () => {
   const {
@@ -31,7 +34,18 @@ export const OnboardingScreen: React.FC = () => {
   const [accepted, setAccepted] = useState(true);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<{ title: string; content: string } | null>(null);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
   const [parallax, setParallax] = useState({ x: 0, y: 0 });
+  const pwa = usePwaInstall();
+
+  // Support lower-edge swipe-back between onboarding steps
+  useEffect(() => {
+    if (step <= 0) return;
+    return registerBackHandler(() => {
+      setStep((s) => Math.max(0, s - 1));
+      return true;
+    });
+  }, [step]);
 
   const presetGroups = useMemo(() => buildLocalizedPresets(t), [t]);
   const totalSteps = 4;
@@ -473,6 +487,23 @@ export const OnboardingScreen: React.FC = () => {
                 />
               </SettingsGroup>
 
+              {!pwa.isStandalone && (
+                <SettingsGroup title="添加到桌面">
+                  <SettingItem
+                    title="添加到主屏幕 / 桌面（推荐）"
+                    summary={
+                      pwa.canNativePrompt
+                        ? '一键安装为独立应用，无网也能全屏打开'
+                        : '按引导添加到主屏幕，支持全屏与离线使用'
+                    }
+                    icon="add_to_home_screen"
+                    position="SINGLE"
+                    onClick={() => setInstallGuideOpen(true)}
+                    trailing={<SymbolIcon name="chevron_right" size={20} />}
+                  />
+                </SettingsGroup>
+              )}
+
               <SettingsGroup title={t('onboarding.legal_title', undefined, '协议与隐私')}>
                 <SettingItem
                   title={t('settings.category.privacy_policy', undefined, '隐私政策')}
@@ -561,6 +592,7 @@ export const OnboardingScreen: React.FC = () => {
           {legalDoc?.content}
         </pre>
       </ModalDialog>
+      <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
     </div>
   );
 };

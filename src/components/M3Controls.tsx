@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SymbolIcon } from './BrandMark';
+import { registerBackHandler } from '../utils/backNavigation';
 
 export type SettingPosition = 'SINGLE' | 'FIRST' | 'MIDDLE' | 'LAST';
 
@@ -386,7 +387,14 @@ export const ModalDialog: React.FC<{
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const unregisterBack = registerBackHandler(() => {
+      onClose();
+      return true;
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unregisterBack();
+    };
   }, [open, onClose]);
 
   if (!open) return null;

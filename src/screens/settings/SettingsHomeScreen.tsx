@@ -4,6 +4,8 @@ import { useI18n } from '../../i18n/i18n';
 import type { Destination } from '../../types/app';
 import { ModalDialog, PageScaffold, SettingItem, SettingsGroup } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
+import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
+import { usePwaInstall } from '../../utils/pwaInstall';
 import { PersonalCardHero } from '../profile/PersonalCardScreen';
 
 interface SettingsNavItem {
@@ -22,6 +24,8 @@ export const SettingsHomeScreen: React.FC = () => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [clearConfirm, setClearConfirm] = useState(false);
+  const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const pwa = usePwaInstall();
 
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
 
@@ -145,6 +149,18 @@ export const SettingsHomeScreen: React.FC = () => {
         title: t('settings.section.about', undefined, '关于与反馈'),
         items: [
           {
+            id: 'install-pwa',
+            title: '添加到桌面',
+            summary: pwa.isStandalone
+              ? '已作为独立桌面应用运行'
+              : pwa.canNativePrompt
+                ? '一键添加到桌面，离线全屏使用'
+                : '查看添加到主屏幕 / 桌面步骤',
+            icon: 'add_to_home_screen',
+            action: () => setInstallGuideOpen(true),
+            keywords: '安装 桌面 快捷方式 主屏幕 pwa ios safari 离线 install shortcut home screen',
+          },
+          {
             id: 'about',
             title: t('settings.category.about', undefined, '关于'),
             summary: '1.0.2',
@@ -155,7 +171,17 @@ export const SettingsHomeScreen: React.FC = () => {
         ],
       },
     ],
-    [t, persisted.favorites.length, persisted.albumPhotos.length, persisted.speech.rate, persisted.recognition.lang, persisted.theme.fontName, persisted.theme.fontWeight],
+    [
+      t,
+      persisted.favorites.length,
+      persisted.albumPhotos.length,
+      persisted.speech.rate,
+      persisted.recognition.lang,
+      persisted.theme.fontName,
+      persisted.theme.fontWeight,
+      pwa.isStandalone,
+      pwa.canNativePrompt,
+    ],
   );
 
   const flatItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
@@ -315,6 +341,7 @@ export const SettingsHomeScreen: React.FC = () => {
       >
         <span>将清除本地媒体缓存、背景图和临时数据，同时保留你现有的快捷文本与分组。</span>
       </ModalDialog>
+      <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
     </PageScaffold>
   );
 };

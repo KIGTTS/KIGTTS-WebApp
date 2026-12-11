@@ -4,6 +4,7 @@ import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
 import { DEFAULT_PRESET_IDS } from './data/presets';
 import { LogoHorizontal } from './components/BrandMark';
+import { EdgeSwipeBack } from './components/EdgeSwipeBack';
 import { ModalDialog } from './components/M3Controls';
 import { HomeScreen } from './screens/home/HomeScreen';
 import { OnboardingScreen } from './screens/onboarding/OnboardingScreen';
@@ -140,6 +141,9 @@ const AppRouter: React.FC = () => {
       )}
 
       {renderScreen()}
+
+      {/* Mobile / iOS Lower Left & Right Edge Swipe-Back Gesture */}
+      <EdgeSwipeBack />
 
       {/* Startup Wordmark Overlay */}
       {splashVisible && (
