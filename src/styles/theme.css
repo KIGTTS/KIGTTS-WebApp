@@ -2292,43 +2292,27 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   flex-shrink: 0;
 }
 
-/* iOS / Mobile Lower Left & Right Edge Swipe-Back Predictive Pill */
-.edge-swipe-pill {
+/* Android-style Bezier Edge Swipe-Back Curve */
+.edge-swipe-curve {
   position: fixed;
   z-index: 1200;
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  background: var(--md-sys-color-surface-container-highest);
-  color: var(--md-sys-color-on-surface);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
   pointer-events: none;
+  transform: translateY(-50%) scaleX(1);
   will-change: transform, opacity;
-  transition: background-color 140ms ease, color 140ms ease;
 }
 
-.edge-swipe-pill.is-committed {
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
+.edge-swipe-curve.is-left {
+  transform-origin: left center;
 }
 
-.edge-swipe-pill.is-retracting {
+.edge-swipe-curve.is-right {
+  transform-origin: right center;
+}
+
+.edge-swipe-curve.is-retracting {
+  transform: translateY(-50%) scaleX(0);
+  opacity: 0;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
-}
-
-:root[data-ink-screen='true'] .edge-swipe-pill {
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  border: 2px solid var(--md-sys-color-on-surface);
-  box-shadow: none;
-}
-
-:root[data-ink-screen='true'] .edge-swipe-pill.is-committed {
-  background: var(--md-sys-color-on-surface);
-  color: var(--md-sys-color-surface);
 }
 
 .cam-settings-scrim:not(.is-open) .cam-settings-sheet {

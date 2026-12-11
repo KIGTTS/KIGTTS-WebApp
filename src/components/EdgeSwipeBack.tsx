@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../state/AppContext';
-import { SymbolIcon } from './BrandMark';
 import {
   dispatchCustomBackHandler,
   hasCustomBackHandler,
@@ -17,6 +16,9 @@ const COMMIT_PX = 68;
 const FLICK_MIN_PX = 42;
 const FLICK_VELOCITY = 0.42; // px/ms
 
+const CURVE_WIDTH = 56;
+const CURVE_HEIGHT = 220;
+
 interface IndicatorState {
   side: 'left' | 'right';
   y: number;
@@ -26,12 +28,13 @@ interface IndicatorState {
 }
 
 /**
- * Mobile / iOS Lower Left & Right Edge Swipe-Back gesture.
- * Allows comfortable one-handed back navigation on iPhone / iPad (especially in
- * standalone PWA mode where Safari's browser chrome & right-edge swipe are absent).
+ * Android-style organic Bezier edge-back curve gesture along the lower left & right edges.
+ * Toggleable in Settings -> 操作反馈 -> 边缘滑动返回 (ON by default on iOS, OFF on Android).
  */
 export const EdgeSwipeBack: React.FC = () => {
   const { canGoBack, navigateBack, haptic, persisted } = useApp();
+  const enabled = persisted.feedback.edgeSwipeBack;
+  const inkScreen = persisted.theme.inkScreen;
   const [indicator, setIndicator] = useState<IndicatorState | null>(null);
 
   const canGoBackRef = useRef(canGoBack);
@@ -40,10 +43,15 @@ export const EdgeSwipeBack: React.FC = () => {
   navigateBackRef.current = navigateBack;
   const hapticRef = useRef(haptic);
   hapticRef.current = haptic;
-  const inkRef = useRef(persisted.theme.inkScreen);
-  inkRef.current = persisted.theme.inkScreen;
+  const inkRef = useRef(inkScreen);
+  inkRef.current = inkScreen;
 
   useEffect(() => {
+    if (!enabled) {
+      setIndicator(null);
+      return;
+    }
+
     let active: {
       touchId: number;
       side: 'left' | 'right';
@@ -89,7 +97,6 @@ export const EdgeSwipeBack: React.FC = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
 
-      // Restrict strictly to lower-left and lower-right screen edge zones
       if (t.clientY < vh * LOWER_MIN_RATIO || t.clientY > vh * LOWER_MAX_RATIO) return;
       const side: 'left' | 'right' | null =
         t.clientX <= EDGE_WIDTH_PX
@@ -99,7 +106,6 @@ export const EdgeSwipeBack: React.FC = () => {
             : null;
       if (!side) return;
 
-      // Never hijack range sliders right next to screen edges
       if (
         e.target instanceof Element &&
         e.target.closest('input[type="range"], [role="slider"], [data-no-edge-back="true"]')
@@ -143,7 +149,6 @@ export const EdgeSwipeBack: React.FC = () => {
       const inward = active.side === 'left' ? dx : -dx;
 
       if (!active.locked) {
-        // Cancel cleanly if user intends vertical scrolling or outward swipe
         if (Math.abs(dy) >= 14 && Math.abs(dy) > inward * 1.1) {
           active = null;
           return;
@@ -158,7 +163,6 @@ export const EdgeSwipeBack: React.FC = () => {
         active.locked = true;
       }
 
-      // Prevent iOS Safari horizontal bounce while predictive back bubble is active
       if (e.cancelable) e.preventDefault();
 
       const now = performance.now();
@@ -176,7 +180,7 @@ export const EdgeSwipeBack: React.FC = () => {
       active.committed = nowCommitted;
 
       const vh = window.innerHeight;
-      const clampedY = Math.max(vh * LOWER_MIN_RATIO, Math.min(vh * 0.92, t.clientY));
+      const clampedY = Math.max(vh * LOWER_MIN_RATIO, Math.min(vh * 0.9, t.clientY));
       setIndicator({
         side: active.side,
         y: clampedY,
@@ -205,7 +209,7 @@ export const EdgeSwipeBack: React.FC = () => {
         setIndicator(null);
         triggerBack();
       } else {
-        setIndicator((prev) => (prev ? { ...prev, inwardDx: 0, committed: false, retracting: true } : null));
+        setIndicator((prev) => (prev ? { ...prev, retracting: true, committed: false } : null));
         hideTimer = window.setTimeout(() => setIndicator(null), inkRef.current ? 0 : 190);
       }
     };
@@ -225,35 +229,69 @@ export const EdgeSwipeBack: React.FC = () => {
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, []);
+  }, [enabled]);
 
-  if (!indicator) return null;
+  if (!enabled || !indicator) return null;
 
+  // Compute smooth rubber-banded hill peak depth matching Android / HyperOS edge-back curve
   const progress = Math.min(1, indicator.inwardDx / COMMIT_PX);
   const overshoot = Math.max(0, indicator.inwardDx - COMMIT_PX);
-  const travel = progress * 24 + Math.min(14, overshoot * 0.22);
-  const translateX =
-    indicator.side === 'left'
-      ? -44 + travel + (indicator.inwardDx > 0 ? 18 : 0)
-      : 44 - travel - (indicator.inwardDx > 0 ? 18 : 0);
-  const scale = indicator.retracting ? 0.72 : 0.8 + progress * 0.22 + (indicator.committed ? 0.06 : 0);
+  const depth = Math.min(44, progress * 34 + Math.min(10, overshoot * 0.16));
+  const peakX = CURVE_WIDTH - depth;
+  const halfH = CURVE_HEIGHT / 2;
+
+  // C1-smooth symmetric Bezier hill hugging the right screen bezel (x = CURVE_WIDTH);
+  // left edge mirrors horizontally via scaleX(-1) so the chevron points inward cleanly on both sides.
+  const hillPath = `M ${CURVE_WIDTH},0 C ${CURVE_WIDTH},46 ${peakX},72 ${peakX},${halfH} C ${peakX},148 ${CURVE_WIDTH},174 ${CURVE_WIDTH},${CURVE_HEIGHT} Z`;
+
+  const chevronOpacity = Math.max(0, Math.min(1, (depth - 9) / 14));
+  const chevronX = CURVE_WIDTH - depth * 0.44;
+  const chevronScale = indicator.committed ? 1.16 : 0.88 + progress * 0.16;
+
+  const isLeft = indicator.side === 'left';
+  const fill = inkScreen ? 'var(--md-sys-color-on-surface)' : '#000000';
+  const stroke = inkScreen ? 'var(--md-sys-color-surface)' : '#FFFFFF';
+  const fillOpacity = inkScreen ? 1 : indicator.committed ? 0.94 : 0.84;
 
   return createPortal(
     <div
       data-testid="edge-swipe-indicator"
       aria-hidden="true"
-      className={`edge-swipe-pill ${indicator.committed ? 'is-committed' : ''} ${
+      className={`edge-swipe-curve ${isLeft ? 'is-left' : 'is-right'} ${
         indicator.retracting ? 'is-retracting' : ''
       }`}
       style={{
         top: indicator.y,
-        left: indicator.side === 'left' ? 0 : undefined,
-        right: indicator.side === 'right' ? 0 : undefined,
-        transform: `translate3d(${translateX}px, -50%, 0) scale(${scale})`,
-        opacity: indicator.retracting ? 0 : Math.min(1, 0.25 + progress * 0.85),
+        left: isLeft ? 0 : undefined,
+        right: isLeft ? undefined : 0,
       }}
     >
-      <SymbolIcon name="arrow_back" size={22} />
+      <svg
+        width={CURVE_WIDTH}
+        height={CURVE_HEIGHT}
+        viewBox={`0 0 ${CURVE_WIDTH} ${CURVE_HEIGHT}`}
+        style={{
+          display: 'block',
+          overflow: 'visible',
+          transform: isLeft ? 'scaleX(-1)' : undefined,
+        }}
+      >
+        <path d={hillPath} fill={fill} fillOpacity={fillOpacity} />
+        <g
+          transform={`translate(${chevronX.toFixed(2)}, ${halfH}) scale(${chevronScale.toFixed(3)})`}
+          opacity={chevronOpacity}
+          style={{ transition: 'transform 120ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+        >
+          <path
+            d="M 3.2,-6.4 L -3.2,0 L 3.2,6.4"
+            fill="none"
+            stroke={stroke}
+            strokeWidth={2.3}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </g>
+      </svg>
     </div>,
     document.body,
   );

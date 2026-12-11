@@ -113,6 +113,7 @@ export interface QuickActionSettings {
 
 export interface FeedbackSettings {
   hapticsEnabled: boolean;
+  edgeSwipeBack: boolean;
   mediaQuickTextCollapse: 'KEEP' | 'PEEK' | 'COLLAPSE';
 }
 

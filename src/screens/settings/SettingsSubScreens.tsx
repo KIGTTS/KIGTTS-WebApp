@@ -360,6 +360,16 @@ export const FeedbackSettingsScreen: React.FC = () => {
             updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, hapticsEnabled: v } }))
           }
         />
+        <ToggleSetting
+          title="边缘滑动返回"
+          summary="在屏幕下方左右边缘向内滑动返回"
+          icon="swipe"
+          position="MIDDLE"
+          checked={persisted.feedback.edgeSwipeBack}
+          onChange={(v) =>
+            updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, edgeSwipeBack: v } }))
+          }
+        />
         <SettingItem title="展示媒体时快捷栏" icon="view_agenda" position="LAST">
           <SegmentedChoice<'KEEP' | 'PEEK' | 'COLLAPSE'>
             value={persisted.feedback.mediaQuickTextCollapse}

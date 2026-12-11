@@ -69,10 +69,10 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'feedback',
             title: t('settings.category.feedback', undefined, '操作反馈'),
-            summary: '触感振动与媒体快捷栏行为',
+            summary: '触感振动、边缘滑动返回与快捷栏行为',
             icon: 'vibration',
             dest: { name: 'settings-feedback' },
-            keywords: '震动 触感 反馈 haptics',
+            keywords: '震动 触感 反馈 边缘 滑动 返回 手势 haptics swipe back edge gesture',
           },
           {
             id: 'quick-actions',

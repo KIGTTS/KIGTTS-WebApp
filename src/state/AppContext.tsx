@@ -24,7 +24,7 @@ import {
   resolvePalette,
 } from '../theme/colorEngine';
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
-import { isAndroidDevice } from '../utils/iosViewportFix';
+import { isAndroidDevice, isIosDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
   clearAllMedia,
@@ -96,6 +96,7 @@ export const DEFAULT_RECOGNITION: RecognitionSettings = {
 
 export const DEFAULT_FEEDBACK: FeedbackSettings = {
   hapticsEnabled: true,
+  edgeSwipeBack: isIosDevice(),
   mediaQuickTextCollapse: 'KEEP',
 };
 
