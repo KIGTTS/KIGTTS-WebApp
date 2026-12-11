@@ -18,6 +18,13 @@ export interface PwaInstallState {
 }
 
 const DISMISS_KEY = 'kigtts_web_install_banner_dismissed_v1';
+const ANDROID_APP_DISMISS_KEY = 'kigtts_android_app_banner_dismissed_v1';
+
+export const ANDROID_APP_LINKS = {
+  apk: 'https://github.com/KIGTTS/KIGTTSNEXT/releases/latest/download/KIGTTS.apk',
+  releases: 'https://github.com/KIGTTS/KIGTTSNEXT/releases/latest',
+  website: 'https://kigtts.lhtstudio.com',
+} as const;
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedOverride = false;
@@ -123,6 +130,22 @@ export function isInstallBannerDismissed(): boolean {
 export function dismissInstallBanner(): void {
   try {
     localStorage.setItem(DISMISS_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isAndroidAppBannerDismissed(): boolean {
+  try {
+    return localStorage.getItem(ANDROID_APP_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function dismissAndroidAppBanner(): void {
+  try {
+    localStorage.setItem(ANDROID_APP_DISMISS_KEY, '1');
   } catch {
     // ignore storage errors
   }

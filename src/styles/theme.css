@@ -2489,7 +2489,18 @@ html[data-keyboard-open='true'] .app-toast {
   transform: translateY(0);
 }
 
-/* Home Dismissible PWA Install Prompt Bar */
+/* Home Dismissible PWA / Android App Install Prompt Bar */
+@keyframes installBannerSwap {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .install-prompt-bar {
   display: flex;
   align-items: center;
@@ -2502,6 +2513,7 @@ html[data-keyboard-open='true'] .app-toast {
   flex-shrink: 0;
   min-height: 40px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  animation: installBannerSwap 190ms var(--kigtts-spring) both;
 }
 
 .home-root.is-landscape .install-prompt-bar {
