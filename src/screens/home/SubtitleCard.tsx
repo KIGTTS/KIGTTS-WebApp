@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useApp, getMediaObjectUrl } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import type { GestureShapeId, SubtitleAlignment } from '../../types/app';
@@ -95,7 +95,9 @@ export const SubtitleCard: React.FC<{
     stopSpeaking,
     listening,
     captionsVisible,
+    setCaptionsVisible,
     toggleListening,
+    stopListening,
     triggerPhrase,
     showToast,
     haptic,
@@ -117,6 +119,33 @@ export const SubtitleCard: React.FC<{
   const [weightDialog, setWeightDialog] = useState(false);
   const [ledDialog, setLedDialog] = useState(false);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
+
+  // Ensure textarea receives focus without scrolling the viewport if entered programmatically
+  useEffect(() => {
+    if (editing && textareaRef.current && document.activeElement !== textareaRef.current) {
+      textareaRef.current.focus({ preventScroll: true });
+    }
+  }, [editing]);
+
+  // Auto-exit subtitle editing mode when the mobile soft keyboard is dismissed
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyboardClosed = () => {
+      if (fontBar || menuOpen || weightDialog || alignDialog || ledDialog) return;
+      textareaRef.current?.blur();
+      setEditing(false);
+    };
+    window.addEventListener('kigtts:keyboard-closed', onKeyboardClosed);
+    return () => window.removeEventListener('kigtts:keyboard-closed', onKeyboardClosed);
+  }, [editing, fontBar, menuOpen, weightDialog, alignDialog, ledDialog, setEditing]);
+
+  // Keep textarea focused when tapping toolbar/footer controls (Clear, Speak, CursorTrack) while editing
+  const keepEditorFocusOnDown = (e: React.MouseEvent) => {
+    if (!editing) return;
+    const target = e.target as Element | null;
+    if (target?.closest('input, select, textarea')) return;
+    e.preventDefault();
+  };
 
   // Relative CursorTrack touch strip state (CursorTrack.kt: 12px/char relative step, ±30% indicator travel, spring back to 0)
   const [cursorActive, setCursorActive] = useState(false);
@@ -347,7 +376,7 @@ export const SubtitleCard: React.FC<{
       )}
 
       {/* Top Editor Toolbar with FontToolbarSwap.kt transition */}
-      <div className="subtitle-toolbar">
+      <div className="subtitle-toolbar" onMouseDown={keepEditorFocusOnDown}>
         <div className="font-toolbar-swap">
           {fontBar && !contentOpen ? (
             <div key="font-bar" className="font-toolbar-pane is-bar" style={{ gap: 8 }}>
@@ -415,7 +444,16 @@ export const SubtitleCard: React.FC<{
                       : t('listening.start', undefined, '开始聆听'),
                     icon: listening ? 'graphic_eq' : 'hearing',
                     active: listening,
-                    onClick: () => toggleListening('captions'),
+                    onClick: () => {
+                      // Match native AppViewModel.kt toggleCaptionPanel(): when listening or captions
+                      // are already visible, stop & dismiss the panel instead of restarting recognition.
+                      if (listening || captionsVisible) {
+                        stopListening();
+                        setCaptionsVisible(false);
+                        return;
+                      }
+                      toggleListening('captions');
+                    },
                     onLongPress: onOpenListeningSettings,
                   },
                   ...(ledEnabled
@@ -620,9 +658,12 @@ export const SubtitleCard: React.FC<{
         onClick={() => {
           if (contentOpen) return;
           if (!editing) {
-            setEditing(true);
+            // Mount textarea synchronously inside the user tap gesture so iOS opens the
+            // software keyboard reliably while `preventScroll: true` avoids WebKit top-panning.
+            flushSync(() => setEditing(true));
+            textareaRef.current?.focus({ preventScroll: true });
           } else {
-            textareaRef.current?.focus();
+            textareaRef.current?.focus({ preventScroll: true });
           }
         }}
         onPointerDown={(e) => {
@@ -762,7 +803,6 @@ export const SubtitleCard: React.FC<{
               <textarea
                 ref={textareaRef}
                 rows={1}
-                autoFocus
                 aria-label={t('subtitle.input', undefined, '输入字幕')}
                 className="subtitle-editor-input"
                 value={subtitleText}
@@ -775,6 +815,18 @@ export const SubtitleCard: React.FC<{
                     e.preventDefault();
                     speakText();
                   }
+                }}
+                onBlur={(e) => {
+                  // On iOS, tapping the keyboard accessory "✓" button blurs the textarea directly
+                  if (document.documentElement.dataset.ios !== 'true') return;
+                  if (fontBar || menuOpen || weightDialog || alignDialog || ledDialog) return;
+                  const next = e.relatedTarget as Element | null;
+                  if (next?.closest('.subtitle-card')) return;
+                  window.setTimeout(() => {
+                    const active = document.activeElement;
+                    if (active?.closest('.subtitle-card') || active?.closest('.modal-card')) return;
+                    setEditing(false);
+                  }, 140);
                 }}
                 style={{
                   fontSize: `${fittedTextSize}px`,
@@ -821,7 +873,7 @@ export const SubtitleCard: React.FC<{
       )}
 
       {/* Bottom Editor Footer (TextEditor.kt) */}
-      <div className="subtitle-footer">
+      <div className="subtitle-footer" onMouseDown={keepEditorFocusOnDown}>
         <ElasticButtonGroup
           actions={[
             {

@@ -284,9 +284,15 @@ export const EdgeSwipeBack: React.FC = () => {
 
       const t = e.touches[0];
       const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const vv = window.visualViewport;
+      const visibleH = vv ? vv.height : window.innerHeight;
+      const kbOpen = document.documentElement.dataset.keyboardOpen === 'true';
+      // When the soft keyboard is open (e.g. subtitle editing mode), allow edge-back along
+      // almost the entire left/right bezel of the visible area above the keyboard.
+      const minRatio = kbOpen ? 0.12 : LOWER_MIN_RATIO;
+      const maxRatio = LOWER_MAX_RATIO;
 
-      if (t.clientY < vh * LOWER_MIN_RATIO || t.clientY > vh * LOWER_MAX_RATIO) return;
+      if (t.clientY < visibleH * minRatio || t.clientY > visibleH * maxRatio) return;
       const side: 'left' | 'right' | null =
         t.clientX <= EDGE_WIDTH_PX
           ? 'left'
@@ -360,8 +366,11 @@ export const EdgeSwipeBack: React.FC = () => {
         }
         activeTouch.locked = true;
 
-        const vh = window.innerHeight;
-        const startY = Math.max(vh * LOWER_MIN_RATIO, Math.min(vh * 0.9, t.clientY));
+        const vv = window.visualViewport;
+        const visibleH = vv ? vv.height : window.innerHeight;
+        const kbOpen = document.documentElement.dataset.keyboardOpen === 'true';
+        const minY = visibleH * (kbOpen ? 0.14 : LOWER_MIN_RATIO);
+        const startY = Math.max(minY, Math.min(visibleH * 0.9, t.clientY));
         const v = visualRef.current;
         v.phase = 'dragging';
         v.side = activeTouch.side;
@@ -404,8 +413,11 @@ export const EdgeSwipeBack: React.FC = () => {
       const rawPageProgress = Math.min(1, (clampedInward / (COMMIT_PX * 1.45)));
       const easedPageProgress = 1 - Math.pow(1 - rawPageProgress, 1.35);
 
-      const vh = window.innerHeight;
-      const clampedY = Math.max(vh * LOWER_MIN_RATIO, Math.min(vh * 0.9, t.clientY));
+      const vv = window.visualViewport;
+      const visibleH = vv ? vv.height : window.innerHeight;
+      const kbOpen = document.documentElement.dataset.keyboardOpen === 'true';
+      const minY = visibleH * (kbOpen ? 0.14 : LOWER_MIN_RATIO);
+      const clampedY = Math.max(minY, Math.min(visibleH * 0.9, t.clientY));
 
       const v = visualRef.current;
       v.targetY = clampedY;

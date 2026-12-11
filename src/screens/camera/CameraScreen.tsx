@@ -564,9 +564,26 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   // Focus ring indicator
   const [focusRing, setFocusRing] = useState<{ x: number; y: number; key: number } | null>(null);
 
-  // Mode strip auto-collapse (2.6s matching `CameraModeStrip.kt`)
+  // Mode strip auto-collapse & swipe-to-switch state (`CameraModeStrip.kt`)
   const [modeStripExpanded, setModeStripExpanded] = useState(true);
   const [modeStripWake, setModeStripWake] = useState(0);
+  const [modeDragOffset, setModeDragOffset] = useState(0);
+  const [modeStripDragging, setModeStripDragging] = useState(false);
+  const [modePreviewIdx, setModePreviewIdx] = useState<number | null>(null);
+  const modeDragRef = useRef<{
+    pointerId: number;
+    startPos: number;
+    lastPos: number;
+    lastTime: number;
+    velocity: number;
+    baseIdx: number;
+    pitch: number;
+    vertical: boolean;
+    locked: boolean;
+    lastTickIdx: number;
+  } | null>(null);
+  const modeSuppressClickRef = useRef(0);
+  const modeWheelCoolRef = useRef(0);
 
   // Scan result dialog (for SCAN mode)
   const [scanResult, setScanResult] = useState<string | null>(null);
@@ -632,9 +649,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   // Mode strip 2.6s auto-collapse (`CameraModeStrip.kt:70`)
   useEffect(() => {
     setModeStripExpanded(true);
+    if (modeStripDragging) return;
     const id = window.setTimeout(() => setModeStripExpanded(false), 2600);
     return () => window.clearTimeout(id);
-  }, [mode, modeStripWake, vertical]);
+  }, [mode, modeStripWake, modeStripDragging, vertical]);
 
   // Floating shutter 3s auto-dim (`CameraFloatingShutter.kt:92`)
   useEffect(() => {
@@ -1302,6 +1320,130 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const activeModeIdx = Math.max(0, CAMERA_MODES.findIndex((m) => m.id === mode));
   const reversedModes = useMemo(() => [...CAMERA_MODES].reverse(), []);
   const reversedActiveIdx = CAMERA_MODES.length - 1 - activeModeIdx;
+
+  // Unified touch & mouse drag-to-switch handlers for CameraModeStrip (portrait horizontal + landscape vertical)
+  const handleModeStripPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (recording) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    setModeStripExpanded(true);
+    setModeStripWake((w) => w + 1);
+    const pitch = vertical ? 92 : 84;
+    const baseIdx = vertical ? reversedActiveIdx : activeModeIdx;
+    const pos = vertical ? e.clientY : e.clientX;
+    modeDragRef.current = {
+      pointerId: e.pointerId,
+      startPos: pos,
+      lastPos: pos,
+      lastTime: performance.now(),
+      velocity: 0,
+      baseIdx,
+      pitch,
+      vertical,
+      locked: false,
+      lastTickIdx: baseIdx,
+    };
+  };
+
+  const handleModeStripPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = modeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const pos = drag.vertical ? e.clientY : e.clientX;
+    const rawDelta = pos - drag.startPos;
+
+    if (!drag.locked) {
+      if (Math.abs(rawDelta) < 6) return;
+      drag.locked = true;
+      setModeStripDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if pointer already released
+      }
+    }
+
+    const now = performance.now();
+    const dt = Math.max(1, now - drag.lastTime);
+    drag.velocity = drag.velocity * 0.45 + ((pos - drag.lastPos) / dt) * 0.55;
+    drag.lastPos = pos;
+    drag.lastTime = now;
+
+    const maxIdx = CAMERA_MODES.length - 1;
+    const maxPositiveDelta = drag.baseIdx * drag.pitch;
+    const minNegativeDelta = -(maxIdx - drag.baseIdx) * drag.pitch;
+    // Elastic rubber-band overscroll past SCAN / POLAROID ends
+    let clampedDelta = rawDelta;
+    if (rawDelta > maxPositiveDelta) {
+      clampedDelta = maxPositiveDelta + (rawDelta - maxPositiveDelta) * 0.28;
+    } else if (rawDelta < minNegativeDelta) {
+      clampedDelta = minNegativeDelta + (rawDelta - minNegativeDelta) * 0.28;
+    }
+
+    const floatIdx = drag.baseIdx - clampedDelta / drag.pitch;
+    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(floatIdx)));
+    if (nearestIdx !== drag.lastTickIdx) {
+      drag.lastTickIdx = nearestIdx;
+      haptic(6);
+    }
+    setModeDragOffset(clampedDelta);
+    setModePreviewIdx(nearestIdx);
+  };
+
+  const finishModeStripDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const drag = modeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    modeDragRef.current = null;
+    if (!drag.locked) {
+      setModeStripWake((w) => w + 1);
+      return;
+    }
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+
+    const pos = drag.vertical ? e.clientY : e.clientX;
+    const rawDelta = pos - drag.startPos;
+    const maxIdx = CAMERA_MODES.length - 1;
+    let targetIdx = drag.baseIdx;
+    if (!cancelled) {
+      const draggedFloat = drag.baseIdx - rawDelta / drag.pitch;
+      const flingBoost = Math.max(-0.9, Math.min(0.9, (-drag.velocity * 150) / drag.pitch));
+      targetIdx = Math.max(0, Math.min(maxIdx, Math.round(draggedFloat + flingBoost)));
+    }
+    const modeList = drag.vertical ? reversedModes : CAMERA_MODES;
+    const targetMode = modeList[targetIdx]?.id;
+    if (targetMode && targetMode !== mode) {
+      setMode(targetMode);
+      haptic(8);
+    }
+
+    modeSuppressClickRef.current = performance.now() + 260;
+    setModeDragOffset(0);
+    setModePreviewIdx(null);
+    setModeStripDragging(false);
+    setModeStripWake((w) => w + 1);
+  };
+
+  const handleModeStripWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (recording) return;
+    const primaryDelta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(primaryDelta) < 8) return;
+    const now = performance.now();
+    if (now < modeWheelCoolRef.current) return;
+    modeWheelCoolRef.current = now + 180;
+    const step = primaryDelta > 0 ? 1 : -1;
+    const nextIdx = Math.max(0, Math.min(CAMERA_MODES.length - 1, activeModeIdx + step));
+    if (nextIdx !== activeModeIdx) {
+      setMode(CAMERA_MODES[nextIdx].id);
+      haptic(6);
+    }
+    setModeStripExpanded(true);
+    setModeStripWake((w) => w + 1);
+  };
 
   const closestZoomStop = ZOOM_STOPS.reduce((best, s) =>
     Math.abs(Math.log(zoom / s)) < Math.abs(Math.log(zoom / best)) ? s : best,
@@ -2904,7 +3046,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           </div>
         )}
 
-        {/* Native Auto-Collapsing Centered Mode Strip (`CameraModeStrip.kt` — BOTH Portrait & -90° Landscape!) */}
+        {/* Native Auto-Collapsing Centered Swipeable Mode Strip (`CameraModeStrip.kt` — BOTH Portrait & -90° Landscape!) */}
         {vertical ? (
           <div
             style={{
@@ -2917,10 +3059,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           >
             <div
               data-testid="camera-mode-strip"
-              onPointerDown={() => {
-                setModeStripExpanded(true);
-                setModeStripWake((w) => w + 1);
-              }}
+              data-no-edge-back="true"
+              data-no-drag-scroll="true"
+              onPointerDown={handleModeStripPointerDown}
+              onPointerMove={handleModeStripPointerMove}
+              onPointerUp={(e) => finishModeStripDrag(e, false)}
+              onPointerCancel={(e) => finishModeStripDrag(e, true)}
+              onWheel={handleModeStripWheel}
               onMouseEnter={() => {
                 setModeStripExpanded(true);
                 setModeStripWake((w) => w + 1);
@@ -2931,6 +3076,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 height: modeStripExpanded ? viewport.h : Math.min(104, viewport.h),
                 borderRadius: 24,
                 overflow: 'hidden',
+                touchAction: 'none',
+                cursor: modeStripDragging ? 'grabbing' : 'grab',
                 background: modeStripExpanded
                   ? 'transparent'
                   : layout.overlay
@@ -2948,18 +3095,21 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  transform: `translateY(${-(reversedActiveIdx * 92 + 46)}px)`,
-                  transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
+                  transform: `translate3d(0, ${-(reversedActiveIdx * 92 + 46) + modeDragOffset}px, 0)`,
+                  transition: modeStripDragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
-                {reversedModes.map((m) => {
-                  const active = mode === m.id;
+                {reversedModes.map((m, idx) => {
+                  const active =
+                    modeStripDragging && modePreviewIdx !== null ? idx === modePreviewIdx : mode === m.id;
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      disabled={recording}
                       data-testid={`camera-mode-${m.id}`}
                       onClick={() => {
+                        if (performance.now() < modeSuppressClickRef.current) return;
                         setMode(m.id);
                         setModeStripWake((w) => w + 1);
                         haptic(8);
@@ -2982,6 +3132,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                           fontWeight: active ? 700 : 500,
                           whiteSpace: 'nowrap',
                           display: 'inline-block',
+                          pointerEvents: 'none',
                         }}
                       >
                         {m.label}
@@ -3004,10 +3155,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           >
             <div
               data-testid="camera-mode-strip"
-              onPointerDown={() => {
-                setModeStripExpanded(true);
-                setModeStripWake((w) => w + 1);
-              }}
+              data-no-edge-back="true"
+              data-no-drag-scroll="true"
+              onPointerDown={handleModeStripPointerDown}
+              onPointerMove={handleModeStripPointerMove}
+              onPointerUp={(e) => finishModeStripDrag(e, false)}
+              onPointerCancel={(e) => finishModeStripDrag(e, true)}
+              onWheel={handleModeStripWheel}
               onMouseEnter={() => {
                 setModeStripExpanded(true);
                 setModeStripWake((w) => w + 1);
@@ -3018,6 +3172,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 height: 40,
                 borderRadius: 24,
                 overflow: 'hidden',
+                touchAction: 'none',
+                cursor: modeStripDragging ? 'grabbing' : 'grab',
                 background: modeStripExpanded
                   ? 'transparent'
                   : layout.overlay
@@ -3034,18 +3190,21 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   left: '50%',
                   display: 'flex',
                   alignItems: 'center',
-                  transform: `translateX(${-(activeModeIdx * 84 + 42)}px)`,
-                  transition: 'transform 220ms cubic-bezier(0.4, 0, 0.2, 1)',
+                  transform: `translate3d(${-(activeModeIdx * 84 + 42) + modeDragOffset}px, 0, 0)`,
+                  transition: modeStripDragging ? 'none' : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
-                {CAMERA_MODES.map((m) => {
-                  const active = mode === m.id;
+                {CAMERA_MODES.map((m, idx) => {
+                  const active =
+                    modeStripDragging && modePreviewIdx !== null ? idx === modePreviewIdx : mode === m.id;
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      disabled={recording}
                       data-testid={`camera-mode-${m.id}`}
                       onClick={() => {
+                        if (performance.now() < modeSuppressClickRef.current) return;
                         setMode(m.id);
                         setModeStripWake((w) => w + 1);
                         haptic(8);

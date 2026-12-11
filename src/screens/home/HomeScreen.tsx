@@ -74,12 +74,19 @@ export const HomeScreen: React.FC = () => {
   const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
   const pwa = usePwaInstall();
 
-  // Support lower-edge swipe-back for QuickTextEditor & Fullscreen subtitle (only when Home is active)
+  // Support lower-edge swipe-back for QuickTextEditor, Subtitle Editing & Fullscreen subtitle (only when Home is active)
   useEffect(() => {
-    if (!pageActive || (!quickTextEditing && !subtitleFullscreen)) return;
+    if (!pageActive || (!quickTextEditing && !editing && !subtitleFullscreen)) return;
     return registerBackHandler(() => {
       if (quickTextEditing) {
         setQuickTextEditing(false);
+        return true;
+      }
+      if (editing) {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setEditing(false);
         return true;
       }
       if (subtitleFullscreen) {
@@ -88,7 +95,7 @@ export const HomeScreen: React.FC = () => {
       }
       return false;
     });
-  }, [pageActive, quickTextEditing, subtitleFullscreen, setSubtitleFullscreen]);
+  }, [pageActive, quickTextEditing, editing, subtitleFullscreen, setSubtitleFullscreen]);
 
   useEffect(() => {
     const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });

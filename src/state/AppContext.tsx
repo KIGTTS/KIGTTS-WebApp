@@ -679,12 +679,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const stopListening = useCallback(() => {
     shouldKeepListeningRef.current = false;
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore
-    }
+    const rec = recognitionRef.current;
     recognitionRef.current = null;
+    if (rec) {
+      try {
+        rec.onend = null;
+        rec.onerror = null;
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
     setListening(false);
     setInterimTranscript('');
   }, []);

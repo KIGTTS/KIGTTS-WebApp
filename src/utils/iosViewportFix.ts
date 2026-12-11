@@ -5,9 +5,10 @@
 //    while preserving intentional multi-touch inside opted-in surfaces (`[data-allow-multitouch]`,
 //    such as Sketchpad canvas pinch-to-zoom).
 // 3. Synchronizes `.app-shell` and `.modal-backdrop` with `window.visualViewport` (`--kigtts-vv-top`,
-//    `--kigtts-vv-height`, `--kigtts-keyboard-inset`) so iOS soft keyboard avoidance resizes
-//    cleanly above the keyboard (native `imePadding` parity) and resets cleanly on dismiss.
-// 4. Tags `html[data-ios]`, `html[data-ios-standalone]`, and `html[data-keyboard-open]`.
+//    `--kigtts-vv-height`, `--kigtts-keyboard-inset`) and cancels WebKit's focus auto-scroll
+//    so the top toolbar is never pushed above the status bar when the keyboard opens.
+// 4. Dispatches `kigtts:keyboard-closed` when the soft keyboard dismisses (iOS & Android)
+//    so editors (such as SubtitleCard) can cleanly exit editing mode.
 
 const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v2';
 const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v2';
@@ -73,6 +74,10 @@ function writeStoredNumber(key: string, val: number): void {
   }
 }
 
+function dispatchKeyboardClosed(): void {
+  window.dispatchEvent(new CustomEvent('kigtts:keyboard-closed'));
+}
+
 export function installIosViewportFix(): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
 
@@ -90,39 +95,76 @@ export function installIosViewportFix(): () => void {
 
   const isTouchCapable = ios || isAndroidDevice() || (navigator.maxTouchPoints ?? 0) > 1;
 
-  // Fallback visualViewport keyboard avoidance for non-iOS mobile browsers that ignore interactive-widget
+  // Non-iOS mobile (Android): track keyboard open/close for both `interactive-widget=resizes-content`
+  // (which shrinks `window.innerHeight`) and fallback visualViewport-only WebViews.
   if (!ios) {
-    if (!isTouchCapable || !window.visualViewport) return () => {};
+    if (!isTouchCapable) return () => {};
     let rafId: number | null = null;
-    const syncAndroidVv = () => {
+    let maxHeightForOrientation = window.innerHeight;
+    let lastPortrait = window.innerHeight >= window.innerWidth;
+    let androidKbOpen = false;
+
+    const syncAndroidKb = () => {
       rafId = null;
-      const vv = window.visualViewport;
-      if (!vv) return;
-      const layoutH = window.innerHeight;
-      const vvH = Math.round(vv.height);
-      const delta = layoutH - vvH;
-      const kbOpen = vv.scale <= 1.05 && delta > 100 && isEditableElement(document.activeElement);
-      if (kbOpen) {
-        const vvTop = Math.max(0, Math.min(layoutH - vvH, Math.round(vv.offsetTop)));
-        root.dataset.keyboardOpen = 'true';
-        root.style.setProperty('--kigtts-vv-top', `${vvTop}px`);
-        root.style.setProperty('--kigtts-vv-height', `${vvH}px`);
-        root.style.setProperty('--kigtts-keyboard-inset', `${Math.max(0, layoutH - vvH - vvTop)}px`);
-      } else {
+      const portrait = window.innerHeight >= window.innerWidth;
+      if (portrait !== lastPortrait) {
+        lastPortrait = portrait;
+        maxHeightForOrientation = window.innerHeight;
+        androidKbOpen = false;
         delete root.dataset.keyboardOpen;
         root.style.setProperty('--kigtts-vv-top', '0px');
         root.style.setProperty('--kigtts-vv-height', '100%');
         root.style.setProperty('--kigtts-keyboard-inset', '0px');
+        return;
+      }
+
+      const layoutH = window.innerHeight;
+      if (layoutH > maxHeightForOrientation) maxHeightForOrientation = layoutH;
+
+      const vv = window.visualViewport;
+      const vvH = vv ? Math.round(vv.height) : layoutH;
+      const vvDelta = layoutH - vvH;
+      const layoutDelta = maxHeightForOrientation - layoutH;
+      const editableFocused = isEditableElement(document.activeElement);
+
+      const vvKbOpen = Boolean(vv && vv.scale <= 1.05 && vvDelta > 100 && editableFocused);
+      const layoutKbOpen = layoutDelta > 120 && (editableFocused || androidKbOpen);
+      const kbOpen = vvKbOpen || layoutKbOpen;
+
+      if (vvKbOpen && vv) {
+        const vvTop = Math.max(0, Math.min(layoutH - vvH, Math.round(vv.offsetTop)));
+        root.style.setProperty('--kigtts-vv-top', `${vvTop}px`);
+        root.style.setProperty('--kigtts-vv-height', `${vvH}px`);
+        root.style.setProperty('--kigtts-keyboard-inset', `${Math.max(0, layoutH - vvH - vvTop)}px`);
+      } else {
+        root.style.setProperty('--kigtts-vv-top', '0px');
+        root.style.setProperty('--kigtts-vv-height', '100%');
+        root.style.setProperty('--kigtts-keyboard-inset', '0px');
+      }
+
+      if (kbOpen) {
+        root.dataset.keyboardOpen = 'true';
+        androidKbOpen = true;
+      } else {
+        const wasOpen = androidKbOpen;
+        androidKbOpen = false;
+        delete root.dataset.keyboardOpen;
+        if (wasOpen) {
+          dispatchKeyboardClosed();
+        }
       }
     };
+
     const schedule = () => {
-      if (rafId === null) rafId = requestAnimationFrame(syncAndroidVv);
+      if (rafId === null) rafId = requestAnimationFrame(syncAndroidKb);
     };
-    window.visualViewport.addEventListener('resize', schedule);
-    window.visualViewport.addEventListener('scroll', schedule);
+    window.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('scroll', schedule);
     document.addEventListener('focusout', schedule);
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('resize', schedule);
       window.visualViewport?.removeEventListener('scroll', schedule);
       document.removeEventListener('focusout', schedule);
@@ -151,6 +193,7 @@ export function installIosViewportFix(): () => void {
   let knownPortraitBottom = readStoredNumber(PORTRAIT_BOTTOM_KEY);
   let wasKeyboardOpen = false;
   let timers: number[] = [];
+  let focusSettleInterval: number | null = null;
   let vvRafId: number | null = null;
 
   const clearTimers = () => {
@@ -158,13 +201,22 @@ export function installIosViewportFix(): () => void {
     timers = [];
   };
 
+  const clearFocusSettle = () => {
+    if (focusSettleInterval !== null) {
+      window.clearInterval(focusSettleInterval);
+      focusSettleInterval = null;
+    }
+  };
+
+  const resetRootScroll = () => {
+    window.scrollTo(0, 0);
+    if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
+    if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
+  };
+
   const applySafeAreas = (nudgeScroll: boolean, keyboardOpen: boolean) => {
     if (!keyboardOpen) {
-      if (window.scrollX !== 0 || window.scrollY !== 0) {
-        window.scrollTo(0, 0);
-      }
-      if (document.documentElement.scrollTop !== 0) document.documentElement.scrollTop = 0;
-      if (document.body.scrollTop !== 0) document.body.scrollTop = 0;
+      resetRootScroll();
     }
 
     if (nudgeScroll && standalone && !keyboardOpen) {
@@ -218,7 +270,7 @@ export function installIosViewportFix(): () => void {
   const revealFocusedInput = () => {
     const active = document.activeElement;
     if (!isEditableElement(active) || !(active instanceof HTMLElement)) return;
-    // SubtitleCard fills the entire resized viewport automatically; avoid pushing outer scroll
+    // SubtitleCard fills the entire resized viewport automatically; avoid triggering Safari focus pan
     if (active.classList.contains('subtitle-editor-input')) return;
     try {
       active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -231,7 +283,6 @@ export function installIosViewportFix(): () => void {
     const vv = window.visualViewport;
     const layoutH = window.innerHeight;
     const vvH = vv ? Math.round(vv.height) : layoutH;
-    const vvTop = vv ? vv.offsetTop : 0;
     const vvScale = vv ? vv.scale : 1;
     const heightDelta = layoutH - vvH;
     const editableFocused = isEditableElement(document.activeElement);
@@ -239,13 +290,24 @@ export function installIosViewportFix(): () => void {
       vvScale <= 1.05 && heightDelta > 90 && (editableFocused || heightDelta > 150);
 
     if (keyboardOpen) {
-      const clampedTop = Math.max(0, Math.min(Math.max(0, layoutH - vvH), Math.round(vvTop)));
+      // Always cancel WebKit's unwanted document/visual-viewport focus pan first so fixed top bars
+      // never get pushed 30-45px above the top edge of the standalone WebView.
+      const preTop = vv ? vv.offsetTop : 0;
+      if (preTop !== 0 || window.scrollY !== 0 || window.scrollX !== 0) {
+        resetRootScroll();
+      }
+      // Re-read residual offsetTop AFTER scrollTo(0, 0); if WebKit still holds a non-zero offset,
+      // shift `.app-shell` & `.modal-backdrop` downward by that exact residual so top stays flush at y=0.
+      const residualTop = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+      const clampedTop = Math.max(0, Math.min(Math.max(0, layoutH - vvH), residualTop));
       const kbInset = Math.max(0, Math.round(layoutH - vvH - clampedTop));
+
       root.dataset.keyboardOpen = 'true';
       root.style.setProperty('--kigtts-vv-top', `${clampedTop}px`);
       root.style.setProperty('--kigtts-vv-height', `${vvH}px`);
       root.style.setProperty('--kigtts-keyboard-inset', `${kbInset}px`);
       applySafeAreas(false, true);
+
       if (!wasKeyboardOpen) {
         wasKeyboardOpen = true;
         requestAnimationFrame(revealFocusedInput);
@@ -258,6 +320,9 @@ export function installIosViewportFix(): () => void {
       root.style.setProperty('--kigtts-vv-height', '100%');
       root.style.setProperty('--kigtts-keyboard-inset', '0px');
       applySafeAreas(nudgeScroll || justClosed, false);
+      if (justClosed) {
+        dispatchKeyboardClosed();
+      }
     }
   };
 
@@ -306,36 +371,40 @@ export function installIosViewportFix(): () => void {
     }
   };
 
-  const onOrientation = () => scheduleSync(true, true);
+  const onOrientation = () => {
+    clearFocusSettle();
+    scheduleSync(true, true);
+  };
   const onResize = () => scheduleSync(false, false);
   const onPageShow = () => scheduleSync(true, false);
   const onVisibility = () => {
     if (!document.hidden) scheduleSync(false);
   };
+
   const onFocusIn = (e: FocusEvent) => {
     if (!isEditableElement(e.target as Element | null)) return;
     clearTimers();
-    timers.push(
-      window.setTimeout(() => {
-        syncViewport(false);
-        revealFocusedInput();
-      }, 60),
-      window.setTimeout(() => {
-        syncViewport(false);
-        revealFocusedInput();
-      }, 220),
-      window.setTimeout(() => {
-        syncViewport(false);
-        revealFocusedInput();
-      }, 400),
-    );
+    clearFocusSettle();
+    // WebKit often applies its focus auto-scroll pan 350-700ms after focusin without firing
+    // visualViewport.scroll. Sample briefly for 960ms so we cancel any delayed drift cleanly.
+    const startedAt = performance.now();
+    syncViewport(false);
+    focusSettleInterval = window.setInterval(() => {
+      syncViewport(false);
+      revealFocusedInput();
+      if (performance.now() - startedAt >= 960) {
+        clearFocusSettle();
+      }
+    }, 80);
   };
+
   const onFocusOut = () => {
     clearTimers();
+    clearFocusSettle();
     timers.push(
       window.setTimeout(() => syncViewport(false), 80),
       window.setTimeout(() => syncViewport(false), 260),
-      window.setTimeout(() => syncViewport(false), 460),
+      window.setTimeout(() => syncViewport(false), 480),
     );
   };
 
@@ -343,6 +412,7 @@ export function installIosViewportFix(): () => void {
 
   window.addEventListener('orientationchange', onOrientation);
   window.addEventListener('resize', onResize);
+  window.addEventListener('scroll', scheduleVvRaf, { passive: true });
   window.addEventListener('pageshow', onPageShow);
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('focusin', onFocusIn);
@@ -359,9 +429,11 @@ export function installIosViewportFix(): () => void {
 
   return () => {
     clearTimers();
+    clearFocusSettle();
     if (vvRafId !== null) cancelAnimationFrame(vvRafId);
     window.removeEventListener('orientationchange', onOrientation);
     window.removeEventListener('resize', onResize);
+    window.removeEventListener('scroll', scheduleVvRaf);
     window.removeEventListener('pageshow', onPageShow);
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('focusin', onFocusIn);
