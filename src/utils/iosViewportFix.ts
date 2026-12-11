@@ -5,8 +5,8 @@
 //    underneath the status bar / Dynamic Island.
 // 3. Tags `html[data-ios]` & `html[data-ios-standalone]` for targeted status-bar shield styling.
 
-const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top';
-const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom';
+const PORTRAIT_TOP_KEY = 'kigtts_ios_portrait_safe_top_v2';
+const PORTRAIT_BOTTOM_KEY = 'kigtts_ios_portrait_safe_bottom_v2';
 
 export function isIosDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -45,18 +45,6 @@ function writeStoredNumber(key: string, val: number): void {
   } catch {
     // ignore
   }
-}
-
-/** Heuristic minimum portrait top safe area for notched / Dynamic Island iPhones in standalone mode */
-function fallbackNotchedIphoneTop(): number {
-  if (!isIosStandalone()) return 0;
-  const shortSide = Math.min(window.screen.width || 0, window.screen.height || 0);
-  const longSide = Math.max(window.screen.width || 0, window.screen.height || 0);
-  // iPhone X / 12 / 13 / 14 / 15 / 16 / 17 all have longSide >= 812 and shortSide <= 440
-  if (shortSide >= 360 && shortSide <= 460 && longSide >= 812) {
-    return longSide >= 852 ? 54 : 47;
-  }
-  return 0;
 }
 
 export function installIosViewportFix(): () => void {
@@ -122,16 +110,14 @@ export function installIosViewportFix(): () => void {
         knownPortraitTop = liveTop;
         writeStoredNumber(PORTRAIT_TOP_KEY, liveTop);
         root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
+      } else if (knownPortraitTop > 0) {
+        // Only apply remembered fallback if this exact WebView genuinely reported a >0 top inset before rotating
+        root.style.setProperty(
+          '--kigtts-safe-top',
+          `max(env(safe-area-inset-top, 0px), ${knownPortraitTop}px)`,
+        );
       } else {
-        const safeTopFallback = knownPortraitTop || fallbackNotchedIphoneTop();
-        if (safeTopFallback > 0) {
-          root.style.setProperty(
-            '--kigtts-safe-top',
-            `max(env(safe-area-inset-top, 0px), ${safeTopFallback}px)`,
-          );
-        } else {
-          root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
-        }
+        root.style.setProperty('--kigtts-safe-top', 'env(safe-area-inset-top, 0px)');
       }
 
       if (liveBottom > 0) {

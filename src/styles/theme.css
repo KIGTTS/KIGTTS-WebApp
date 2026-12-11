@@ -217,14 +217,14 @@ html[data-ios-standalone='true'] .ios-status-bar-shield {
   top: 0;
   left: 0;
   right: 0;
-  height: max(8px, var(--kigtts-safe-top));
+  height: var(--kigtts-safe-top);
   background-color: var(--md-sys-color-background);
   pointer-events: none;
   z-index: 40;
 }
 
 html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
-  height: 6px;
+  height: 0;
 }
 
 .app-bg-layer {
