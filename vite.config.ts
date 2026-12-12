@@ -25,6 +25,7 @@ const STATIC_PRECACHE_ASSETS = [
   './assets/legal/app-license.txt',
   './assets/profile/default-bg.webp',
   './assets/profile/filter-reference.webp',
+  './assets/camera/filter-reference.webp',
 ];
 
 function shortHash(input: string): string {
@@ -45,7 +46,7 @@ function kigttsOfflineSwPlugin(): Plugin {
         .filter((name) => name !== 'sw.js' && !name.endsWith('.map'))
         .map((name) => `./${name.replace(/^\.?\//, '')}`);
       const precacheList = Array.from(new Set([...STATIC_PRECACHE_ASSETS, ...emitted]));
-      const version = `kigtts-web-1.0.2-${shortHash(precacheList.join('|'))}`;
+      const version = `kigtts-web-1.0.0-${shortHash(precacheList.join('|'))}`;
 
       const swSource = `// KIGTTS Web Offline Service Worker (auto-generated at build time)
 const CACHE_NAME = ${JSON.stringify(version)};

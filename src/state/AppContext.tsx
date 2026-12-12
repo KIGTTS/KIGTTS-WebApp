@@ -121,6 +121,10 @@ export const DEFAULT_CAMERA: CameraSettings = {
   watermark: 'NONE',
   defaultFilter: 'ORIGINAL',
   timerSeconds: 0,
+  preferSystemCamera: false,
+  cameraChoicePrompted: false,
+  autoSaveToDevice: true,
+  iosCameraShortcutName: '',
 };
 
 export function normalizeSubtitlePlaceholder(value: string): string {

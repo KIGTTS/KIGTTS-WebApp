@@ -23,6 +23,7 @@ import {
   AboutScreen,
   BackupRestoreScreen,
   CameraSettingsScreen,
+  CameraWatermarkSettingsScreen,
   FeedbackSettingsScreen,
   FontSettingsScreen,
   LanguageScreen,
@@ -231,6 +232,8 @@ const AppRouter: React.FC = () => {
         return <QuickActionsScreen />;
       case 'settings-camera':
         return <CameraSettingsScreen />;
+      case 'settings-camera-watermark':
+        return <CameraWatermarkSettingsScreen />;
       case 'settings-backup':
         return <BackupRestoreScreen />;
       case 'settings-about':

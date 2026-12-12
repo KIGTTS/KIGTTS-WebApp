@@ -16,6 +16,8 @@ import {
 } from '../../data/presets';
 import { DetentSlider, ModalDialog, PageScaffold, SegmentedChoice } from '../../components/M3Controls';
 import { drawLogoWordmarkOnCanvas, LogoWordmark, SymbolIcon } from '../../components/BrandMark';
+import { WatermarkPickerContent } from '../../components/WatermarkPickerContent';
+import { useCameraLookThumbnails } from '../../utils/cameraLookThumbnails';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 
@@ -640,6 +642,7 @@ const AlbumPhotoEditor: React.FC<{
 }> = ({ photo, src, onCancel, onSave, onExportDraft }) => {
   const [draft, setDraft] = useState<AlbumPhoto>(() => ({ ...photo, stickers: [] }));
   const [tab, setTab] = useState<EditorTab>('FRAME');
+  const lookThumbs = useCameraLookThumbnails();
 
   useEffect(() => {
     setDraft({ ...photo, stickers: [] });
@@ -765,16 +768,11 @@ const AlbumPhotoEditor: React.FC<{
               </div>
             ) : (
               <div>
-                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>水印样式</div>
-                <SegmentedChoice<WatermarkStyle>
+                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 8 }}>边框水印</div>
+                <WatermarkPickerContent
+                  layout="row"
                   value={draft.watermark}
                   onChange={(w) => patchDraft({ watermark: w })}
-                  options={[
-                    { value: 'NONE', label: '无' },
-                    { value: 'STANDARD', label: '标准' },
-                    { value: 'CLASSIC', label: '经典' },
-                    { value: 'CHECK_IN', label: '打卡' },
-                  ]}
                 />
               </div>
             )}
@@ -783,7 +781,7 @@ const AlbumPhotoEditor: React.FC<{
 
         {tab === 'FILTER' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
               {PHOTO_FILTERS.map((f) => {
                 const active = draft.filter === f.id;
                 return (
@@ -792,19 +790,47 @@ const AlbumPhotoEditor: React.FC<{
                     type="button"
                     onClick={() => patchDraft({ filter: f.id as PhotoFilterId })}
                     style={{
-                      padding: '8px 14px',
-                      borderRadius: 999,
-                      fontSize: 13,
-                      fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
-                      background: active
-                        ? 'var(--md-sys-color-primary)'
-                        : 'var(--md-sys-color-surface-container-low)',
-                      color: active
-                        ? 'var(--md-sys-color-on-primary)'
-                        : 'var(--md-sys-color-on-surface)',
+                      position: 'relative',
+                      width: 78,
+                      height: 78,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      padding: 0,
+                      border: active
+                        ? '3px solid var(--md-sys-color-primary)'
+                        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
                     }}
                   >
-                    {f.fallbackName}
+                    <img
+                      src={lookThumbs.filters[f.id]}
+                      alt={f.fallbackName}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 32,
+                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        padding: '0 6px 5px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#fff',
+                          fontSize: 11.5,
+                          fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                          lineHeight: 1.2,
+                        }}
+                      >
+                        {f.fallbackName}
+                      </span>
+                    </div>
                   </button>
                 );
               })}

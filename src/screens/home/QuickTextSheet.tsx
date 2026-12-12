@@ -394,6 +394,7 @@ export const QuickTextSheet: React.FC<{
   availableLandscapeWidth: number;
   hasBackdrop: boolean;
   onEditQuickTexts: () => void;
+  onCameraAction?: (longPress: boolean) => void;
 }> = React.memo(({
   landscape,
   open,
@@ -406,6 +407,7 @@ export const QuickTextSheet: React.FC<{
   availableLandscapeWidth,
   hasBackdrop,
   onEditQuickTexts,
+  onCameraAction,
 }) => {
   const {
     persisted,
@@ -454,6 +456,103 @@ export const QuickTextSheet: React.FC<{
   const extentRafRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const suppressDragClickUntilRef = useRef(0);
+  // Camera shortcut tap vs long-press tracker (`HomeCameraShortcut.kt`: tap = preferred, long-press = alternate)
+  const camPressRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    longReady: boolean;
+    timer: number | null;
+  } | null>(null);
+  const camLongHandledUntilRef = useRef(0);
+
+  const clearCamPress = useCallback(() => {
+    const cur = camPressRef.current;
+    if (cur?.timer) window.clearTimeout(cur.timer);
+    camPressRef.current = null;
+  }, []);
+
+  const startCamPress = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (open) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      clearCamPress();
+      const timer = window.setTimeout(() => {
+        if (camPressRef.current && camPressRef.current.pointerId === e.pointerId) {
+          camPressRef.current.longReady = true;
+          haptic(18);
+        }
+      }, 450);
+      camPressRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        longReady: false,
+        timer,
+      };
+    },
+    [open, clearCamPress, haptic],
+  );
+
+  const moveCamPress = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const cur = camPressRef.current;
+      if (!cur || cur.pointerId !== e.pointerId) return;
+      if (Math.hypot(e.clientX - cur.startX, e.clientY - cur.startY) > 14) {
+        clearCamPress();
+      }
+    },
+    [clearCamPress],
+  );
+
+  const dispatchCamAction = useCallback(
+    (longPress: boolean) => {
+      if (onCameraAction) onCameraAction(longPress);
+      else navigate({ name: 'camera' });
+    },
+    [onCameraAction, navigate],
+  );
+
+  const finishCamTouchEnd = useCallback(() => {
+    const cur = camPressRef.current;
+    if (!cur?.longReady) return;
+    clearCamPress();
+    camLongHandledUntilRef.current = performance.now() + 450;
+    // Execute synchronously inside `touchend` so iOS/Android keep the user-activation gesture token!
+    dispatchCamAction(true);
+  }, [clearCamPress, dispatchCamAction]);
+
+  const handleCamClick = useCallback(
+    (openAction: () => void) => {
+      haptic(10);
+      if (open) {
+        clearCamPress();
+        openAction();
+        return;
+      }
+      if (performance.now() < camLongHandledUntilRef.current) {
+        clearCamPress();
+        return;
+      }
+      const wasLong = Boolean(camPressRef.current?.longReady);
+      clearCamPress();
+      dispatchCamAction(wasLong);
+    },
+    [haptic, open, clearCamPress, dispatchCamAction],
+  );
+
+  const handleCamContextMenu = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      if (open) return;
+      e.preventDefault();
+      if (performance.now() < camLongHandledUntilRef.current) return;
+      clearCamPress();
+      camLongHandledUntilRef.current = performance.now() + 450;
+      haptic(18);
+      dispatchCamAction(true);
+    },
+    [open, clearCamPress, haptic, dispatchCamAction],
+  );
 
   const dragRef = useRef<{
     pointerId: number;
@@ -1324,13 +1423,16 @@ export const QuickTextSheet: React.FC<{
               ref={leftBtnRef}
               type="button"
               className="dock-circle-btn"
-              title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.camera', undefined, '相机')}
+              data-testid="home-camera-btn"
+              title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.camera', undefined, '相机（长按切换系统相机）')}
               style={{ width: sideBtnSize, height: sideBtnSize }}
-              onClick={() => {
-                haptic(10);
-                if (open) onEditQuickTexts();
-                else navigate({ name: 'camera' });
-              }}
+              onPointerDown={startCamPress}
+              onPointerMove={moveCamPress}
+              onPointerCancel={clearCamPress}
+              onPointerLeave={clearCamPress}
+              onTouchEnd={finishCamTouchEnd}
+              onContextMenu={handleCamContextMenu}
+              onClick={() => handleCamClick(onEditQuickTexts)}
             >
               {renderBlendedIcon('photo_camera', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
             </button>
@@ -1739,13 +1841,16 @@ export const QuickTextSheet: React.FC<{
             ref={rightBtnRef}
             type="button"
             className="dock-circle-btn"
-            title={open ? t('quick.collapse', undefined, '收起') : t('quick.camera', undefined, '相机')}
+            data-testid="home-camera-btn"
+            title={open ? t('quick.collapse', undefined, '收起') : t('quick.camera', undefined, '相机（长按切换系统相机）')}
             style={{ width: sideBtnSize, height: sideBtnSize }}
-            onClick={() => {
-              haptic(10);
-              if (open) setOpen(false);
-              else navigate({ name: 'camera' });
-            }}
+            onPointerDown={startCamPress}
+            onPointerMove={moveCamPress}
+            onPointerCancel={clearCamPress}
+            onPointerLeave={clearCamPress}
+            onTouchEnd={finishCamTouchEnd}
+            onContextMenu={handleCamContextMenu}
+            onClick={() => handleCamClick(() => setOpen(false))}
           >
             {renderBlendedIcon('photo_camera', 'expand_more', rightClosedIconRef, rightOpenIconRef, 22, 22)}
           </button>

@@ -214,6 +214,14 @@ export interface CameraSettings {
   watermark: WatermarkStyle;
   defaultFilter: PhotoFilterId;
   timerSeconds: 0 | 3 | 5 | 10;
+  /** Prefer directly opening the device System Camera on Home camera tap (long-press opens KIGTTS Camera) */
+  preferSystemCamera: boolean;
+  /** Whether the first-run camera choice modal has been answered */
+  cameraChoicePrompted: boolean;
+  /** Auto-download captured KIGTTS photos to local device storage */
+  autoSaveToDevice: boolean;
+  /** Optional iOS Shortcuts name (e.g. "打开相机") to jump straight into standalone Camera.app on iOS */
+  iosCameraShortcutName?: string;
 }
 
 export interface PlacedSticker {
@@ -262,6 +270,7 @@ export type Destination =
   | { name: 'settings-feedback' }
   | { name: 'settings-quick-actions' }
   | { name: 'settings-camera' }
+  | { name: 'settings-camera-watermark' }
   | { name: 'settings-backup' }
   | { name: 'settings-about' }
   | { name: 'personal-card' }

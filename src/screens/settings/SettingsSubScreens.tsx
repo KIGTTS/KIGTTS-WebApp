@@ -15,6 +15,8 @@ import {
 } from '../../components/M3Controls';
 import { LogoHorizontal, SymbolIcon } from '../../components/BrandMark';
 import { WelcomeMascot } from '../../components/WelcomeMascot';
+import { WatermarkPickerContent, watermarkStyleLabel } from '../../components/WatermarkPickerContent';
+import { isIosDevice } from '../../utils/iosViewportFix';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 import {
   exportQuickCardsZip,
@@ -832,12 +834,60 @@ export const QuickActionsScreen: React.FC = () => {
 };
 
 export const CameraSettingsScreen: React.FC = () => {
-  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const { persisted, updatePersisted, navigate, navigateBack, backgroundUrl } = useApp();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const cam = persisted.camera;
+  const isIos = isIosDevice();
 
   return (
     <PageScaffold title="相机设置" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="相机入口与保存" hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title="优先使用系统相机"
+          summary="开启后点主页相机键直接打开系统相机，长按相机键打开 KIGTTS 相机"
+          icon="photo_camera"
+          position="FIRST"
+          checked={cam.preferSystemCamera}
+          onChange={(v) =>
+            updatePersisted((p) => ({
+              ...p,
+              camera: { ...p.camera, preferSystemCamera: v, cameraChoicePrompted: true },
+            }))
+          }
+        />
+        {isIos && (
+          <SettingItem
+            title="iOS 快捷指令直开相机（可选）"
+            summary="填写快捷指令名称（如「打开相机」）可直跳苹果相机 App，留空则唤起 iOS 原生拍摄界面"
+            icon="shortcut"
+            position="MIDDLE"
+          >
+            <input
+              type="text"
+              className="m3e-input"
+              placeholder="留空默认使用 iOS 原生相机界面"
+              value={cam.iosCameraShortcutName ?? ''}
+              onChange={(e) =>
+                updatePersisted((p) => ({
+                  ...p,
+                  camera: { ...p.camera, iosCameraShortcutName: e.target.value },
+                }))
+              }
+            />
+          </SettingItem>
+        )}
+        <ToggleSetting
+          title="拍照自动保存到本地"
+          summary="在 KIGTTS 相机拍照后自动下载保存一份到设备本地"
+          icon="download"
+          position="LAST"
+          checked={cam.autoSaveToDevice}
+          onChange={(v) =>
+            updatePersisted((p) => ({ ...p, camera: { ...p.camera, autoSaveToDevice: v } }))
+          }
+        />
+      </SettingsGroup>
+
       <SettingsGroup title="拍摄" hasBackdrop={hasBackdrop}>
         <ToggleSetting
           title="快门声音"
@@ -889,18 +939,35 @@ export const CameraSettingsScreen: React.FC = () => {
             ))}
           </select>
         </SettingItem>
-        <SettingItem title="默认水印" icon="branding_watermark" position="LAST">
-          <SegmentedChoice<WatermarkStyle>
-            value={cam.watermark}
-            onChange={(w) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: w } }))}
-            options={[
-              { value: 'NONE', label: '无' },
-              { value: 'STANDARD', label: '标准' },
-              { value: 'CLASSIC', label: '经典' },
-              { value: 'CHECK_IN', label: '打卡' },
-            ]}
+        <SettingItem
+          title="默认边框水印"
+          summary={watermarkStyleLabel(cam.watermark)}
+          icon="filter_frames"
+          position="LAST"
+          onClick={() => navigate({ name: 'settings-camera-watermark' })}
+          trailing={<SymbolIcon name="chevron_right" size={20} />}
+        />
+      </SettingsGroup>
+    </PageScaffold>
+  );
+};
+
+export const CameraWatermarkSettingsScreen: React.FC = () => {
+  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
+
+  return (
+    <PageScaffold title="边框水印" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title="选择边框与水印样式" hasBackdrop={hasBackdrop}>
+        <div className="setting-item pos-single">
+          <WatermarkPickerContent
+            layout="grid"
+            value={persisted.camera.watermark}
+            onChange={(w) =>
+              updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: w } }))
+            }
           />
-        </SettingItem>
+        </div>
       </SettingsGroup>
     </PageScaffold>
   );

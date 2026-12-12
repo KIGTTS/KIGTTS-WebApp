@@ -16,13 +16,21 @@ import {
 import { importAnyProfileFile } from '../../storage/profileCodec';
 import { DetentSlider, ModalDialog } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
+import { WatermarkPickerContent, watermarkStyleLabel } from '../../components/WatermarkPickerContent';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
+import { useCameraLookThumbnails } from '../../utils/cameraLookThumbnails';
+import {
+  applyPhotoEffectsToCanvas,
+  getLiveFilmGrainTextures,
+  renderFinalCaptureBlob,
+  triggerLocalFileDownload,
+  type PhotoEffectId,
+} from '../../utils/photoEffects';
 
 type NativeAspect = '4:3' | '16:9' | '1:1' | 'FULL';
 type GridMode = 'OFF' | 'THIRDS' | 'SQUARE';
 type ProKey = 'EV' | 'SHUTTER' | 'ISO' | 'WB' | 'FOCUS';
-type PhotoEffectId = 'NONE' | 'VIGNETTE' | 'GRAIN' | 'ABERRATION' | 'BLOOM';
 
 const NATIVE_ASPECTS: { id: NativeAspect; label: string; longSide: number }[] = [
   { id: '4:3', label: '4:3', longSide: 4 / 3 },
@@ -44,12 +52,6 @@ const GRID_OPTIONS: { id: GridMode; label: string }[] = [
   { id: 'OFF', label: '关闭' },
   { id: 'THIRDS', label: '三分线' },
   { id: 'SQUARE', label: '方格' },
-];
-const WATERMARK_OPTIONS: { id: WatermarkStyle; label: string }[] = [
-  { id: 'NONE', label: '关闭' },
-  { id: 'STANDARD', label: '标准' },
-  { id: 'CLASSIC', label: '经典' },
-  { id: 'CHECK_IN', label: '打卡' },
 ];
 const PHOTO_EFFECTS: { id: PhotoEffectId; label: string }[] = [
   { id: 'NONE', label: '无' },
@@ -181,56 +183,6 @@ function cameraCenteredCaptureWindow(
     : top + Math.min(portraitShift * (1 - fs), Math.max(0, bottom - top - size.height));
 
   return { left: x, top: y, width: size.width, height: size.height };
-}
-
-// Generate crisp 80×80 reference swatches for Filter & Effect tiles (`CameraLookThumbnails.kt`)
-let cachedBaseSwatch: HTMLCanvasElement | null = null;
-function getBaseSwatchCanvas(): HTMLCanvasElement {
-  if (cachedBaseSwatch) return cachedBaseSwatch;
-  const c = document.createElement('canvas');
-  c.width = 80;
-  c.height = 80;
-  const ctx = c.getContext('2d')!;
-  const sky = ctx.createLinearGradient(0, 0, 80, 80);
-  sky.addColorStop(0, '#88d4da');
-  sky.addColorStop(0.55, '#f2d3b1');
-  sky.addColorStop(1, '#d88c82');
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, 80, 80);
-  ctx.fillStyle = 'rgba(255, 250, 240, 0.85)';
-  ctx.beginPath();
-  ctx.arc(24, 22, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#3b6d6c';
-  ctx.beginPath();
-  ctx.moveTo(0, 80);
-  ctx.quadraticCurveTo(26, 44, 54, 58);
-  ctx.quadraticCurveTo(68, 65, 80, 50);
-  ctx.lineTo(80, 80);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#204244';
-  ctx.beginPath();
-  ctx.moveTo(0, 80);
-  ctx.quadraticCurveTo(38, 60, 80, 68);
-  ctx.lineTo(80, 80);
-  ctx.closePath();
-  ctx.fill();
-  cachedBaseSwatch = c;
-  return c;
-}
-
-function buildFilterSwatchUrl(filterId: PhotoFilterId): string {
-  const base = getBaseSwatchCanvas();
-  const c = document.createElement('canvas');
-  c.width = 80;
-  c.height = 80;
-  const ctx = c.getContext('2d')!;
-  ctx.drawImage(base, 0, 0);
-  if (filterId !== 'ORIGINAL') {
-    applyColorMatrixToCanvas(ctx, 80, 80, filterId, 1);
-  }
-  return c.toDataURL('image/png');
 }
 
 // Inline Tick Ruler supporting both Portrait (horizontal) and Landscape (vertical) (`CameraTickRuler.kt`)
@@ -555,6 +507,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterTab, setFilterTab] = useState<'FILTERS' | 'EFFECTS'>('FILTERS');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<'grid' | 'watermark'>('grid');
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [settingsDragY, setSettingsDragY] = useState(0);
@@ -630,13 +583,15 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const importPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const scanImageInputRef = useRef<HTMLInputElement | null>(null);
 
-  const filterSwatches = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const f of PHOTO_FILTERS) {
-      map[f.id] = buildFilterSwatchUrl(f.id);
-    }
-    return map;
-  }, []);
+  const lookThumbs = useCameraLookThumbnails();
+  const liveGrain = useMemo(
+    () => (effect === 'GRAIN' ? getLiveFilmGrainTextures() : null),
+    [effect],
+  );
+
+  useEffect(() => {
+    setWatermark(persisted.camera.watermark);
+  }, [persisted.camera.watermark]);
 
   useEffect(() => {
     shutterAudioRef.current = new Audio('./assets/audio/shutter.ogg');
@@ -645,6 +600,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   // Smooth mount -> enter & exit -> unmount lifecycle for Camera Settings Bottom Sheet
   useEffect(() => {
     if (settingsOpen) {
+      setSettingsPage('grid');
       setSettingsDragY(0);
       setSettingsMounted(true);
       let raf2 = 0;
@@ -659,6 +615,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       setSettingsVisible(false);
       const t = window.setTimeout(() => {
         setSettingsMounted(false);
+        setSettingsPage('grid');
         setSettingsDragY(0);
       }, 220);
       return () => window.clearTimeout(t);
@@ -966,6 +923,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     if (!pageActive || (!settingsOpen && !filtersOpen && !activeParam)) return;
     return registerBackHandler(() => {
       if (settingsOpen) {
+        if (settingsPage === 'watermark') {
+          setSettingsPage('grid');
+          return true;
+        }
         setSettingsOpen(false);
         return true;
       }
@@ -979,7 +940,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       }
       return false;
     });
-  }, [pageActive, settingsOpen, filtersOpen, activeParam]);
+  }, [pageActive, settingsOpen, settingsPage, filtersOpen, activeParam]);
 
   const playShutterFeedback = useCallback(() => {
     haptic(18);
@@ -1151,30 +1112,20 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength);
     }
 
-    if (effect === 'VIGNETTE' && effectStrength > 0) {
-      const grad = ctx.createRadialGradient(
-        outW / 2,
-        outH / 2,
-        Math.min(outW, outH) * 0.34,
-        outW / 2,
-        outH / 2,
-        Math.hypot(outW, outH) * 0.54,
-      );
-      grad.addColorStop(0, 'rgba(0,0,0,0)');
-      grad.addColorStop(1, `rgba(0,0,0,${(effectStrength * 0.65).toFixed(2)})`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, outW, outH);
+    if (effect !== 'NONE' && effectStrength > 0) {
+      applyPhotoEffectsToCanvas(ctx, outW, outH, effect, effectStrength);
     }
 
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.93));
     if (!blob) return;
 
-    const media = await saveMediaBlob(blob, 'IMAGE', `photo-${Date.now()}.jpg`);
+    const createdAt = Date.now();
+    const media = await saveMediaBlob(blob, 'IMAGE', `photo-${createdAt}.jpg`);
     const photo: AlbumPhoto = {
-      id: `alb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: `alb_${createdAt}_${Math.random().toString(36).slice(2, 6)}`,
       kind: 'IMAGE',
       mediaId: media.id,
-      createdAt: Date.now(),
+      createdAt,
       caption: '',
       polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
       polaroidFrame: 'classic',
@@ -1184,7 +1135,22 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       stickers: [],
     };
     updatePersisted((prev) => ({ ...prev, albumPhotos: [photo, ...prev.albumPhotos] }));
-    showToast(mode === 'POLAROID' ? '拍立得已存入相册' : '照片已保存');
+
+    if (persisted.camera.autoSaveToDevice) {
+      const exportBlob = await renderFinalCaptureBlob(canvas, {
+        watermark,
+        polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+        createdAt,
+      });
+      if (exportBlob) {
+        const d = new Date(createdAt);
+        const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+        triggerLocalFileDownload(exportBlob, `KIGTTS_${stamp}.jpg`);
+      }
+      showToast(mode === 'POLAROID' ? '拍立得已存入相册并保存到本地' : '照片已保存并导出到本地');
+    } else {
+      showToast(mode === 'POLAROID' ? '拍立得已存入相册' : '照片已存入相册');
+    }
   }, [
     streamReady,
     playShutterFeedback,
@@ -1192,6 +1158,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     zoom,
     facing,
     persisted.camera.mirrorFront,
+    persisted.camera.autoSaveToDevice,
     effectiveEv,
     proIso,
     filter,
@@ -1709,19 +1676,30 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     {
       id: 'watermark',
       title: '边框水印',
-      value: WATERMARK_OPTIONS.find((w) => w.id === watermark)?.label || '关闭',
+      value: watermarkStyleLabel(watermark),
       icon: 'filter_frames',
       onClick: () => {
-        const idx = WATERMARK_OPTIONS.findIndex((w) => w.id === watermark);
-        const next = WATERMARK_OPTIONS[(idx + 1) % WATERMARK_OPTIONS.length].id;
-        setWatermark(next);
-        updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: next } }));
+        haptic(8);
+        setSettingsPage('watermark');
+      },
+    },
+    {
+      id: 'auto-save',
+      title: '自动保存',
+      value: persisted.camera.autoSaveToDevice ? '开启' : '关闭',
+      icon: 'download',
+      onClick: () => {
+        haptic(8);
+        updatePersisted((p) => ({
+          ...p,
+          camera: { ...p.camera, autoSaveToDevice: !p.camera.autoSaveToDevice },
+        }));
       },
     },
     {
       id: 'import',
       title: '导入照片',
-      value: '相册',
+      value: '从本地相册导入',
       icon: 'add_photo_alternate',
       onClick: () => {
         setSettingsOpen(false);
@@ -1838,17 +1816,45 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             }}
           />
         )}
-        {!cameraError && effect === 'GRAIN' && effectStrength > 0 && (
+        {!cameraError && effect === 'GRAIN' && effectStrength > 0 && liveGrain && (
+          <>
+            <div
+              data-testid="camera-organic-grain-fine"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                opacity: Math.min(0.68, effectStrength * 0.62),
+                mixBlendMode: 'overlay',
+                backgroundImage: `url("${liveGrain.fineUrl}")`,
+                backgroundSize: `${liveGrain.fineSize}px ${liveGrain.fineSize}px`,
+                backgroundRepeat: 'repeat',
+              }}
+            />
+            <div
+              data-testid="camera-organic-grain-coarse"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                opacity: Math.min(0.42, effectStrength * 0.36),
+                mixBlendMode: 'soft-light',
+                backgroundImage: `url("${liveGrain.coarseUrl}")`,
+                backgroundSize: `${liveGrain.coarseSize}px ${liveGrain.coarseSize}px`,
+                backgroundPosition: '73px 119px',
+                backgroundRepeat: 'repeat',
+              }}
+            />
+          </>
+        )}
+        {!cameraError && effect === 'BLOOM' && effectStrength > 0 && (
           <div
             style={{
               position: 'absolute',
               inset: 0,
               pointerEvents: 'none',
-              opacity: effectStrength * 0.26,
-              backgroundImage:
-                'radial-gradient(rgba(255,255,255,0.6) 0.5px, transparent 0.5px), radial-gradient(rgba(0,0,0,0.6) 0.5px, transparent 0.5px)',
-              backgroundSize: '4px 4px',
-              backgroundPosition: '0 0, 2px 2px',
+              mixBlendMode: 'screen',
+              background: `radial-gradient(circle at 50% 45%, rgba(255,248,236,${(effectStrength * 0.24).toFixed(2)}) 0%, rgba(255,245,230,${(effectStrength * 0.08).toFixed(2)}) 65%, transparent 100%)`,
             }}
           />
         )}
@@ -2360,7 +2366,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                             }}
                           >
                             <img
-                              src={filterSwatches[f.id]}
+                              src={lookThumbs.filters[f.id]}
                               alt={f.fallbackName}
                               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                             />
@@ -2405,7 +2411,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                             }}
                           >
                             <img
-                              src={filterSwatches.ORIGINAL}
+                              src={lookThumbs.effects[ef.id]}
                               alt={ef.label}
                               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                             />
@@ -2528,7 +2534,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                           }}
                         >
                           <img
-                            src={filterSwatches[f.id]}
+                            src={lookThumbs.filters[f.id]}
                             alt={f.fallbackName}
                             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                           />
@@ -2576,25 +2582,15 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                           }}
                         >
                           <img
-                            src={filterSwatches.ORIGINAL}
+                            src={lookThumbs.effects[ef.id]}
                             alt={ef.label}
                             style={{
                               width: '100%',
                               height: '100%',
                               objectFit: 'cover',
                               display: 'block',
-                              filter: ef.id === 'BLOOM' ? 'brightness(1.12) saturate(1.2)' : undefined,
                             }}
                           />
-                          {ef.id === 'VIGNETTE' && (
-                            <div
-                              style={{
-                                position: 'absolute',
-                                inset: 0,
-                                background: 'radial-gradient(circle, transparent 32%, rgba(0,0,0,0.72) 100%)',
-                              }}
-                            />
-                          )}
                           <div
                             style={{
                               position: 'absolute',
@@ -3452,50 +3448,101 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               />
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <SymbolIcon name="tune" size={22} />
-              <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>相机设置</span>
-            </div>
-
-            <div className="cam-settings-grid">
-              {settingTiles.map((tile, idx) => {
-                const row = Math.floor(idx / 3);
-                const col = idx % 3;
-                const totalRows = Math.ceil(settingTiles.length / 3);
-                const cornerClasses = [
-                  row === 0 && col === 0 ? 'is-tl' : '',
-                  row === 0 && col === 2 ? 'is-tr' : '',
-                  row === totalRows - 1 && col === 0 ? 'is-bl' : '',
-                  row === totalRows - 1 && col === 2 ? 'is-br' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ');
-                return (
+            {settingsPage === 'watermark' ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <button
-                    key={tile.id}
                     type="button"
-                    className={`cam-setting-tile ${cornerClasses}`}
-                    onClick={tile.onClick}
+                    className="plain-icon-btn"
+                    data-testid="camera-watermark-back"
+                    aria-label="返回相机设置"
+                    style={{ width: 38, height: 38, marginLeft: -6 }}
+                    onClick={() => {
+                      haptic(6);
+                      setSettingsPage('grid');
+                    }}
                   >
-                    <SymbolIcon
-                      name={tile.icon}
-                      size={26}
-                      style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
-                    />
-                    <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', lineHeight: 1.2 }}>{tile.title}</span>
-                    <span
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--md-sys-color-on-surface-variant)',
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {tile.value}
-                    </span>
+                    <SymbolIcon name="arrow_back" size={22} />
                   </button>
-                );
-              })}
-            </div>
+                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>边框水印</span>
+                </div>
+
+                <WatermarkPickerContent
+                  layout="row"
+                  value={watermark}
+                  onChange={(next) => {
+                    haptic(8);
+                    setWatermark(next);
+                    updatePersisted((p) => ({ ...p, camera: { ...p.camera, watermark: next } }));
+                  }}
+                />
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <SymbolIcon name="tune" size={22} />
+                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>相机设置</span>
+                </div>
+
+                <div className="cam-settings-grid">
+                  {settingTiles.map((tile, idx) => {
+                    const isFullRow =
+                      settingTiles.length % 3 === 1 && idx === settingTiles.length - 1;
+                    const row = Math.floor(idx / 3);
+                    const col = idx % 3;
+                    const totalRows = Math.ceil(settingTiles.length / 3);
+                    const cornerClasses = isFullRow
+                      ? 'is-bl is-br'
+                      : [
+                          row === 0 && col === 0 ? 'is-tl' : '',
+                          row === 0 && col === 2 ? 'is-tr' : '',
+                          row === totalRows - 1 && col === 0 ? 'is-bl' : '',
+                          row === totalRows - 1 && col === 2 ? 'is-br' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ');
+                    return (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        data-testid={`cam-setting-tile-${tile.id}`}
+                        className={`cam-setting-tile ${cornerClasses}`}
+                        style={
+                          isFullRow
+                            ? {
+                                gridColumn: '1 / -1',
+                                flexDirection: 'row',
+                                justifyContent: 'center',
+                                gap: 10,
+                                padding: '13px 16px',
+                              }
+                            : undefined
+                        }
+                        onClick={tile.onClick}
+                      >
+                        <SymbolIcon
+                          name={tile.icon}
+                          size={isFullRow ? 22 : 26}
+                          style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
+                        />
+                        <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', lineHeight: 1.2 }}>
+                          {tile.title}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            color: 'var(--md-sys-color-on-surface-variant)',
+                            lineHeight: 1.2,
+                          }}
+                        >
+                          {tile.value}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
