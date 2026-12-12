@@ -4,7 +4,9 @@ import 'material-icons/iconfont/filled.css';
 import './styles/theme.css';
 import { App } from './App';
 import { initPwaInstallListener } from './utils/pwaInstall';
+import { initIconFontReadiness } from './utils/iconFontReady';
 
+initIconFontReadiness();
 initPwaInstallListener();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

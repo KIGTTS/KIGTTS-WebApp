@@ -205,6 +205,7 @@ select:focus-visible,
 
 /* Official Google Material Icons Filled (matching Jetpack Compose Icons.Default.*) */
 .m-icon {
+  position: relative;
   font-family: 'Material Icons';
   font-weight: normal;
   font-style: normal;
@@ -217,6 +218,7 @@ select:focus-visible,
   white-space: nowrap;
   word-wrap: normal;
   direction: ltr;
+  overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -227,6 +229,7 @@ select:focus-visible,
 
 /* Material Symbols Rounded icon font (used for category symbol presets & symbol-only glyphs) */
 .m-symbol {
+  position: relative;
   font-family: 'Material Symbols Rounded';
   font-weight: normal;
   font-style: normal;
@@ -244,6 +247,65 @@ select:focus-visible,
   font-variation-settings: 'FILL' 0, 'wght' 450, 'GRAD' 0, 'opsz' 24;
   flex-shrink: 0;
   user-select: none;
+}
+
+/* Progressive squircle placeholder while icon font loads — never flash raw English ligature text */
+@keyframes iconPlaceholderPulse {
+  0%,
+  100% {
+    opacity: 0.14;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.28;
+    transform: scale(1);
+  }
+}
+
+@keyframes iconGlyphReveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+html:not([data-icon-font-ready='true']) .m-icon,
+html:not([data-symbol-font-ready='true']) .m-symbol {
+  font-size: 0 !important;
+  -webkit-text-fill-color: transparent;
+}
+
+html:not([data-icon-font-ready='true']) .m-icon::before,
+html:not([data-symbol-font-ready='true']) .m-symbol::before {
+  content: '';
+  position: absolute;
+  inset: 16%;
+  border-radius: 36%;
+  background: currentColor;
+  pointer-events: none;
+  animation: iconPlaceholderPulse 1.15s ease-in-out infinite;
+}
+
+html[data-icon-font-reveal='true'] .m-icon,
+html[data-symbol-font-reveal='true'] .m-symbol {
+  animation: iconGlyphReveal 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+[data-ink-screen='true'] .m-icon::before,
+[data-ink-screen='true'] .m-symbol::before,
+[data-reduced-motion='true'] .m-icon::before,
+[data-reduced-motion='true'] .m-symbol::before {
+  animation: none !important;
+  opacity: 0.22;
+}
+
+[data-ink-screen='true'] .m-icon,
+[data-ink-screen='true'] .m-symbol,
+[data-reduced-motion='true'] .m-icon,
+[data-reduced-motion='true'] .m-symbol {
+  animation: none !important;
 }
 
 .m-symbol.is-filled {
@@ -3113,4 +3175,159 @@ html[data-keyboard-open='true'] .app-toast {
 [data-ink-screen='true'] .quick-mode-layer.is-cat-slide-up,
 [data-ink-screen='true'] .quick-mode-layer.is-cat-slide-down {
   animation: none !important;
+}
+
+/* ============================================================================
+ * Modern Android 12–16 / Material 3 Soft Diffused Button Ripple (`ripple()`)
+ * Wide feathered radial bloom + soft pressed state-layer wash + delicate mist
+ * shimmer — zero hard circular rim, pure GPU transform/opacity at 120fps.
+ * ============================================================================ */
+.plain-icon-btn,
+.page-back-btn,
+.elastic-btn,
+.dock-main-pill,
+.cat-tab-btn,
+.setting-item.is-clickable,
+.m3e-seg-btn,
+.m3e-btn,
+.popup-menu-item,
+.quick-editor-group-btn,
+.editable-add-tile {
+  position: relative;
+}
+
+.m3-ripple-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+  background: transparent;
+  transition: background 240ms cubic-bezier(0.2, 0, 0, 1);
+  contain: strict;
+}
+
+.m3-ripple-layer.is-pressing {
+  background: color-mix(in srgb, currentColor 5.5%, transparent);
+  transition: background 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.m3-ripple-wave {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(0.16);
+  transform-origin: center center;
+  will-change: transform, opacity;
+  /* Soft Gaussian-like feathered falloff with ZERO hard circular boundary */
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, currentColor 18%, transparent) 0%,
+    color-mix(in srgb, currentColor 13.5%, transparent) 24%,
+    color-mix(in srgb, currentColor 7.5%, transparent) 48%,
+    color-mix(in srgb, currentColor 2.2%, transparent) 72%,
+    transparent 94%
+  );
+  transition:
+    transform 360ms cubic-bezier(0.12, 0.85, 0.25, 1),
+    opacity 130ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Subtle Android 12–16 luminous sparkle mist inside the feathered cloud */
+.m3-ripple-wave::after {
+  content: '';
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.42;
+  background-image:
+    radial-gradient(circle at 26% 32%, color-mix(in srgb, currentColor 26%, transparent) 0 1.4px, transparent 2.8px),
+    radial-gradient(circle at 68% 28%, color-mix(in srgb, currentColor 22%, transparent) 0 1.2px, transparent 2.6px),
+    radial-gradient(circle at 48% 66%, color-mix(in srgb, currentColor 24%, transparent) 0 1.5px, transparent 3px),
+    radial-gradient(circle at 74% 64%, color-mix(in srgb, currentColor 18%, transparent) 0 1.2px, transparent 2.6px),
+    radial-gradient(circle at 34% 72%, color-mix(in srgb, currentColor 20%, transparent) 0 1.2px, transparent 2.6px),
+    radial-gradient(circle at 58% 44%, color-mix(in srgb, currentColor 22%, transparent) 0 1.3px, transparent 2.8px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 78%);
+  mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 78%);
+  transform: scale(0.88);
+  transition: transform 420ms cubic-bezier(0.12, 0.85, 0.25, 1);
+}
+
+/* Brighter airy luminous sheen on saturated/filled pill controls where currentColor is light */
+.m3e-btn-filled > .m3-ripple-layer.is-pressing,
+.dock-main-pill > .m3-ripple-layer.is-pressing,
+.dock-circle-btn > .m3-ripple-layer.is-pressing,
+.elastic-btn > .m3-ripple-layer.is-pressing {
+  background: color-mix(in srgb, currentColor 7.5%, transparent);
+}
+
+.m3e-btn-filled > .m3-ripple-layer > .m3-ripple-wave,
+.dock-main-pill > .m3-ripple-layer > .m3-ripple-wave,
+.dock-circle-btn > .m3-ripple-layer > .m3-ripple-wave,
+.elastic-btn > .m3-ripple-layer > .m3-ripple-wave {
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, currentColor 24%, transparent) 0%,
+    color-mix(in srgb, currentColor 17.5%, transparent) 26%,
+    color-mix(in srgb, currentColor 9.5%, transparent) 50%,
+    color-mix(in srgb, currentColor 3%, transparent) 74%,
+    transparent 95%
+  );
+}
+
+.m3-ripple-wave.is-entered {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.m3-ripple-wave.is-entered::after {
+  transform: scale(1.06);
+}
+
+.m3-ripple-wave.is-exiting {
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(1.06);
+  transition:
+    transform 380ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 360ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.m3-ripple-wave.is-cancelling {
+  opacity: 0;
+  transition: opacity 170ms ease-out;
+}
+
+[data-ink-screen='true'] .m3-ripple-layer,
+[data-reduced-motion='true'] .m3-ripple-layer {
+  display: none !important;
+}
+
+/* Subtle iOS gravity-sensor unlock pill overlaid on WelcomeMascot only when iOS permission is 'prompt' */
+.mascot-gravity-pill {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: var(--kigtts-weight-medium);
+  color: var(--md-sys-color-on-secondary-container);
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 86%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  transition: transform 160ms var(--kigtts-spring-spatial), opacity 180ms ease;
+}
+
+.mascot-gravity-pill:active {
+  transform: scale(0.95);
 }

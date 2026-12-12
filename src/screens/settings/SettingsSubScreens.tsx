@@ -15,6 +15,7 @@ import {
 } from '../../components/M3Controls';
 import { LogoHorizontal, SymbolIcon } from '../../components/BrandMark';
 import { WelcomeMascot } from '../../components/WelcomeMascot';
+import { usePageActive } from '../../utils/pageNavigationMotion';
 import {
   exportQuickCardsZip,
   inspectQuickCardsZipBytes,
@@ -1267,6 +1268,7 @@ export const BackupRestoreScreen: React.FC = () => {
 export const AboutScreen: React.FC = () => {
   const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
   const { t } = useI18n();
+  const pageActive = usePageActive();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const [doc, setDoc] = useState<{ title: string; content: string } | null>(null);
 
@@ -1347,7 +1349,13 @@ export const AboutScreen: React.FC = () => {
 
       {/* Interactive Mascot Footer matching AboutMascot.kt + OnboardingWelcomeArt.kt */}
       <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0 6px' }}>
-        <WelcomeMascot maxWidth={420} inkScreen={persisted.theme.inkScreen} testId="about-mascot" />
+        <WelcomeMascot
+          maxWidth={420}
+          inkScreen={persisted.theme.inkScreen}
+          reducedMotion={persisted.subtitleAppearance.reducedMotion}
+          active={pageActive}
+          testId="about-mascot"
+        />
       </div>
 
       <ModalDialog

@@ -16,6 +16,7 @@ import { LogoWordmark, SymbolIcon, WelcomeWordmark } from '../../components/Bran
 import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
 import { WelcomeMascot } from '../../components/WelcomeMascot';
 import { registerBackHandler } from '../../utils/backNavigation';
+import { subscribeGravityTilt } from '../../utils/gravitySensor';
 import { usePwaInstall } from '../../utils/pwaInstall';
 
 export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interactive = true }) => {
@@ -87,18 +88,29 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
     completeOnboardingWithPresets(selectedPresets, categories, phrases);
   };
 
-  // Zero-rerender GPU parallax for decorative background flowers
+  // Zero-rerender GPU parallax for decorative background flowers (desktop pointer + mobile gravity sensor)
   useEffect(() => {
     const el = flowersRef.current;
     if (!el || instantMotion || !interactive) return;
+    let hasGravity = false;
     const onMove = (e: MouseEvent) => {
+      if (hasGravity) return;
       const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 14;
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 10;
       el.style.setProperty('--ob-px', `${nx.toFixed(2)}px`);
       el.style.setProperty('--ob-py', `${ny.toFixed(2)}px`);
     };
+    const unsubGravity = subscribeGravityTilt(({ flowerTilt }) => {
+      hasGravity = true;
+      // Match OnboardingFlowers.kt: translationX = 22dp * depth * gravity.x, translationY = 16dp * depth * gravity.y
+      el.style.setProperty('--ob-px', `${(flowerTilt.x * 22).toFixed(2)}px`);
+      el.style.setProperty('--ob-py', `${(flowerTilt.y * 16).toFixed(2)}px`);
+    });
     window.addEventListener('mousemove', onMove, { passive: true });
-    return () => window.removeEventListener('mousemove', onMove);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      unsubGravity();
+    };
   }, [instantMotion, interactive]);
 
   const ctaLabel =
@@ -303,6 +315,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                   <WelcomeMascot
                     maxWidth="min(440px, 63dvh)"
                     inkScreen={persisted.theme.inkScreen}
+                    reducedMotion={persisted.subtitleAppearance.reducedMotion}
                     active={interactive && step === 0}
                     testId="onboarding-welcome-art"
                   />

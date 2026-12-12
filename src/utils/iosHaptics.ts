@@ -136,7 +136,11 @@ export function installIosHapticTriggers(enabled: boolean): () => void {
       if (m.type === 'childList') {
         for (let i = 0; i < m.addedNodes.length; i++) {
           const n = m.addedNodes[i];
-          if (n instanceof Element && !n.hasAttribute(TRIGGER_ATTR)) {
+          if (
+            n instanceof Element &&
+            !n.hasAttribute(TRIGGER_ATTR) &&
+            !n.hasAttribute('data-m3-ripple')
+          ) {
             scheduleScan();
             return;
           }

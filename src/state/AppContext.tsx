@@ -26,6 +26,7 @@ import {
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
 import type { PredictiveReturnHandoff } from '../utils/pageNavigationMotion';
 import { installIosHapticTriggers, isHapticProxyEvent, triggerHapticFeedback } from '../utils/iosHaptics';
+import { installM3Ripples } from '../utils/m3Ripple';
 import { isAndroidDevice, isIosDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
@@ -391,6 +392,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(
     () => installIosHapticTriggers(persisted.feedback.hapticsEnabled),
     [persisted.feedback.hapticsEnabled],
+  );
+
+  // Install modern Android 12–16 / Material 3 soft diffused ripples globally (disabled in ink/reduced-motion)
+  useEffect(
+    () => installM3Ripples(!persisted.theme.inkScreen && !persisted.subtitleAppearance.reducedMotion),
+    [persisted.theme.inkScreen, persisted.subtitleAppearance.reducedMotion],
   );
 
   // Global button/control haptic feedback matching native KIGTTS `feedbackClick` (Android vibration + iOS fallback)

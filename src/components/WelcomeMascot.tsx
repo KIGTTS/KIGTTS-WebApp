@@ -12,10 +12,19 @@ import {
   renderWelcomeMascot,
   Vec2,
 } from './welcomeMascotEngine';
+import {
+  GravityPermissionState,
+  getGravityPermissionState,
+  requestGravityPermission,
+  subscribeGravityPermission,
+  subscribeGravityTilt,
+} from '../utils/gravitySensor';
+import { SymbolIcon } from './BrandMark';
 
 interface WelcomeMascotProps {
   maxWidth?: number | string;
   inkScreen?: boolean;
+  reducedMotion?: boolean;
   active?: boolean;
   className?: string;
   style?: React.CSSProperties;
@@ -26,6 +35,7 @@ interface WelcomeMascotProps {
 export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   maxWidth = 420,
   inkScreen = false,
+  reducedMotion: reducedMotionProp = false,
   active = true,
   className = '',
   style,
@@ -35,7 +45,6 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionRef = useRef<WelcomeMotion>(new WelcomeMotion());
   const tiltRef = useRef<Vec2>({ x: 0, y: 0 });
-  const restingTiltRef = useRef<Vec2 | null>(null);
   const activeMousePointerRef = useRef<number | null>(null);
   const activeTouchPointerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -44,20 +53,25 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   const [visible, setVisible] = useState(true);
   const [appeared, setAppeared] = useState(false);
   const [cursorMode, setCursorMode] = useState<'default' | 'grab' | 'grabbing'>('default');
-  const [reducedMotion, setReducedMotion] = useState(() =>
+  const [gravityPerm, setGravityPerm] = useState<GravityPermissionState>(() => getGravityPermissionState());
+  const [osReducedMotion, setOsReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false,
   );
+  const reducedMotion = reducedMotionProp || osReducedMotion;
 
   // Respect OS reduced-motion preference dynamically
   useEffect(() => {
     if (!window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReducedMotion(mq.matches);
+    const onChange = () => setOsReducedMotion(mq.matches);
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
+
+  // Track iOS/Web motion sensor permission state
+  useEffect(() => subscribeGravityPermission(setGravityPerm), []);
 
   // Load & parse bundled welcome.svg rig once
   useEffect(() => {
@@ -97,27 +111,19 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
     return () => obs.disconnect();
   }, []);
 
-  // Passive device tilt sensing on mobile (no permission popup; matches rememberOnboardingTilt)
+  // Cross-platform gravity tilt sensing (Android devicemotion + iOS permission-gated gravity)
+  // Mirrors native Android `rememberOnboardingTilt` (`OnboardingFlowers.kt`) & `AboutMascot.kt`.
   useEffect(() => {
-    if (inkScreen || reducedMotion || !visible || !active) return;
-    const onOrient = (e: DeviceOrientationEvent) => {
-      if (e.gamma == null || e.beta == null) return;
-      const sx = Math.max(-1, Math.min(1, e.gamma / 45));
-      const sy = Math.max(-1, Math.min(1, (e.beta - 45) / 45));
-      if (!restingTiltRef.current) {
-        restingTiltRef.current = { x: sx, y: sy };
-      }
-      const rest = restingTiltRef.current;
-      tiltRef.current = {
-        x: Math.max(-1, Math.min(1, sx - rest.x)),
-        y: Math.max(-1, Math.min(1, sy - rest.y)),
-      };
-    };
-    window.addEventListener('deviceorientation', onOrient, { passive: true });
-    return () => {
-      window.removeEventListener('deviceorientation', onOrient);
+    if (inkScreen || reducedMotion || !visible || !active) {
       tiltRef.current = { x: 0, y: 0 };
-      restingTiltRef.current = null;
+      return;
+    }
+    const unsub = subscribeGravityTilt(({ characterTilt }) => {
+      tiltRef.current = characterTilt;
+    });
+    return () => {
+      unsub();
+      tiltRef.current = { x: 0, y: 0 };
     };
   }, [inkScreen, reducedMotion, visible, active]);
 
@@ -349,6 +355,12 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
         role="img"
         aria-label="KIGTTS 兔耳少女动态立绘"
         data-allow-drag-scroll="true"
+        onClick={() => {
+          // On iOS 13–27, tapping the mascot seamlessly unlocks gravity sensing in a direct user gesture
+          if (gravityPerm === 'prompt' && !inkScreen && !reducedMotion) {
+            void requestGravityPermission();
+          }
+        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
@@ -362,6 +374,20 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
           cursor: cursorMode,
         }}
       />
+      {gravityPerm === 'prompt' && !inkScreen && !reducedMotion && visible && active && (
+        <button
+          type="button"
+          data-testid="mascot-gravity-btn"
+          className="mascot-gravity-pill"
+          onClick={(e) => {
+            e.stopPropagation();
+            void requestGravityPermission();
+          }}
+        >
+          <SymbolIcon name="screen_rotation" size={14} />
+          <span>开启重力感应</span>
+        </button>
+      )}
     </div>
   );
 };
