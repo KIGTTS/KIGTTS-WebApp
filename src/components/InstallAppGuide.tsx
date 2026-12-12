@@ -175,7 +175,7 @@ export const InstallAppGuideDialog: React.FC<{
           }}
         />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15.5, fontWeight: 700 }}>KIGTTS</div>
+          <div style={{ fontSize: 15.5, fontWeight: 'var(--kigtts-weight-bold)' }}>KIGTTS</div>
           <div style={{ fontSize: 12.5, color: 'var(--md-sys-color-on-surface-variant)', marginTop: 2 }}>
             {pwa.isStandalone ? '当前已作为独立桌面应用运行' : '添加到主屏幕后可全屏显示、支持离线打开'}
           </div>
@@ -268,7 +268,7 @@ export const InstallAppGuideDialog: React.FC<{
               <SymbolIcon name={st.icon} size={19} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 14, fontWeight: 600 }}>
+              <div style={{ fontSize: 14, fontWeight: 'var(--kigtts-weight-semibold)' }}>
                 {st.num}. {st.title}
               </div>
               <div

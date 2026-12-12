@@ -25,7 +25,7 @@ import {
 } from '../theme/colorEngine';
 import { dispatchCustomBackHandler, markBackHandled, wasBackRecentlyHandled } from '../utils/backNavigation';
 import type { PredictiveReturnHandoff } from '../utils/pageNavigationMotion';
-import { isHapticProxyEvent, triggerHapticFeedback } from '../utils/iosHaptics';
+import { installIosHapticTriggers, isHapticProxyEvent, triggerHapticFeedback } from '../utils/iosHaptics';
 import { isAndroidDevice, isIosDevice } from '../utils/iosViewportFix';
 import {
   blobToDataUrl,
@@ -296,7 +296,9 @@ export interface AppContextValue {
   toggleListening: (mode?: 'captions' | 'subtitle') => void;
   stopListening: () => void;
   clearTranscript: () => void;
-  // Theme background image URL
+  // Theme background image URL & effective theme (includes temporary LED dark override)
+  effectiveTheme: ThemeSettings;
+  ledDarkOverride: boolean;
   backgroundUrl: string | null;
   systemDark: boolean;
   // Toast & haptics
@@ -385,11 +387,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [persisted.feedback.hapticsEnabled],
   );
 
-  // Global button/control haptic feedback matching native KIGTTS `feedbackClick` across iOS Taptic Engine & Android
+  // Install iOS 17.4–27 real-tap switch haptic overlays on interactive buttons/controls
+  useEffect(
+    () => installIosHapticTriggers(persisted.feedback.hapticsEnabled),
+    [persisted.feedback.hapticsEnabled],
+  );
+
+  // Global button/control haptic feedback matching native KIGTTS `feedbackClick` (Android vibration + iOS fallback)
   useEffect(() => {
     if (!persisted.feedback.hapticsEnabled) return;
+    if (isIosDevice()) return; // iOS uses real-tap `<label><input switch></label>` overlays from installIosHapticTriggers
     const INTERACTIVE_SELECTOR =
-      'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="switch"], [role="radio"], [role="tab"]';
+      'button:not(:disabled), [role="button"]:not([aria-disabled="true"]), [role="switch"], [role="radio"], [role="tab"], [data-haptic-tap="true"]';
     const onInteractiveClick = (e: MouseEvent) => {
       if (!e.isTrusted) return;
       if (isHapticProxyEvent(e.target)) return;
@@ -482,21 +491,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [persisted.customFonts]);
 
+  // Native KIGTTS 1.0.2 LED temporary dark theme (`NativeLedAppearanceTest.kt:42`):
+  // When LED mode is active on Home (and inkScreen is off, no media card open), temporarily
+  // switch to pure-black dark mode with dimmed backdrop without mutating saved user theme settings.
+  const ledDarkOverride =
+    persisted.led.enabled &&
+    !persisted.theme.inkScreen &&
+    activeMedia === null &&
+    destination.name === 'home';
+
+  const effectiveTheme = useMemo<ThemeSettings>(
+    () =>
+      ledDarkOverride
+        ? { ...persisted.theme, mode: 'DARK', deeperDark: true, backgroundDim: 1 }
+        : persisted.theme,
+    [ledDarkOverride, persisted.theme],
+  );
+
   // Resolve and apply Material 3 Expressive theme synchronously before paint & child effects
   useLayoutEffect(() => {
-    const palette = resolvePalette(persisted.theme, systemDark);
+    const palette = resolvePalette(effectiveTheme, systemDark);
     const customFont =
-      persisted.theme.fontFamily !== 'system'
-        ? persisted.customFonts.find((f) => f.id === persisted.theme.fontFamily)?.family ||
-          persisted.theme.fontFamily
+      effectiveTheme.fontFamily !== 'system'
+        ? persisted.customFonts.find((f) => f.id === effectiveTheme.fontFamily)?.family ||
+          effectiveTheme.fontFamily
         : undefined;
     applyThemeToDocument(
-      persisted.theme,
+      effectiveTheme,
       palette,
       persisted.subtitleAppearance.reducedMotion,
       customFont ? `"${customFont}"` : undefined,
     );
-  }, [persisted.theme, persisted.subtitleAppearance.reducedMotion, persisted.customFonts, systemDark]);
+  }, [effectiveTheme, persisted.subtitleAppearance.reducedMotion, persisted.customFonts, systemDark]);
 
   // Load background image URL from IndexedDB
   useEffect(() => {
@@ -988,6 +1014,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleListening,
       stopListening,
       clearTranscript,
+      effectiveTheme,
+      ledDarkOverride,
       backgroundUrl,
       systemDark,
       toastMessage,
@@ -1034,6 +1062,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleListening,
       stopListening,
       clearTranscript,
+      effectiveTheme,
+      ledDarkOverride,
       backgroundUrl,
       systemDark,
       toastMessage,

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { saveMediaBlob, useApp } from '../../state/AppContext';
 import { buildLocalizedPresets, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
-import type { CameraAspect, GestureShapeId, PhotoFilterId, WatermarkStyle } from '../../types/app';
+import type { CameraAspect, CategoryItem, GestureShapeId, PhotoFilterId, QuickPhrase, WatermarkStyle } from '../../types/app';
+import { hexLuminance } from '../../theme/colorEngine';
 import { PHOTO_FILTERS } from '../../data/presets';
 import {
   DetentSlider,
@@ -388,17 +389,308 @@ export const FeedbackSettingsScreen: React.FC = () => {
   );
 };
 
-const GESTURE_SHAPES: { id: GestureShapeId; label: string }[] = [
-  { id: 'm_shape', label: 'M 形' },
-  { id: 'w_shape', label: 'W 形' },
-  { id: 'z_shape', label: 'Z 形' },
-  { id: 'lightning', label: '闪电' },
+const GESTURE_SHAPES: { id: GestureShapeId; label: string; icon: string }[] = [
+  { id: 'm_shape', label: 'M 形', icon: 'show_chart' },
+  { id: 'w_shape', label: 'W 形', icon: 'ssid_chart' },
+  { id: 'z_shape', label: 'Z 形', icon: 'timeline' },
+  { id: 'lightning', label: '闪电', icon: 'bolt' },
 ];
+
+/**
+ * Custom self-drawn Quick Text Selector Dialog matching native KIGTTS 1.0.2
+ * `QuickTextSelectorDialog.kt` + `QuickTextSelectorContent.kt`.
+ */
+const QuickTextSelectorDialog: React.FC<{
+  open: boolean;
+  title: string;
+  categories: CategoryItem[];
+  phrases: QuickPhrase[];
+  selectedId: string;
+  ink: boolean;
+  onSelect: (phraseId: string) => void;
+  onClose: () => void;
+}> = ({ open, title, categories, phrases, selectedId, ink, onSelect, onClose }) => {
+  const groups = useMemo(() => {
+    const names = Array.from(
+      new Set([...categories.map((c) => c.name), ...phrases.map((p) => p.category)]),
+    ).filter(Boolean);
+    return names.length > 0 ? names : [''];
+  }, [categories, phrases]);
+
+  const iconMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.name, nativeIconToSymbol(c.icon));
+    }
+    return map;
+  }, [categories]);
+
+  const [draftId, setDraftId] = useState(selectedId);
+  const [activeGroup, setActiveGroup] = useState(groups[0] || '');
+  const swipeRef = useRef<{ startX: number; startY: number } | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraftId(selectedId);
+    const matched = phrases.find((p) => p.id === selectedId);
+    setActiveGroup(matched?.category || groups[0] || '');
+  }, [open, selectedId, phrases, groups]);
+
+  const visibleItems = useMemo(
+    () => phrases.filter((p) => (activeGroup ? p.category === activeGroup : true)),
+    [phrases, activeGroup],
+  );
+
+  const stepGroup = (delta: number) => {
+    const idx = groups.indexOf(activeGroup);
+    const nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < groups.length) {
+      setActiveGroup(groups[nextIdx]);
+    }
+  };
+
+  return (
+    <ModalDialog
+      open={open}
+      title={title}
+      onClose={onClose}
+      actions={
+        <>
+          {selectedId && (
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-text"
+              style={{ marginRight: 'auto', color: 'var(--md-sys-color-error)' }}
+              onClick={() => {
+                onSelect('');
+                onClose();
+              }}
+            >
+              取消绑定
+            </button>
+          )}
+          <button type="button" className="m3e-btn m3e-btn-text" onClick={onClose}>
+            取消
+          </button>
+          <button
+            type="button"
+            className="m3e-btn m3e-btn-filled"
+            disabled={!draftId}
+            onClick={() => {
+              onSelect(draftId);
+              onClose();
+            }}
+          >
+            选择
+          </button>
+        </>
+      }
+    >
+      <div
+        data-testid="quick-text-selector-dialog"
+        style={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 260, maxHeight: '56dvh' }}
+      >
+        {/* Horizontal elastic category tabs */}
+        {groups.some(Boolean) && (
+          <div
+            data-testid="selector-tabs"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              overflowX: 'auto',
+              scrollbarWidth: 'none',
+              paddingBottom: 2,
+              flexShrink: 0,
+            }}
+          >
+            {groups.map((group, idx) => {
+              const active = group === activeGroup;
+              const isFirst = idx === 0;
+              const isLast = idx === groups.length - 1;
+              return (
+                <button
+                  key={group}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setActiveGroup(group)}
+                  className={`cat-tab-btn ${active ? 'is-active' : ''}`}
+                  style={{
+                    borderRadius: active
+                      ? '999px'
+                      : `${isFirst ? 14 : 6}px ${isLast ? 14 : 6}px ${isLast ? 14 : 6}px ${isFirst ? 14 : 6}px`,
+                    flexShrink: 0,
+                  }}
+                >
+                  <SymbolIcon name={iconMap.get(group) || 'folder'} size={15} />
+                  <span>{group}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 2-Column selectable phrase card grid (supports horizontal swipe between groups) */}
+        <div
+          data-testid="selector-grid"
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            swipeRef.current = { startX: e.touches[0].clientX, startY: e.touches[0].clientY };
+          }}
+          onTouchEnd={(e) => {
+            const st = swipeRef.current;
+            swipeRef.current = null;
+            if (!st || e.changedTouches.length === 0) return;
+            const dx = e.changedTouches[0].clientX - st.startX;
+            const dy = e.changedTouches[0].clientY - st.startY;
+            if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+              stepGroup(dx < 0 ? 1 : -1);
+            }
+          }}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+            paddingRight: 2,
+          }}
+        >
+          {visibleItems.length === 0 ? (
+            <div
+              style={{
+                height: 180,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                color: 'var(--md-sys-color-on-surface-variant)',
+                fontSize: 13.5,
+              }}
+            >
+              <SymbolIcon name="text_fields" size={28} />
+              <span>{activeGroup ? '这个分组还没有快捷文本' : '还没有快捷文本'}</span>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 6,
+                paddingBottom: 4,
+              }}
+            >
+              {visibleItems.map((ph) => {
+                const selected = draftId === ph.id;
+                const customBg = !ink && ph.colorMode === 'CUSTOM' ? ph.color : undefined;
+                const customFg = customBg
+                  ? hexLuminance(customBg) > 0.42
+                    ? '#1A1C1C'
+                    : '#FFFFFF'
+                  : undefined;
+                const titleTrim = ph.title.trim();
+                const textTrim = ph.text.trim();
+                const showTwo = titleTrim.length > 0 && textTrim.length > 0 && titleTrim !== textTrim;
+                return (
+                  <button
+                    key={ph.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    data-testid={`selector-phrase-${ph.id}`}
+                    onClick={() => setDraftId(ph.id)}
+                    style={{
+                      position: 'relative',
+                      minHeight: 78,
+                      padding: '10px 30px 10px 12px',
+                      borderRadius: 'var(--kigtts-corner-small)',
+                      background: customBg || 'var(--md-sys-color-surface-container-low)',
+                      color: customFg || 'var(--md-sys-color-on-surface)',
+                      border: selected
+                        ? '2px solid var(--md-sys-color-primary)'
+                        : ink
+                          ? '1.5px solid var(--md-sys-color-on-surface)'
+                          : '1.5px solid transparent',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'center',
+                      alignItems: 'flex-start',
+                      textAlign: 'left',
+                      gap: 3,
+                      overflow: 'hidden',
+                      transition: 'border-color 140ms ease, transform 120ms ease',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 'var(--kigtts-weight-semibold)',
+                        lineHeight: 1.28,
+                        width: '100%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        display: '-webkit-box',
+                        WebkitLineClamp: showTwo ? 1 : 2,
+                        WebkitBoxOrient: 'vertical',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {titleTrim || textTrim || '空卡片'}
+                    </div>
+                    {showTwo && (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          opacity: 0.72,
+                          lineHeight: 1.25,
+                          width: '100%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {textTrim}
+                      </div>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        right: 8,
+                        width: 20,
+                        height: 20,
+                        borderRadius: '50%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        border: selected
+                          ? 'none'
+                          : '1.5px solid color-mix(in srgb, currentColor 42%, transparent)',
+                        background: selected ? 'var(--md-sys-color-primary)' : 'transparent',
+                        color: selected ? 'var(--md-sys-color-on-primary)' : 'currentColor',
+                      }}
+                    >
+                      {selected && <SymbolIcon name="check" size={14} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </ModalDialog>
+  );
+};
 
 export const QuickActionsScreen: React.FC = () => {
   const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const qa = persisted.quickActions;
+  const [pickingGesture, setPickingGesture] = useState<GestureShapeId | null>(null);
+
+  const activeGestureMeta = GESTURE_SHAPES.find((g) => g.id === pickingGesture) ?? null;
 
   return (
     <PageScaffold title="快捷操作" onBack={navigateBack} hasBackdrop={hasBackdrop}>
@@ -413,40 +705,50 @@ export const QuickActionsScreen: React.FC = () => {
           }
         />
         {qa.gesturesEnabled &&
-          GESTURE_SHAPES.map((g, idx) => (
-            <SettingItem
-              key={g.id}
-              title={g.label}
-              position={idx === GESTURE_SHAPES.length - 1 ? 'LAST' : 'MIDDLE'}
-            >
-              <select
-                className="m3e-select"
-                value={qa.gestureBindings[g.id] || ''}
-                onChange={(e) =>
-                  updatePersisted((p) => ({
-                    ...p,
-                    quickActions: {
-                      ...p.quickActions,
-                      gestureBindings: { ...p.quickActions.gestureBindings, [g.id]: e.target.value },
-                    },
-                  }))
-                }
-              >
-                <option value="">未绑定</option>
-                {persisted.phrases.map((ph) => (
-                  <option key={ph.id} value={ph.id}>
-                    [{ph.category}] {ph.title || ph.text.slice(0, 18)}
-                  </option>
-                ))}
-              </select>
-            </SettingItem>
-          ))}
+          GESTURE_SHAPES.map((g, idx) => {
+            const boundId = qa.gestureBindings[g.id] || '';
+            const boundPhrase = persisted.phrases.find((ph) => ph.id === boundId);
+            const summary = boundPhrase
+              ? `[${boundPhrase.category}] ${boundPhrase.title || boundPhrase.text.slice(0, 18)}`
+              : '未绑定（点击选择快捷文本）';
+            return (
+              <SettingItem
+                key={g.id}
+                title={g.label}
+                summary={summary}
+                icon={g.icon}
+                position={idx === GESTURE_SHAPES.length - 1 ? 'LAST' : 'MIDDLE'}
+                onClick={() => setPickingGesture(g.id)}
+                trailing={<SymbolIcon name="chevron_right" size={20} />}
+              />
+            );
+          })}
       </SettingsGroup>
 
       <SettingsGroup title="快捷键" hasBackdrop={hasBackdrop}>
         <SettingItem title="相机快门" summary="Space" icon="keyboard" position="FIRST" />
         <SettingItem title="退出全屏 / 编辑" summary="Esc" icon="keyboard_return" position="LAST" />
       </SettingsGroup>
+
+      <QuickTextSelectorDialog
+        open={pickingGesture !== null}
+        title={activeGestureMeta ? `为「${activeGestureMeta.label}」选择快捷文本` : '选择快捷文本'}
+        categories={persisted.categories}
+        phrases={persisted.phrases}
+        selectedId={pickingGesture ? qa.gestureBindings[pickingGesture] || '' : ''}
+        ink={persisted.theme.inkScreen}
+        onSelect={(phraseId) => {
+          if (!pickingGesture) return;
+          updatePersisted((p) => ({
+            ...p,
+            quickActions: {
+              ...p.quickActions,
+              gestureBindings: { ...p.quickActions.gestureBindings, [pickingGesture]: phraseId },
+            },
+          }));
+        }}
+        onClose={() => setPickingGesture(null)}
+      />
     </PageScaffold>
   );
 };
@@ -737,7 +1039,7 @@ export const BackupRestoreScreen: React.FC = () => {
                 />
                 <SymbolIcon name={cat.icon} size={20} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{cat.name}</div>
+                  <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{cat.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
                     {count} 张卡片
                   </div>
@@ -811,7 +1113,7 @@ export const BackupRestoreScreen: React.FC = () => {
                   />
                   <SymbolIcon name={nativeIconToSymbol(g.icon)} size={20} />
                   <div style={{ flex: 1 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14 }}>{g.name}</div>
+                    <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{g.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
                       {count} 张卡片
                     </div>
@@ -871,7 +1173,7 @@ export const BackupRestoreScreen: React.FC = () => {
                 />
                 <SymbolIcon name={g.icon} size={20} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{g.name} ({g.phrases.length})</div>
+                  <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{g.name} ({g.phrases.length})</div>
                   <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
                     {g.phrases.slice(0, 3).map((p) => p.title).join(' · ')}
                   </div>
@@ -909,7 +1211,7 @@ export const AboutScreen: React.FC = () => {
         <div style={{ fontSize: 14.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
           {t('about.tagline', undefined, '娃娃们的随身对白框')}
         </div>
-        <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--md-sys-color-primary)' }}>
+        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-bold)', color: 'var(--md-sys-color-primary)' }}>
           1.0.2 Web Edition
         </div>
       </div>

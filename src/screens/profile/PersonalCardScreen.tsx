@@ -503,7 +503,7 @@ export const QrCanvas: React.FC<{
           justifyContent: 'center',
           color: palette.ink,
           fontSize: 12,
-          fontWeight: 500,
+          fontWeight: 'var(--kigtts-weight-medium)',
         }}
       >
         二维码
@@ -701,7 +701,7 @@ export const PersonalCardHero: React.FC<{
               alignItems: 'center',
               gap: 6,
               fontSize: 13,
-              fontWeight: 500,
+              fontWeight: 'var(--kigtts-weight-medium)',
             }}
           >
             <SymbolIcon name="contact_page" size={18} />
@@ -757,7 +757,7 @@ export const PersonalCardHero: React.FC<{
               alignItems: 'center',
               gap: 6,
               fontSize: 13,
-              fontWeight: 500,
+              fontWeight: 'var(--kigtts-weight-medium)',
             }}
           >
             <SymbolIcon name="wallpaper" size={18} />
@@ -782,7 +782,7 @@ export const PersonalCardHero: React.FC<{
                 alignItems: 'center',
                 gap: 6,
                 fontSize: 13,
-                fontWeight: 500,
+                fontWeight: 'var(--kigtts-weight-medium)',
               }}
             >
               <SymbolIcon name="share" size={18} />
@@ -823,7 +823,7 @@ export const PersonalCardHero: React.FC<{
           <div
             style={{
               fontSize: 22,
-              fontWeight: 600,
+              fontWeight: 'var(--kigtts-weight-semibold)',
               lineHeight: 1.25,
               textShadow: isLightSolid ? 'none' : '0 1.5px 4px rgba(0,0,0,0.5)',
               display: 'flex',
@@ -1227,7 +1227,7 @@ export const ProfileTileBoardView: React.FC<{
                             padding: '0 8px',
                             color: qrPalette?.ink,
                             fontSize: 14,
-                            fontWeight: 600,
+                            fontWeight: 'var(--kigtts-weight-semibold)',
                             lineHeight: 1.3,
                             overflow: 'hidden',
                             display: '-webkit-box',
@@ -1257,7 +1257,7 @@ export const ProfileTileBoardView: React.FC<{
                             textAlign: 'center',
                             color: qrPalette?.ink,
                             fontSize: 14,
-                            fontWeight: 600,
+                            fontWeight: 'var(--kigtts-weight-semibold)',
                             lineHeight: 1.3,
                             overflow: 'hidden',
                           }}
@@ -1296,7 +1296,7 @@ export const ProfileTileBoardView: React.FC<{
                     <div
                       style={{
                         fontSize: 16,
-                        fontWeight: 600,
+                        fontWeight: 'var(--kigtts-weight-semibold)',
                         lineHeight: 1.3,
                         color: 'var(--md-sys-color-on-surface)',
                         overflow: 'hidden',
@@ -1325,7 +1325,7 @@ export const ProfileTileBoardView: React.FC<{
                         <span
                           style={{
                             fontSize: 16,
-                            fontWeight: 600,
+                            fontWeight: 'var(--kigtts-weight-semibold)',
                             color: 'var(--md-sys-color-on-surface)',
                             maxWidth: '56%',
                             overflow: 'hidden',
@@ -1354,7 +1354,7 @@ export const ProfileTileBoardView: React.FC<{
                     <div
                       style={{
                         fontSize: 21,
-                        fontWeight: 600,
+                        fontWeight: 'var(--kigtts-weight-semibold)',
                         lineHeight: 1.25,
                         color: 'var(--md-sys-color-on-surface)',
                         overflow: 'hidden',
@@ -1401,7 +1401,7 @@ export const ProfileTileBoardView: React.FC<{
                         <div
                           style={{
                             fontSize: 14,
-                            fontWeight: 600,
+                            fontWeight: 'var(--kigtts-weight-semibold)',
                             lineHeight: 1.3,
                             color: 'var(--md-sys-color-on-surface)',
                             overflow: 'hidden',
@@ -1446,7 +1446,7 @@ export const ProfileTileBoardView: React.FC<{
                       <div
                         style={{
                           fontSize: 14,
-                          fontWeight: 600,
+                          fontWeight: 'var(--kigtts-weight-semibold)',
                           lineHeight: 1.3,
                           color: 'var(--md-sys-color-on-surface)',
                           overflow: 'hidden',
@@ -1670,7 +1670,7 @@ export const ContactDetailDialog: React.FC<{
         <div style={{ padding: 12, borderRadius: 20, background: '#FFFFFF' }}>
           <QrCanvas content={contact.qrContent || contact.value} size={184} styleMode="INK" keepLight />
         </div>
-        <div style={{ fontSize: 15.5, fontWeight: 600, wordBreak: 'break-all', textAlign: 'center' }}>
+        <div style={{ fontSize: 15.5, fontWeight: 'var(--kigtts-weight-semibold)', wordBreak: 'break-all', textAlign: 'center' }}>
           {contact.value}
         </div>
       </div>
@@ -1883,7 +1883,7 @@ export const PersonalCardScreen: React.FC = () => {
           }}
         >
           <SymbolIcon name="badge" size={48} style={{ color: 'var(--md-sys-color-primary)' }} />
-          <div style={{ fontSize: 17, fontWeight: 600 }}>还没有个人名片</div>
+          <div style={{ fontSize: 17, fontWeight: 'var(--kigtts-weight-semibold)' }}>还没有个人名片</div>
           <div style={{ fontSize: 13.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
             新建名片，或导入离线网页 / 名片长图
           </div>
@@ -1931,7 +1931,7 @@ export const PersonalCardScreen: React.FC = () => {
                     background: 'var(--md-sys-color-secondary-container)',
                     color: 'var(--md-sys-color-on-secondary-container)',
                     fontSize: 13,
-                    fontWeight: 500,
+                    fontWeight: 'var(--kigtts-weight-medium)',
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
@@ -2073,7 +2073,7 @@ export const PersonalCardScreen: React.FC = () => {
               )}
             </div>
 
-            <div style={{ fontSize: 13, fontWeight: 600 }}>头像框形状</div>
+            <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>头像框形状</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {AVATAR_FRAMES.map((fr) => {
                 const active = (draft.avatarFrame || 'circle') === fr.id;
@@ -2115,7 +2115,7 @@ export const PersonalCardScreen: React.FC = () => {
             />
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600 }}>社媒与联系方式</span>
+              <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>社媒与联系方式</span>
               <button
                 type="button"
                 className="m3e-btn m3e-btn-text"
@@ -2299,7 +2299,7 @@ export const PersonalCardScreen: React.FC = () => {
       >
         {tileDraft && (
           <>
-            <label style={{ fontSize: 13, fontWeight: 600 }}>磁贴类型</label>
+            <label style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>磁贴类型</label>
             <select
               className="m3e-select"
               value={tileDraft.kind}

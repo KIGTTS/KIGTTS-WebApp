@@ -291,7 +291,7 @@ const CameraTickRuler: React.FC<{
             top: '50%',
             transform: 'translateY(-50%) rotate(-90deg)',
             fontSize: 10.5,
-            fontWeight: 700,
+            fontWeight: 'var(--kigtts-weight-bold)',
             color: 'var(--md-sys-color-primary)',
             whiteSpace: 'nowrap',
             pointerEvents: 'none',
@@ -371,7 +371,7 @@ const CameraTickRuler: React.FC<{
       <div
         style={{
           fontSize: 11.5,
-          fontWeight: 700,
+          fontWeight: 'var(--kigtts-weight-bold)',
           color: 'var(--md-sys-color-primary)',
           lineHeight: 1,
           marginBottom: 4,
@@ -1975,7 +1975,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               background: 'rgba(0,0,0,0.52)',
               color: '#fff',
               fontSize: 13,
-              fontWeight: 600,
+              fontWeight: 'var(--kigtts-weight-semibold)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
@@ -2009,7 +2009,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               background: 'rgba(0,0,0,0.55)',
               color: '#FFD54F',
               fontSize: 12,
-              fontWeight: 600,
+              fontWeight: 'var(--kigtts-weight-semibold)',
               display: 'inline-flex',
               alignItems: 'center',
               gap: 4,
@@ -2135,7 +2135,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                         background: 'rgba(0,0,0,0.62)',
                         color: '#FFD54F',
                         fontSize: 10.5,
-                        fontWeight: 700,
+                        fontWeight: 'var(--kigtts-weight-bold)',
                         whiteSpace: 'nowrap',
                         pointerEvents: 'none',
                       }}
@@ -2377,7 +2377,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                                 padding: '0 7px 5px',
                               }}
                             >
-                              <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500 }}>
+                              <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
                                 {f.fallbackName}
                               </span>
                             </div>
@@ -2545,7 +2545,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                               padding: '0 7px 5px',
                             }}
                           >
-                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500, lineHeight: 1.2 }}>
+                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)', lineHeight: 1.2 }}>
                               {f.fallbackName}
                             </span>
                           </div>
@@ -2606,7 +2606,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                               textAlign: 'left',
                             }}
                           >
-                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 500 }}>
+                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
                               {selected && ef.id !== 'NONE' ? `• ${ef.label}` : ef.label}
                             </span>
                           </div>
@@ -2892,7 +2892,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                       background: selected ? 'var(--md-sys-color-surface-container-highest)' : 'transparent',
                       color: selected ? 'var(--md-sys-color-primary)' : 'var(--md-sys-color-on-surface)',
                       fontSize: 13,
-                      fontWeight: 600,
+                      fontWeight: 'var(--kigtts-weight-semibold)',
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -2974,7 +2974,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 <span
                   style={{
                     fontSize: vertical ? 11.5 : 13,
-                    fontWeight: 600,
+                    fontWeight: 'var(--kigtts-weight-semibold)',
                     lineHeight: 1.2,
                     maxWidth: '100%',
                     overflow: 'hidden',
@@ -3060,7 +3060,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               left: '50%',
               transform: 'translateX(-50%)',
               fontSize: 13.5,
-              fontWeight: 600,
+              fontWeight: 'var(--kigtts-weight-semibold)',
               color: modeInkIdle,
               display: 'inline-flex',
               alignItems: 'center',
@@ -3157,7 +3157,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                         style={{
                           transform: 'rotate(-90deg)',
                           fontSize: 14,
-                          fontWeight: active ? 700 : 500,
+                          fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
                           whiteSpace: 'nowrap',
                           display: 'inline-block',
                           pointerEvents: 'none',
@@ -3242,7 +3242,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                         height: 40,
                         flexShrink: 0,
                         fontSize: 14,
-                        fontWeight: active ? 700 : 500,
+                        fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
                         color: active ? modeInkActive : modeInkIdle,
                         display: 'inline-flex',
                         alignItems: 'center',
@@ -3454,7 +3454,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <SymbolIcon name="tune" size={22} />
-              <span style={{ fontSize: 20, fontWeight: 600 }}>相机设置</span>
+              <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>相机设置</span>
             </div>
 
             <div className="cam-settings-grid">
@@ -3482,7 +3482,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                       size={26}
                       style={{ color: 'var(--md-sys-color-on-surface-variant)' }}
                     />
-                    <span style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2 }}>{tile.title}</span>
+                    <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', lineHeight: 1.2 }}>{tile.title}</span>
                     <span
                       style={{
                         fontSize: 12,

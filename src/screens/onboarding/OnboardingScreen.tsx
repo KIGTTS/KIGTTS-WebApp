@@ -246,7 +246,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             >
               <div style={{ minHeight: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  <h1 style={{ margin: 0, fontSize: 32, fontWeight: 500, letterSpacing: -0.4 }}>
+                  <h1 style={{ margin: 0, fontSize: 32, fontWeight: 'var(--kigtts-weight-medium)', letterSpacing: -0.4 }}>
                     {t('onboarding.welcome.title', undefined, '欢迎使用')}
                   </h1>
                   <WelcomeWordmark />
@@ -277,7 +277,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                           background: 'transparent',
                           color: 'inherit',
                           fontSize: 14,
-                          fontWeight: 500,
+                          fontWeight: 'var(--kigtts-weight-medium)',
                           outline: 'none',
                           cursor: 'pointer',
                         }}
@@ -321,7 +321,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500 }}>
+                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 'var(--kigtts-weight-medium)' }}>
                     {t('onboarding.appearance.title', undefined, '选个喜欢的外观')}
                   </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
@@ -447,7 +447,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500 }}>
+                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 'var(--kigtts-weight-medium)' }}>
                     {t('onboarding.presets.title', undefined, '挑选常用的快捷短语')}
                   </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
@@ -525,7 +525,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 500 }}>准备就绪</h2>
+                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 'var(--kigtts-weight-medium)' }}>准备就绪</h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
                     纯网页版所有快捷文本、画板、相册和名片均仅保存在本地浏览器，不会上传到任何服务器。
                   </p>

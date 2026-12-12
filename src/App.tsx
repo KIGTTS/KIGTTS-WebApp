@@ -39,6 +39,8 @@ const AppRouter: React.FC = () => {
     stack,
     exitingEntries,
     retireExitingEntry,
+    effectiveTheme,
+    ledDarkOverride,
     backgroundUrl,
     systemDark,
     toastMessage,
@@ -87,8 +89,9 @@ const AppRouter: React.FC = () => {
   const isSecondaryPage = destination.name !== 'home';
   const showBg =
     Boolean(backgroundUrl) &&
-    !persisted.theme.inkScreen &&
-    (!isSecondaryPage || persisted.theme.secondaryPageBackground) &&
+    !effectiveTheme.inkScreen &&
+    !ledDarkOverride &&
+    (!isSecondaryPage || effectiveTheme.secondaryPageBackground) &&
     destination.name !== 'camera' &&
     destination.name !== 'sketch';
 
@@ -117,7 +120,7 @@ const AppRouter: React.FC = () => {
 
   // Exact AppearanceBackdrop.kt (`appearanceBackgroundDim`):
   // Home uses sharp NONE (0px) + raw dim; secondary pages use PAGE (3px) + 0.2 + 0.8 * dim.
-  const clampedDim = Math.max(0, Math.min(1, persisted.theme.backgroundDim));
+  const clampedDim = Math.max(0, Math.min(1, effectiveTheme.backgroundDim));
   const activeScrimOpacity = isSecondaryPage ? 1 - 0.8 * (1 - clampedDim) : clampedDim;
   const [topEdgeRgb, setTopEdgeRgb] = useState<[number, number, number] | null>(null);
 
@@ -142,10 +145,11 @@ const AppRouter: React.FC = () => {
   }, [backgroundUrl]);
 
   // Synchronously sync root background, theme-color, and color-scheme for both iOS Safari/PWA
-  // and Android Chrome/Edge (edge-to-edge bottom navigation bar reads html/body background & color-scheme).
+  // and Android Chrome/Edge (re-inserting meta[name="theme-color"] forces Android Edge's
+  // native Activity theme-color observer to update the bottom navigation bar reliably).
   useLayoutEffect(() => {
     const root = document.documentElement;
-    const palette = resolvePalette(persisted.theme, systemDark);
+    const palette = resolvePalette(effectiveTheme, systemDark);
     const fallbackBg = palette.colors.background || '#f6fafa';
     const isCamera = destination.name === 'camera';
 
@@ -153,15 +157,18 @@ const AppRouter: React.FC = () => {
       ? '#000000'
       : showBg && backgroundUrl && topEdgeRgb
         ? blendRgbWithScrimHex(topEdgeRgb, fallbackBg, activeScrimOpacity)
-        : showBg && backgroundUrl && persisted.theme.backgroundSeed && activeScrimOpacity < 0.7
-          ? persisted.theme.backgroundSeed
+        : showBg && backgroundUrl && effectiveTheme.backgroundSeed && activeScrimOpacity < 0.7
+          ? effectiveTheme.backgroundSeed
           : fallbackBg;
-    const barScheme = isCamera || palette.isDark ? 'dark' : 'light';
+    const isDarkBar = isCamera || palette.isDark;
+    const barScheme = isDarkBar ? 'dark' : 'light';
 
+    root.classList.toggle('dark-theme', isDarkBar);
     root.style.setProperty('--kigtts-status-bg', statusHex);
     root.style.backgroundColor = statusHex;
     root.style.colorScheme = barScheme;
     document.body.style.backgroundColor = statusHex;
+    document.body.style.colorScheme = barScheme;
 
     const metaScheme = document.querySelector('meta[name="color-scheme"]');
     if (metaScheme) {
@@ -173,15 +180,19 @@ const AppRouter: React.FC = () => {
       document.head.appendChild(meta);
     }
 
-    const existing = document.querySelector('meta[name="theme-color"]');
-    if (existing) {
-      existing.setAttribute('content', statusHex);
-    } else {
-      const meta = document.createElement('meta');
-      meta.name = 'theme-color';
-      meta.content = statusHex;
-      document.head.appendChild(meta);
+    const existingMetas = document.querySelectorAll('meta[name="theme-color"]');
+    if (
+      existingMetas.length === 1 &&
+      !existingMetas[0].hasAttribute('media') &&
+      existingMetas[0].getAttribute('content') === statusHex
+    ) {
+      return;
     }
+    existingMetas.forEach((m) => m.remove());
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = statusHex;
+    document.head.appendChild(meta);
   }, [
     destination.name,
     showBg,
@@ -189,7 +200,7 @@ const AppRouter: React.FC = () => {
     topEdgeRgb,
     activeScrimOpacity,
     systemDark,
-    persisted.theme,
+    effectiveTheme,
   ]);
 
   const renderDestination = (dest: Destination) => {
@@ -311,8 +322,9 @@ const AppRouter: React.FC = () => {
             const isLayerSecondary = entry.dest.name !== 'home';
             const layerShowBg =
               Boolean(backgroundUrl) &&
-              !persisted.theme.inkScreen &&
-              (!isLayerSecondary || persisted.theme.secondaryPageBackground) &&
+              !effectiveTheme.inkScreen &&
+              !(entry.dest.name === 'home' && ledDarkOverride) &&
+              (!isLayerSecondary || effectiveTheme.secondaryPageBackground) &&
               entry.dest.name !== 'camera' &&
               entry.dest.name !== 'sketch';
             const layerScrimOpacity = isLayerSecondary

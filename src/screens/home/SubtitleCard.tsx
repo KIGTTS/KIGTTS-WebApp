@@ -218,9 +218,22 @@ export const SubtitleCard: React.FC<{
   const [gesturePath, setGesturePath] = useState<{ x: number; y: number }[]>([]);
   const gestureActiveRef = useRef(false);
 
-  // Long-press fullscreen tracking (`SubtitleInteractions.kt`: hold ~480ms without drag/pinch)
+  // Sync document editing attribute so iOS haptic overlays inside SubtitleCard yield while keyboard is open
+  useEffect(() => {
+    if (editing) {
+      document.documentElement.dataset.subtitleEditing = 'true';
+    } else {
+      delete document.documentElement.dataset.subtitleEditing;
+    }
+    return () => {
+      delete document.documentElement.dataset.subtitleEditing;
+    };
+  }, [editing]);
+
+  // Long-press fullscreen tracking (`SubtitleInteractions.kt`: hold ~400ms without drag/pinch).
+  // Uses touch events for touchscreens (immune to Android's 400ms pointercancel) and pointer events for mouse.
   const longPressTimerRef = useRef<number | null>(null);
-  const longPressOriginRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const longPressOriginRef = useRef<{ id: number; kind: 'touch' | 'mouse'; x: number; y: number } | null>(null);
   const longPressTriggeredRef = useRef(false);
   const activePointersRef = useRef<Set<number>>(new Set());
   const suppressLongPressClickUntilRef = useRef(0);
@@ -233,6 +246,30 @@ export const SubtitleCard: React.FC<{
     longPressOriginRef.current = null;
   };
 
+  const triggerLongPressFullscreen = () => {
+    if (longPressTriggeredRef.current) return;
+    cancelLongPress();
+    window.getSelection()?.removeAllRanges();
+    longPressTriggeredRef.current = true;
+    suppressLongPressClickUntilRef.current = performance.now() + 650;
+    gestureActiveRef.current = false;
+    setGesturePath([]);
+    haptic(18);
+    setSubtitleFullscreen((f) => !f);
+  };
+
+  const startLongPressWatch = (id: number, kind: 'touch' | 'mouse', x: number, y: number) => {
+    window.getSelection()?.removeAllRanges();
+    cancelLongPress();
+    longPressTriggeredRef.current = false;
+    longPressOriginRef.current = { id, kind, x, y };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      if (pinchZoom.isPinchingRef.current || activePointersRef.current.size > 1) return;
+      triggerLongPressFullscreen();
+    }, 400);
+  };
+
   useEffect(() => () => cancelLongPress(), []);
   useEffect(() => {
     if (editing) cancelLongPress();
@@ -242,7 +279,7 @@ export const SubtitleCard: React.FC<{
   useEffect(() => {
     const clearPointer = (e: PointerEvent) => {
       activePointersRef.current.delete(e.pointerId);
-      if (longPressOriginRef.current?.pointerId === e.pointerId) {
+      if (longPressOriginRef.current?.kind === 'mouse' && longPressOriginRef.current.id === e.pointerId) {
         cancelLongPress();
       }
     };
@@ -390,9 +427,10 @@ export const SubtitleCard: React.FC<{
   }, [neighbors, square]);
 
   const effectiveWeight = useMemo(() => {
-    const base = appearance.customWeight ?? persisted.theme.fontWeight;
-    return appearance.bold ? Math.min(900, base + 300) : base;
-  }, [appearance.customWeight, appearance.bold, persisted.theme.fontWeight]);
+    const themeBase = persisted.theme.fontWeight + (persisted.theme.fontBold ? 300 : 0);
+    const base = appearance.customWeight ?? themeBase;
+    return Math.max(100, Math.min(900, appearance.bold ? base + 300 : base));
+  }, [appearance.customWeight, appearance.bold, persisted.theme.fontWeight, persisted.theme.fontBold]);
 
   // Exact 1.0.2 placeholder semantics (SubtitlePlaceholderStore.kt):
   // null => localized default ("点击输入文字"), explicit "" => hidden ("不显示")
@@ -620,7 +658,7 @@ export const SubtitleCard: React.FC<{
                 ariaLabel={t('subtitle.font', undefined, '字幕字号')}
                 onChange={(v) => updatePersisted((p) => ({ ...p, subtitleSizePercent: v }))}
               />
-              <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 40, textAlign: 'right' }}>
+              <span style={{ fontSize: 12.5, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 40, textAlign: 'right' }}>
                 {persisted.subtitleSizePercent.toFixed(0)}%
               </span>
             </div>
@@ -844,14 +882,17 @@ export const SubtitleCard: React.FC<{
         {/* Right toolbar actions */}
         <ElasticButtonGroup
           actions={[
-            ...(subtitleFullscreen
+            ...(subtitleFullscreen || ledEnabled
               ? [
                   {
-                    id: 'editor-exit-fs',
-                    label: '退出全屏',
-                    icon: 'fullscreen_exit',
+                    id: 'editor-fullscreen',
+                    label: subtitleFullscreen
+                      ? t('subtitle.exit_fullscreen', undefined, '退出全屏')
+                      : t('subtitle.fullscreen', undefined, '全屏'),
+                    icon: subtitleFullscreen ? 'fullscreen_exit' : 'fullscreen',
                     iconOnly: true,
-                    onClick: () => setSubtitleFullscreen(false),
+                    active: subtitleFullscreen,
+                    onClick: () => setSubtitleFullscreen((f) => !f),
                   },
                 ]
               : []),
@@ -881,7 +922,52 @@ export const SubtitleCard: React.FC<{
         data-allow-multitouch="true"
         data-no-drag-scroll={persisted.quickActions.gesturesEnabled && !editing && !contentOpen ? 'true' : undefined}
         onContextMenu={(e) => {
-          if (!editing && !contentOpen) e.preventDefault();
+          if (!editing && !contentOpen) {
+            e.preventDefault();
+            // Android Chrome/Edge often fires `contextmenu` right around ~380-400ms; treat it as
+            // an immediate long-press fullscreen commit when a single finger is still holding down.
+            if (longPressOriginRef.current && !pinchZoom.isPinchingRef.current && !longPressTriggeredRef.current) {
+              triggerLongPressFullscreen();
+            }
+          }
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length > 1) {
+            cancelLongPress();
+            return;
+          }
+          if (!editing && !contentOpen && e.touches.length === 1) {
+            const touch = e.touches[0];
+            startLongPressWatch(touch.identifier, 'touch', touch.clientX, touch.clientY);
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length > 1) {
+            cancelLongPress();
+            return;
+          }
+          const origin = longPressOriginRef.current;
+          if (origin && origin.kind === 'touch') {
+            for (let i = 0; i < e.touches.length; i++) {
+              const t = e.touches[i];
+              if (t.identifier === origin.id) {
+                if (Math.hypot(t.clientX - origin.x, t.clientY - origin.y) > 18) {
+                  cancelLongPress();
+                }
+                break;
+              }
+            }
+          }
+        }}
+        onTouchEnd={() => {
+          cancelLongPress();
+          if (longPressTriggeredRef.current) {
+            suppressLongPressClickUntilRef.current = performance.now() + 650;
+            longPressTriggeredRef.current = false;
+          }
+        }}
+        onTouchCancel={() => {
+          cancelLongPress();
         }}
         onClick={() => {
           if (contentOpen) return;
@@ -932,22 +1018,8 @@ export const SubtitleCard: React.FC<{
             return;
           }
 
-          if (!editing && !contentOpen && (e.pointerType !== 'mouse' || e.button === 0)) {
-            window.getSelection()?.removeAllRanges();
-            cancelLongPress();
-            longPressTriggeredRef.current = false;
-            longPressOriginRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
-            longPressTimerRef.current = window.setTimeout(() => {
-              longPressTimerRef.current = null;
-              if (pinchZoom.isPinchingRef.current || activePointersRef.current.size > 1) return;
-              window.getSelection()?.removeAllRanges();
-              longPressTriggeredRef.current = true;
-              suppressLongPressClickUntilRef.current = performance.now() + 450;
-              gestureActiveRef.current = false;
-              setGesturePath([]);
-              haptic(18);
-              setSubtitleFullscreen((f) => !f);
-            }, 480);
+          if (!editing && !contentOpen && e.pointerType === 'mouse' && e.button === 0) {
+            startLongPressWatch(e.pointerId, 'mouse', e.clientX, e.clientY);
           }
 
           if (!persisted.quickActions.gesturesEnabled || editing || contentOpen) return;
@@ -959,8 +1031,9 @@ export const SubtitleCard: React.FC<{
           const origin = longPressOriginRef.current;
           if (
             origin &&
-            origin.pointerId === e.pointerId &&
-            Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 10
+            origin.kind === 'mouse' &&
+            origin.id === e.pointerId &&
+            Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 14
           ) {
             cancelLongPress();
           }
@@ -970,9 +1043,11 @@ export const SubtitleCard: React.FC<{
         }}
         onPointerUp={(e) => {
           activePointersRef.current.delete(e.pointerId);
-          cancelLongPress();
+          if (e.pointerType === 'mouse') {
+            cancelLongPress();
+          }
           if (longPressTriggeredRef.current) {
-            suppressLongPressClickUntilRef.current = performance.now() + 450;
+            suppressLongPressClickUntilRef.current = performance.now() + 650;
             longPressTriggeredRef.current = false;
           }
           if (!gestureActiveRef.current) return;
@@ -990,7 +1065,9 @@ export const SubtitleCard: React.FC<{
         }}
         onPointerCancel={(e) => {
           activePointersRef.current.delete(e.pointerId);
-          cancelLongPress();
+          if (e.pointerType === 'mouse') {
+            cancelLongPress();
+          }
           gestureActiveRef.current = false;
           setGesturePath([]);
         }}
@@ -1410,7 +1487,7 @@ export const SubtitleCard: React.FC<{
                   color: active
                     ? 'var(--md-sys-color-on-primary)'
                     : 'var(--md-sys-color-on-surface)',
-                  fontWeight: active ? 700 : 500,
+                  fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
                   fontSize: 14,
                   transition: 'all 160ms ease',
                 }}
@@ -1463,7 +1540,7 @@ export const SubtitleCard: React.FC<{
             value={appearance.customWeight ?? persisted.theme.fontWeight}
             onChange={(v) => setSubtitleAppearance((prev) => ({ ...prev, customWeight: v }))}
           />
-          <span style={{ fontWeight: 600, minWidth: 36, textAlign: 'right' }}>
+          <span style={{ fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 36, textAlign: 'right' }}>
             {appearance.customWeight ?? persisted.theme.fontWeight}
           </span>
         </div>

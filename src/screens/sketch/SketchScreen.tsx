@@ -612,7 +612,7 @@ export const SketchScreen: React.FC = () => {
               background: 'var(--md-sys-color-surface-container-high)',
               color: 'var(--md-sys-color-on-surface)',
               fontSize: 12.5,
-              fontWeight: 600,
+              fontWeight: 'var(--kigtts-weight-semibold)',
               boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
             }}
           >
@@ -800,7 +800,7 @@ export const SketchScreen: React.FC = () => {
           >
             {toolMenu === 'PEN' ? (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>
                   <span>画笔粗细</span>
                   <span>{penSize}px</span>
                 </div>
@@ -818,7 +818,7 @@ export const SketchScreen: React.FC = () => {
               </>
             ) : (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, fontSize: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>
                   <span>橡皮尺寸</span>
                   <span>{eraserSize}px</span>
                 </div>
@@ -863,7 +863,7 @@ export const SketchScreen: React.FC = () => {
           </button>
         }
       >
-        <div style={{ fontSize: 13.5, fontWeight: 600 }}>底纸纹理</div>
+        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>底纸纹理</div>
         <SegmentedChoice<PaperPattern>
           value={paperPattern}
           onChange={(next) => {
@@ -877,7 +877,7 @@ export const SketchScreen: React.FC = () => {
             { value: 'LINES', label: '横线' },
           ]}
         />
-        <div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 4 }}>纸张颜色</div>
+        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', marginTop: 4 }}>纸张颜色</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {PAPER_TINTS.map((tint) => {
             const active = paperColor === tint.value;
@@ -896,7 +896,7 @@ export const SketchScreen: React.FC = () => {
                     ? 'var(--md-sys-color-on-primary)'
                     : 'var(--md-sys-color-on-surface)',
                   fontSize: 13,
-                  fontWeight: 500,
+                  fontWeight: 'var(--kigtts-weight-medium)',
                 }}
               >
                 {tint.label}

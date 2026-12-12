@@ -689,7 +689,7 @@ export const AppearanceScreen: React.FC = () => {
           </>
         }
       >
-        <label style={{ fontSize: 13, fontWeight: 600, color: 'var(--md-sys-color-on-surface-variant)' }}>
+        <label style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', color: 'var(--md-sys-color-on-surface-variant)' }}>
           {t('appearance.placeholder_text', undefined, '提示文字')}
         </label>
         <textarea

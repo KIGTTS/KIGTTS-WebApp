@@ -927,7 +927,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 2 }}>
           <SymbolIcon name={catIconDraft} size={22} variant="symbol" />
-          <span style={{ fontSize: 14, fontWeight: 600 }}>{t('quick.group_icon', undefined, '分组图标')}</span>
+          <span style={{ fontSize: 14, fontWeight: 'var(--kigtts-weight-semibold)' }}>{t('quick.group_icon', undefined, '分组图标')}</span>
         </div>
         <div
           style={{

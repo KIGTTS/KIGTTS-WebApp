@@ -28,6 +28,7 @@ export const HomeScreen: React.FC = () => {
     subtitleFullscreen,
     setSubtitleFullscreen,
     captionsVisible,
+    ledDarkOverride,
     backgroundUrl,
     showToast,
     haptic,
@@ -144,7 +145,7 @@ export const HomeScreen: React.FC = () => {
 
   const landscape = viewport.w > viewport.h && viewport.w >= 720;
   const expanded = editing || subtitleFullscreen;
-  const hasBackdrop = Boolean(backgroundUrl) && !persisted.theme.inkScreen;
+  const hasBackdrop = Boolean(backgroundUrl) && !persisted.theme.inkScreen && !ledDarkOverride;
   // Android two-stage top banner: Native App Recommendation -> (dismiss) -> PWA Add-to-Home -> (dismiss) -> hidden
   const topBannerStage: 'android-app' | 'pwa' | null = expanded
     ? null
@@ -207,6 +208,7 @@ export const HomeScreen: React.FC = () => {
       velocity: number;
       locked: boolean;
       committed: boolean;
+      bottomedOut: boolean;
       target: 'sketch' | 'camera' | null;
       hScrollEl: HTMLElement | null;
       startScrollLeft: number;
@@ -365,6 +367,7 @@ export const HomeScreen: React.FC = () => {
         velocity: 0,
         locked: false,
         committed: false,
+        bottomedOut: false,
         target: null,
         hScrollEl,
         startScrollLeft: hScrollEl ? hScrollEl.scrollLeft : 0,
@@ -426,10 +429,14 @@ export const HomeScreen: React.FC = () => {
 
       const target: 'sketch' | 'camera' | null = dx > 0 ? 'sketch' : dx < 0 ? 'camera' : null;
       const nowCommitted = absX >= COMMIT_X;
+      const nowBottomedOut = absX >= COMMIT_X * 1.45;
       if (nowCommitted && !session.committed) {
-        swipeStateRef.current.haptic(12);
+        swipeStateRef.current.haptic(14);
+      } else if (nowBottomedOut && !session.bottomedOut) {
+        swipeStateRef.current.haptic(18);
       }
       session.committed = nowCommitted;
+      session.bottomedOut = nowBottomedOut;
       session.target = target;
       paintDrag(dx, nowCommitted);
     };

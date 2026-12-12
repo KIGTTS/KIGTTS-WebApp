@@ -646,7 +646,7 @@ export const ColorPickerModal: React.FC<{
 
       {/* Horizontal Presets Strip (ColorPickerDialog.kt:67-77) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--md-sys-color-on-surface-variant)' }}>
+        <span style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', color: 'var(--md-sys-color-on-surface-variant)' }}>
           预设颜色
         </span>
         <div
@@ -711,7 +711,7 @@ export const ColorPickerModal: React.FC<{
           border: validHex ? '1.5px solid transparent' : '1.5px solid var(--md-sys-color-error)',
         }}
       >
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--md-sys-color-on-surface-variant)' }}>
+        <span style={{ fontSize: 14, fontWeight: 'var(--kigtts-weight-semibold)', color: 'var(--md-sys-color-on-surface-variant)' }}>
           #
         </span>
         <input
@@ -735,7 +735,7 @@ export const ColorPickerModal: React.FC<{
             background: 'transparent',
             color: 'var(--md-sys-color-on-surface)',
             fontSize: 16,
-            fontWeight: 500,
+            fontWeight: 'var(--kigtts-weight-medium)',
             fontFamily: 'inherit',
             fontVariantNumeric: 'tabular-nums',
             letterSpacing: '0.06em',
@@ -746,7 +746,7 @@ export const ColorPickerModal: React.FC<{
       {/* HSV Sliders (ColorPickerDialog.kt:83-85) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 500 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
             <span>色相</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(hue)}°</span>
           </div>
@@ -768,7 +768,7 @@ export const ColorPickerModal: React.FC<{
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 500 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
             <span>饱和度</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(sat * 100)}%</span>
           </div>
@@ -789,7 +789,7 @@ export const ColorPickerModal: React.FC<{
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 500 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
             <span>明度</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(val * 100)}%</span>
           </div>

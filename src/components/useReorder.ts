@@ -308,7 +308,7 @@ export function useReorder({
       if (pending && e.pointerId === pending.pointerId) {
         const dx = e.clientX - pending.startX;
         const dy = e.clientY - pending.startY;
-        const dist = horizRef.current ? Math.abs(dx) : Math.hypot(dx, dy);
+        const dist = Math.hypot(dx, dy);
 
         if (pending.isHandle) {
           if (dist > 6) {

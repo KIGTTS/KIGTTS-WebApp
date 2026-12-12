@@ -8,8 +8,6 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "any",
-  "background_color": "#f6fafa",
-  "theme_color": "#f6fafa",
   "icons": [
     {
       "src": "./assets/icons/icon-192.png",

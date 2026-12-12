@@ -558,6 +558,178 @@ export const QuickTextSheet: React.FC<{
   const noopScrollRef = useRef<HTMLDivElement | null>(null);
   const noopStartReorder = useCallback((_id: string, _e: React.PointerEvent<HTMLButtonElement>) => {}, []);
 
+  // Category swipe pager (`CategoryContentMotion.kt`: horizontal in multi-row grid, vertical in single-row strip)
+  const activeModeLayerRef = useRef<HTMLDivElement | null>(null);
+  const catOrder = useMemo(() => persisted.categories.map((c) => c.name), [persisted.categories]);
+  const activeCatIdx = Math.max(0, catOrder.indexOf(selectedCat));
+  const [catSlide, setCatSlide] = useState<{ axis: 'x' | 'y'; dir: 1 | -1; rev: number } | null>(null);
+  const catSlideTimerRef = useRef<number | null>(null);
+  const catSwipeSuppressClickUntilRef = useRef(0);
+  const catSwipeRef = useRef<{
+    pointerId: number;
+    axis: 'x' | 'y';
+    startX: number;
+    startY: number;
+    lastCoord: number;
+    lastTime: number;
+    velocity: number;
+    locked: boolean;
+    deltaPx: number;
+  } | null>(null);
+
+  useEffect(
+    () => () => {
+      if (catSlideTimerRef.current !== null) window.clearTimeout(catSlideTimerRef.current);
+    },
+    [],
+  );
+
+  const triggerCategorySlide = useCallback(
+    (nextName: string, explicitDir?: 1 | -1) => {
+      if (nextName === selectedCat) return;
+      const curIdx = catOrder.indexOf(selectedCat);
+      const nextIdx = catOrder.indexOf(nextName);
+      const dir: 1 | -1 = explicitDir ?? (nextIdx >= curIdx ? 1 : -1);
+      if (!ink && !reducedMotion) {
+        if (catSlideTimerRef.current !== null) window.clearTimeout(catSlideTimerRef.current);
+        setCatSlide((prev) => ({ axis: singleRow ? 'y' : 'x', dir, rev: (prev?.rev ?? 0) + 1 }));
+        catSlideTimerRef.current = window.setTimeout(() => {
+          catSlideTimerRef.current = null;
+          setCatSlide(null);
+        }, 240);
+      } else {
+        setCatSlide(null);
+      }
+      updatePersisted((prev) =>
+        prev.selectedCategory === nextName ? prev : { ...prev, selectedCategory: nextName },
+      );
+    },
+    [selectedCat, catOrder, ink, reducedMotion, singleRow, updatePersisted],
+  );
+
+  const resetCatLayerTransform = useCallback(
+    (animate: boolean) => {
+      const el = activeModeLayerRef.current;
+      if (!el) return;
+      if (animate && !ink && !reducedMotion) {
+        el.style.transition = 'transform 200ms var(--kigtts-spring)';
+        el.style.transform = 'translate3d(0, 0, 0)';
+        window.setTimeout(() => {
+          if (activeModeLayerRef.current) {
+            activeModeLayerRef.current.style.transition = '';
+            activeModeLayerRef.current.style.transform = '';
+          }
+        }, 210);
+      } else {
+        el.style.transition = '';
+        el.style.transform = '';
+      }
+    },
+    [ink, reducedMotion],
+  );
+
+  const onStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (catOrder.length <= 1) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (isDraggingRef.current || document.documentElement.dataset.kigttsReordering === 'true') return;
+    if (quickReorder.overlay) return;
+    catSwipeRef.current = {
+      pointerId: e.pointerId,
+      axis: singleRow ? 'y' : 'x',
+      startX: e.clientX,
+      startY: e.clientY,
+      lastCoord: singleRow ? e.clientY : e.clientX,
+      lastTime: performance.now(),
+      velocity: 0,
+      locked: false,
+      deltaPx: 0,
+    };
+  };
+
+  const onStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = catSwipeRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+    if (
+      isDraggingRef.current ||
+      document.documentElement.dataset.kigttsReordering === 'true' ||
+      quickReorder.overlay
+    ) {
+      if (st.locked) resetCatLayerTransform(true);
+      catSwipeRef.current = null;
+      return;
+    }
+
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    const primary = st.axis === 'x' ? dx : dy;
+    const cross = st.axis === 'x' ? dy : dx;
+    const absPrimary = Math.abs(primary);
+    const absCross = Math.abs(cross);
+
+    if (!st.locked) {
+      // Yield immediately to the card list's native scroll axis (vertical in grid, horizontal in single-row)
+      if (absCross >= 12 && absCross > absPrimary * 1.15) {
+        catSwipeRef.current = null;
+        return;
+      }
+      if (absPrimary < 14 || absPrimary <= absCross * 1.25) {
+        return;
+      }
+      st.locked = true;
+      window.getSelection()?.removeAllRanges();
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+
+    const now = performance.now();
+    const dt = Math.max(1, now - st.lastTime);
+    const coord = st.axis === 'x' ? e.clientX : e.clientY;
+    st.velocity = st.velocity * 0.4 + ((coord - st.lastCoord) / dt) * 0.6;
+    st.lastCoord = coord;
+    st.lastTime = now;
+    st.deltaPx = primary;
+
+    const wantsPrev = primary > 0;
+    const atEdge = (wantsPrev && activeCatIdx <= 0) || (!wantsPrev && activeCatIdx >= catOrder.length - 1);
+    const visualShift = atEdge ? primary * 0.28 : primary * 0.68;
+
+    const layer = activeModeLayerRef.current;
+    if (layer && !ink && !reducedMotion) {
+      layer.style.transition = 'none';
+      layer.style.transform =
+        st.axis === 'x'
+          ? `translate3d(${visualShift.toFixed(1)}px, 0, 0)`
+          : `translate3d(0, ${visualShift.toFixed(1)}px, 0)`;
+    }
+  };
+
+  const finishStageSwipe = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const st = catSwipeRef.current;
+    if (!st || e.pointerId !== st.pointerId) return;
+    catSwipeRef.current = null;
+    if (!st.locked) return;
+
+    catSwipeSuppressClickUntilRef.current = performance.now() + 260;
+    const primary = st.deltaPx;
+    const absP = Math.abs(primary);
+    const commitDist = st.axis === 'y' ? 30 : 48;
+    const flick = absP >= 18 && Math.abs(st.velocity) >= 0.32 && Math.sign(st.velocity) === Math.sign(primary);
+    const shouldSwitch = !cancelled && (absP >= commitDist || flick);
+    const step = primary < 0 ? 1 : -1;
+    const nextIdx = activeCatIdx + step;
+
+    if (shouldSwitch && nextIdx >= 0 && nextIdx < catOrder.length) {
+      resetCatLayerTransform(false);
+      haptic(10);
+      triggerCategorySlide(catOrder[nextIdx], step > 0 ? 1 : -1);
+    } else {
+      resetCatLayerTransform(true);
+    }
+  };
+
   const gridCols = landscape
     ? dragCols !== null
       ? dragCols
@@ -834,7 +1006,7 @@ export const QuickTextSheet: React.FC<{
 
   const handleTileClick = useCallback(
     (phrase: QuickPhrase) => {
-      if (quickReorder.shouldSuppressClick()) return;
+      if (quickReorder.shouldSuppressClick() || performance.now() < catSwipeSuppressClickUntilRef.current) return;
       triggerPhrase(phrase);
     },
     [quickReorder.shouldSuppressClick, triggerPhrase],
@@ -846,11 +1018,9 @@ export const QuickTextSheet: React.FC<{
 
   const handleSelectCategory = useCallback(
     (name: string) => {
-      updatePersisted((prev) =>
-        prev.selectedCategory === name ? prev : { ...prev, selectedCategory: name },
-      );
+      triggerCategorySlide(name);
     },
-    [updatePersisted],
+    [triggerCategorySlide],
   );
 
   const resetDragPhases = useCallback(() => {
@@ -896,6 +1066,7 @@ export const QuickTextSheet: React.FC<{
   };
 
   const handleToggleSheet = () => {
+    haptic(10);
     if (open) {
       setOpen(false);
     } else {
@@ -922,8 +1093,16 @@ export const QuickTextSheet: React.FC<{
       className={`quick-content-pane ${landscape ? 'is-landscape' : ''}`}
       style={{ opacity: Math.min(1, settledProgress * 1.45) }}
     >
-      {/* Crossfade between single-row strip and multi-row grid (QuickTextPanel.kt: fadeIn 180ms + fadeOut 140ms) */}
-      <div className="quick-phrases-stage">
+      {/* Crossfade between single-row strip and multi-row grid (QuickTextPanel.kt) + Category swipe pager */}
+      <div
+        className="quick-phrases-stage"
+        data-no-home-swipe="true"
+        data-cat-swipe-axis={singleRow ? 'y' : 'x'}
+        onPointerDown={onStagePointerDown}
+        onPointerMove={onStagePointerMove}
+        onPointerUp={(e) => finishStageSwipe(e, false)}
+        onPointerCancel={(e) => finishStageSwipe(e, true)}
+      >
         {modeCrossfadeActive && (
           <div
             key={`out-${settledSingleRow ? 'row' : 'grid'}`}
@@ -948,8 +1127,23 @@ export const QuickTextSheet: React.FC<{
           </div>
         )}
         <div
-          key={landscape ? 'land-grid' : singleRow ? 'row' : 'grid'}
-          className={`quick-mode-layer ${modeCrossfadeActive ? 'is-entering' : ''}`}
+          ref={activeModeLayerRef}
+          key={`${landscape ? 'land-grid' : singleRow ? 'row' : 'grid'}-${catSlide ? catSlide.rev : 'steady'}`}
+          className={[
+            'quick-mode-layer',
+            modeCrossfadeActive ? 'is-entering' : '',
+            catSlide
+              ? catSlide.axis === 'x'
+                ? catSlide.dir > 0
+                  ? 'is-cat-slide-left'
+                  : 'is-cat-slide-right'
+                : catSlide.dir > 0
+                  ? 'is-cat-slide-up'
+                  : 'is-cat-slide-down'
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
         >
           <QuickPhraseList
             items={resolvedPhraseMeta}
@@ -1129,13 +1323,18 @@ export const QuickTextSheet: React.FC<{
               className="dock-circle-btn"
               title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.camera', undefined, '相机')}
               style={{ width: sideBtnSize, height: sideBtnSize }}
-              onClick={() => (open ? onEditQuickTexts() : navigate({ name: 'camera' }))}
+              onClick={() => {
+                haptic(10);
+                if (open) onEditQuickTexts();
+                else navigate({ name: 'camera' });
+              }}
             >
               {renderBlendedIcon('photo_camera', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
             </button>
 
             <div
               className="quick-drag-zone"
+              data-haptic-tap="true"
               style={{ cursor: open ? 'col-resize' : 'pointer' }}
               onPointerDown={(e) => {
                 (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1256,7 +1455,11 @@ export const QuickTextSheet: React.FC<{
               className="dock-circle-btn"
               title={open ? t('quick.collapse', undefined, '收起') : t('quick.sketch', undefined, '画板')}
               style={{ width: sideBtnSize, height: sideBtnSize }}
-              onClick={() => (open ? setOpen(false) : navigate({ name: 'sketch' }))}
+              onClick={() => {
+                haptic(10);
+                if (open) setOpen(false);
+                else navigate({ name: 'sketch' });
+              }}
             >
               {renderBlendedIcon('draw', 'chevron_right', rightClosedIconRef, rightOpenIconRef, 22, 20)}
             </button>
@@ -1300,7 +1503,11 @@ export const QuickTextSheet: React.FC<{
             className="dock-circle-btn"
             title={open ? t('quick.edit', undefined, '编辑快捷文本') : t('quick.sketch', undefined, '画板')}
             style={{ width: sideBtnSize, height: sideBtnSize }}
-            onClick={() => (open ? onEditQuickTexts() : navigate({ name: 'sketch' }))}
+            onClick={() => {
+              haptic(10);
+              if (open) onEditQuickTexts();
+              else navigate({ name: 'sketch' });
+            }}
           >
             {renderBlendedIcon('draw', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
           </button>
@@ -1308,6 +1515,7 @@ export const QuickTextSheet: React.FC<{
           {/* Center morphing primary pill / stepped drag handle */}
           <div
             className="quick-drag-zone"
+            data-haptic-tap="true"
             style={{ cursor: open ? 'row-resize' : 'pointer' }}
             onPointerDown={(e) => {
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -1448,7 +1656,11 @@ export const QuickTextSheet: React.FC<{
             className="dock-circle-btn"
             title={open ? t('quick.collapse', undefined, '收起') : t('quick.camera', undefined, '相机')}
             style={{ width: sideBtnSize, height: sideBtnSize }}
-            onClick={() => (open ? setOpen(false) : navigate({ name: 'camera' }))}
+            onClick={() => {
+              haptic(10);
+              if (open) setOpen(false);
+              else navigate({ name: 'camera' });
+            }}
           >
             {renderBlendedIcon('photo_camera', 'expand_more', rightClosedIconRef, rightOpenIconRef, 22, 22)}
           </button>

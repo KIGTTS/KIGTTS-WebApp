@@ -25,12 +25,6 @@ const STATIC_PRECACHE_ASSETS = [
   './assets/legal/app-license.txt',
   './assets/profile/default-bg.webp',
   './assets/profile/filter-reference.webp',
-  './assets/camera-expressions/agni.svg',
-  './assets/camera-expressions/kim.svg',
-  './assets/camera-expressions/lau.svg',
-  './assets/camera-expressions/side_eye.svg',
-  './assets/camera-expressions/preview-avatar.svg',
-  './assets/camera-expressions/preview-avatar-faceless.svg',
 ];
 
 function shortHash(input: string): string {
@@ -93,8 +87,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation: network-first so updates arrive online, instant cached shell offline
-  if (req.mode === 'navigate') {
+  // Navigation & manifest: network-first so updates and theme manifest changes arrive immediately online
+  if (req.mode === 'navigate' || url.pathname.endsWith('/manifest.webmanifest')) {
     event.respondWith(
       fetch(req)
         .then((res) => {

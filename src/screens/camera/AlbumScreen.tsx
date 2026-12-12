@@ -130,7 +130,7 @@ const RenderedPhotoCard: React.FC<{
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
           {photo.caption ? (
-            <div style={{ textAlign: 'center', fontSize: 16, fontWeight: 600 }}>{photo.caption}</div>
+            <div style={{ textAlign: 'center', fontSize: 16, fontWeight: 'var(--kigtts-weight-semibold)' }}>{photo.caption}</div>
           ) : (
             <LogoWordmark height={17} style={{ color: frameDef.textColor, opacity: 0.85 }} />
           )}
@@ -219,13 +219,13 @@ const RenderedPhotoCard: React.FC<{
                 textShadow: '0 1px 6px rgba(0,0,0,0.72)',
               }}
             >
-              <span style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.1, letterSpacing: 0.4 }}>
+              <span style={{ fontSize: 18, fontWeight: 'var(--kigtts-weight-bold)', lineHeight: 1.1, letterSpacing: 0.4 }}>
                 {time}
               </span>
               <span
                 style={{
                   fontSize: 11.5,
-                  fontWeight: 500,
+                  fontWeight: 'var(--kigtts-weight-medium)',
                   opacity: 0.92,
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
@@ -262,7 +262,7 @@ const RenderedPhotoCard: React.FC<{
           <LogoWordmark height={18} style={{ color: isLightBand ? '#182124' : '#FFFFFF' }} />
           <span
             style={{
-              fontWeight: 500,
+              fontWeight: 'var(--kigtts-weight-medium)',
               opacity: 0.76,
               fontSize: 12,
               whiteSpace: 'nowrap',
@@ -390,7 +390,7 @@ const AlbumPreviewOverlay: React.FC<{
         >
           <SymbolIcon name="arrow_back" size={24} />
         </button>
-        <div style={{ fontSize: 15, fontWeight: 600 }}>
+        <div style={{ fontSize: 15, fontWeight: 'var(--kigtts-weight-semibold)' }}>
           {index + 1} / {photos.length}
         </div>
         <div style={{ marginLeft: 'auto', fontSize: 12.5, color: 'rgba(255,255,255,0.72)', paddingRight: 8 }}>
@@ -737,7 +737,7 @@ const AlbumPhotoEditor: React.FC<{
         {tab === 'FRAME' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>拍立得相纸尺寸</div>
+              <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>拍立得相纸尺寸</div>
               <SegmentedChoice<string>
                 value={draft.polaroidFormat || 'NONE'}
                 onChange={(v) =>
@@ -756,7 +756,7 @@ const AlbumPhotoEditor: React.FC<{
 
             {draft.polaroidFormat ? (
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>相纸配色</div>
+                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>相纸配色</div>
                 <SegmentedChoice<PolaroidFrameKey>
                   value={draft.polaroidFrame}
                   onChange={(f) => patchDraft({ polaroidFrame: f })}
@@ -765,7 +765,7 @@ const AlbumPhotoEditor: React.FC<{
               </div>
             ) : (
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 6 }}>水印样式</div>
+                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>水印样式</div>
                 <SegmentedChoice<WatermarkStyle>
                   value={draft.watermark}
                   onChange={(w) => patchDraft({ watermark: w })}
@@ -795,7 +795,7 @@ const AlbumPhotoEditor: React.FC<{
                       padding: '8px 14px',
                       borderRadius: 999,
                       fontSize: 13,
-                      fontWeight: active ? 700 : 500,
+                      fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
                       background: active
                         ? 'var(--md-sys-color-primary)'
                         : 'var(--md-sys-color-surface-container-low)',
@@ -824,7 +824,7 @@ const AlbumPhotoEditor: React.FC<{
                   ariaLabel="滤镜强度"
                   onChange={(v) => patchDraft({ filterStrength: v })}
                 />
-                <span style={{ fontSize: 12.5, fontWeight: 600, minWidth: 38, textAlign: 'right' }}>
+                <span style={{ fontSize: 12.5, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 38, textAlign: 'right' }}>
                   {Math.round((draft.filterStrength ?? 1) * 100)}%
                 </span>
               </div>
@@ -1305,7 +1305,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                       background: 'rgba(0,0,0,0.58)',
                       color: '#fff',
                       fontSize: 11,
-                      fontWeight: 600,
+                      fontWeight: 'var(--kigtts-weight-semibold)',
                     }}
                   >
                     拍立得

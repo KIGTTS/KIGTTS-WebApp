@@ -7,7 +7,43 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content"
     />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f6fafa" />
+    <meta name="theme-color" content="#f6fafa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0f0f" media="(prefers-color-scheme: dark)" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('kigtts_web_state_v1');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var th = parsed && parsed.theme ? parsed.theme : {};
+          var ledOn = Boolean(parsed && parsed.led && parsed.led.enabled && !th.inkScreen);
+          var sysDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = ledOn || th.mode === 'DARK' || (th.mode !== 'LIGHT' && sysDark);
+          var bg =
+            ledOn || (th.inkScreen && isDark) || (th.deeperDark && isDark)
+              ? '#000000'
+              : isDark
+                ? '#0a0f0f'
+                : th.inkScreen
+                  ? '#ffffff'
+                  : '#f6fafa';
+          var root = document.documentElement;
+          root.classList.toggle('dark-theme', isDark);
+          root.dataset.theme = isDark ? 'dark' : 'light';
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.style.backgroundColor = bg;
+          root.style.setProperty('--kigtts-status-bg', bg);
+          var metas = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < metas.length; i++) metas[i].remove();
+          var m = document.createElement('meta');
+          m.name = 'theme-color';
+          m.content = bg;
+          document.head.appendChild(m);
+          var cs = document.querySelector('meta[name="color-scheme"]');
+          if (cs) cs.setAttribute('content', isDark ? 'dark' : 'light');
+        } catch (e) {}
+      })();
+    </script>
     <meta
       name="description"
       content="KIGTTS Web — 娃娃们的随身对白框。大字幕、快捷文本、朗读与聆听字幕、LED 灯牌、手写画板、滤镜拍立得相机与扩列名片。"

@@ -43,6 +43,9 @@
   --kigtts-corner-xl: 28px;
   --kigtts-font-family: "Google Sans Flex", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --kigtts-font-weight: 400;
+  --kigtts-weight-medium: 500;
+  --kigtts-weight-semibold: 600;
+  --kigtts-weight-bold: 700;
   --kigtts-heading-weight: 600;
   --kigtts-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --kigtts-spring-spatial: cubic-bezier(0.32, 1.28, 0.56, 1);
@@ -65,6 +68,16 @@
     --kigtts-status-bg: #0a0f0f;
     color-scheme: dark;
   }
+}
+
+html.dark-theme {
+  color-scheme: dark;
+}
+
+/* While typing in the subtitle editor on iOS, disable switch haptic overlays inside
+   the subtitle card so tapping Clear/Speak never steals textarea focus or dismisses keyboard. */
+html[data-subtitle-editing='true'] .subtitle-card button:not([data-allow-edit-haptic='true']) > [data-kigtts-haptic-trigger] {
+  pointer-events: none !important;
 }
 
 ::selection {
@@ -124,9 +137,11 @@ html.is-mouse-drag-scrolling * {
 
 input,
 textarea,
+select,
 [contenteditable='true'] {
   user-select: text;
   font-family: inherit;
+  font-weight: inherit;
 }
 
 code,
@@ -138,6 +153,7 @@ samp {
 
 button {
   font-family: inherit;
+  font-weight: inherit;
   border: none;
   background: none;
   color: inherit;
@@ -825,7 +841,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   justify-content: center;
   gap: 5px;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   line-height: 1;
   white-space: nowrap;
   background: var(--kigtts-compact-container);
@@ -1136,7 +1152,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   justify-content: center;
   gap: 6px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
   overflow: hidden;
   cursor: pointer;
   touch-action: none;
@@ -1216,7 +1232,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 .phrase-tile-title {
   font-size: 15.5px;
   line-height: 1.35;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   display: -webkit-box;
@@ -1263,7 +1279,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   white-space: nowrap;
   flex-shrink: 0;
   background: transparent;
@@ -1282,7 +1298,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   color: var(--md-sys-color-on-primary-container);
   border-color: transparent;
   border-radius: 16px !important;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
 }
 
 [data-ink-screen='true'] .cat-tab-btn {
@@ -1408,7 +1424,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 
 .setting-item-title {
   font-size: 15.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   color: var(--md-sys-color-on-surface);
   line-height: 1.3;
 }
@@ -1436,7 +1452,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   justify-content: center;
   gap: 6px;
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface-variant);
   border-radius: 8px;
@@ -1461,7 +1477,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
   border-radius: 22px !important;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
 }
 
 .m3e-seg-btn.is-pressed {
@@ -1620,7 +1636,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   justify-content: center;
   gap: 8px;
   font-size: 14.5px;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
   transition: border-radius 140ms var(--kigtts-spring), transform 120ms ease, filter 140ms ease;
 }
 
@@ -2024,7 +2040,7 @@ html[data-ios='true'] .m3e-select {
   background: var(--md-sys-color-inverse-surface);
   color: var(--md-sys-color-inverse-on-surface);
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
   pointer-events: none;
   animation: toastIn 180ms var(--kigtts-spring) both;
@@ -2106,7 +2122,7 @@ html[data-keyboard-open='true'] .app-toast {
   border-radius: 999px;
   color: var(--md-sys-color-primary);
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
   transition: background 150ms ease;
 }
 
@@ -2217,7 +2233,7 @@ html[data-keyboard-open='true'] .app-toast {
   justify-content: center;
   gap: 6px;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   color: var(--md-sys-color-on-surface-variant);
   background: transparent;
   transition: background 150ms ease, color 150ms ease;
@@ -2245,13 +2261,13 @@ html[data-keyboard-open='true'] .app-toast {
   padding: 8px 4px 10px;
   color: var(--md-sys-color-on-surface-variant);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   transition: color 160ms ease;
 }
 
 .phrase-type-tab.is-active {
   color: var(--md-sys-color-primary);
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
 }
 
 .phrase-type-tab.is-active::after {
@@ -2597,7 +2613,7 @@ html[data-keyboard-open='true'] .app-toast {
   flex: 1;
   min-width: 0;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--kigtts-weight-medium);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2614,7 +2630,7 @@ html[data-keyboard-open='true'] .app-toast {
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -2712,7 +2728,7 @@ html[data-keyboard-open='true'] .app-toast {
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: var(--kigtts-weight-semibold);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
   pointer-events: none;
   opacity: 0;
@@ -2952,6 +2968,14 @@ html[data-keyboard-open='true'] .app-toast {
   display: flex;
 }
 
+.quick-phrases-stage[data-cat-swipe-axis='x'] {
+  touch-action: pan-y;
+}
+
+.quick-phrases-stage[data-cat-swipe-axis='y'] {
+  touch-action: pan-x;
+}
+
 .quick-mode-layer {
   width: 100%;
   height: 100%;
@@ -2972,9 +2996,77 @@ html[data-keyboard-open='true'] .app-toast {
   animation: quickModeOut 140ms ease-out forwards;
 }
 
+@keyframes quickCatSlideLeft {
+  from {
+    opacity: 0.65;
+    transform: translate3d(38px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes quickCatSlideRight {
+  from {
+    opacity: 0.65;
+    transform: translate3d(-38px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes quickCatSlideUp {
+  from {
+    opacity: 0.65;
+    transform: translate3d(0, 26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes quickCatSlideDown {
+  from {
+    opacity: 0.65;
+    transform: translate3d(0, -26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.quick-mode-layer.is-cat-slide-left {
+  animation: quickCatSlideLeft 220ms var(--kigtts-spring) both;
+}
+
+.quick-mode-layer.is-cat-slide-right {
+  animation: quickCatSlideRight 220ms var(--kigtts-spring) both;
+}
+
+.quick-mode-layer.is-cat-slide-up {
+  animation: quickCatSlideUp 220ms var(--kigtts-spring) both;
+}
+
+.quick-mode-layer.is-cat-slide-down {
+  animation: quickCatSlideDown 220ms var(--kigtts-spring) both;
+}
+
 [data-reduced-motion='true'] .quick-mode-layer.is-entering,
 [data-reduced-motion='true'] .quick-mode-layer.is-exiting,
+[data-reduced-motion='true'] .quick-mode-layer.is-cat-slide-left,
+[data-reduced-motion='true'] .quick-mode-layer.is-cat-slide-right,
+[data-reduced-motion='true'] .quick-mode-layer.is-cat-slide-up,
+[data-reduced-motion='true'] .quick-mode-layer.is-cat-slide-down,
 [data-ink-screen='true'] .quick-mode-layer.is-entering,
-[data-ink-screen='true'] .quick-mode-layer.is-exiting {
+[data-ink-screen='true'] .quick-mode-layer.is-exiting,
+[data-ink-screen='true'] .quick-mode-layer.is-cat-slide-left,
+[data-ink-screen='true'] .quick-mode-layer.is-cat-slide-right,
+[data-ink-screen='true'] .quick-mode-layer.is-cat-slide-up,
+[data-ink-screen='true'] .quick-mode-layer.is-cat-slide-down {
   animation: none !important;
 }

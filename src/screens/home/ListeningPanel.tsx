@@ -136,7 +136,7 @@ export const ListeningPanel: React.FC<{
                       i === lines.length - 1
                         ? 'var(--md-sys-color-on-surface)'
                         : 'var(--md-sys-color-on-surface-variant)',
-                    fontWeight: i === lines.length - 1 ? 500 : 400,
+                    fontWeight: i === lines.length - 1 ? 'var(--kigtts-weight-medium)' : 'var(--kigtts-font-weight)',
                   }}
                 >
                   {line}
@@ -189,7 +189,7 @@ export const ListeningPanel: React.FC<{
                     }))
                   }
                 />
-                <span style={{ fontSize: 12, fontWeight: 600, minWidth: 34, textAlign: 'right' }}>
+                <span style={{ fontSize: 12, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 34, textAlign: 'right' }}>
                   {Math.round(persisted.recognition.captionTextSize)}
                 </span>
               </div>
@@ -304,7 +304,7 @@ export const ListeningQuickSettingsDialog: React.FC<{
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <label style={{ fontSize: 13.5, fontWeight: 500 }}>识别语言</label>
+        <label style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-medium)' }}>识别语言</label>
         <select
           className="m3e-select"
           value={rec.lang}

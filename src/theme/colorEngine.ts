@@ -585,12 +585,21 @@ export function applyThemeToDocument(
     ? `${customFontFamilyCss}, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif`
     : `"Google Sans Flex", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif`;
   root.style.setProperty('--kigtts-font-family', fontStack);
-  root.style.setProperty('--kigtts-font-weight', String(settings.fontWeight));
-  root.style.setProperty(
-    '--kigtts-heading-weight',
-    String(Math.min(900, settings.fontWeight + (settings.fontBold ? 250 : 150))),
-  );
 
+  // Exact AppearanceFont.kt global relative weight scale: base + (roleWeight - 400), +300 when fontBold
+  const baseWeight = Math.max(
+    100,
+    Math.min(900, Math.round(settings.fontWeight + (settings.fontBold ? 300 : 0))),
+  );
+  const weightAt = (delta: number) =>
+    String(Math.max(100, Math.min(900, baseWeight + delta)));
+  root.style.setProperty('--kigtts-font-weight', weightAt(0));
+  root.style.setProperty('--kigtts-weight-medium', weightAt(100));
+  root.style.setProperty('--kigtts-weight-semibold', weightAt(200));
+  root.style.setProperty('--kigtts-weight-bold', weightAt(300));
+  root.style.setProperty('--kigtts-heading-weight', weightAt(200));
+
+  root.classList.toggle('dark-theme', palette.isDark);
   root.dataset.theme = palette.isDark ? 'dark' : 'light';
   root.style.colorScheme = palette.isDark ? 'dark' : 'light';
   root.dataset.inkScreen = settings.inkScreen ? 'true' : 'false';

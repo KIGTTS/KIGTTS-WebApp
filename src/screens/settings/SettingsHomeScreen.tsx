@@ -244,7 +244,7 @@ export const SettingsHomeScreen: React.FC = () => {
         >
           <SymbolIcon name="account_circle" size={40} />
           <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 16.5, fontWeight: 700 }}>{t('nav.profile', undefined, '个人名片')}</div>
+            <div style={{ fontSize: 16.5, fontWeight: 'var(--kigtts-weight-bold)' }}>{t('nav.profile', undefined, '个人名片')}</div>
             <div style={{ fontSize: 13, opacity: 0.85, marginTop: 2 }}>
               {t('profile.setup_hint', undefined, '设置头像、社媒账号与专属扩列名片')}
             </div>
@@ -316,7 +316,7 @@ export const SettingsHomeScreen: React.FC = () => {
             >
               <SymbolIcon name={item.icon} size={20} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title}</div>
+                <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{item.title}</div>
                 <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>{item.summary}</div>
               </div>
             </button>
