@@ -389,12 +389,89 @@ export const FeedbackSettingsScreen: React.FC = () => {
   );
 };
 
-const GESTURE_SHAPES: { id: GestureShapeId; label: string; icon: string }[] = [
-  { id: 'm_shape', label: 'M 形', icon: 'show_chart' },
-  { id: 'w_shape', label: 'W 形', icon: 'ssid_chart' },
-  { id: 'z_shape', label: 'Z 形', icon: 'timeline' },
-  { id: 'lightning', label: '闪电', icon: 'bolt' },
+const GESTURE_SHAPES: {
+  id: GestureShapeId;
+  label: string;
+  /** Normalized [0..1] polyline vertices from native `SubtitleGestures.kt` */
+  vertices: readonly [number, number][];
+}[] = [
+  {
+    id: 'm_shape',
+    label: 'M 形',
+    vertices: [
+      [0, 1],
+      [0, 0],
+      [0.5, 0.6],
+      [1, 0],
+      [1, 1],
+    ],
+  },
+  {
+    id: 'w_shape',
+    label: 'W 形',
+    vertices: [
+      [0, 0],
+      [0, 1],
+      [0.5, 0.25],
+      [1, 1],
+      [1, 0],
+    ],
+  },
+  {
+    id: 'z_shape',
+    label: 'Z 形',
+    vertices: [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ],
+  },
+  {
+    id: 'lightning',
+    label: '闪电',
+    vertices: [
+      [1, 0],
+      [0.2, 0.45],
+      [0.8, 0.45],
+      [0, 1],
+    ],
+  },
 ];
+
+/**
+ * Exact 1:1 port of native Android `GesturePreview` in `QuickActionsSettings.kt`:
+ * 24×24dp canvas, 3dp inset, 1.5dp rounded primary stroke, and a 2dp start-point dot.
+ */
+const GesturePreviewIcon: React.FC<{ vertices: readonly [number, number][] }> = ({ vertices }) => {
+  const inset = 3;
+  const span = 24 - inset * 2;
+  const mapped = vertices.map(([x, y]) => [inset + x * span, inset + y * span] as const);
+  const pointsAttr = mapped.map(([x, y]) => `${x},${y}`).join(' ');
+  const [startX, startY] = mapped[0];
+
+  return (
+    <svg
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="gesture-preview-icon"
+      style={{ flexShrink: 0, display: 'block' }}
+    >
+      <polyline
+        points={pointsAttr}
+        fill="none"
+        stroke="var(--md-sys-color-primary)"
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={startX} cy={startY} r={2} fill="var(--md-sys-color-primary)" />
+    </svg>
+  );
+};
 
 /**
  * Custom self-drawn Quick Text Selector Dialog matching native KIGTTS 1.0.2
@@ -716,7 +793,7 @@ export const QuickActionsScreen: React.FC = () => {
                 key={g.id}
                 title={g.label}
                 summary={summary}
-                icon={g.icon}
+                leading={<GesturePreviewIcon vertices={g.vertices} />}
                 position={idx === GESTURE_SHAPES.length - 1 ? 'LAST' : 'MIDDLE'}
                 onClick={() => setPickingGesture(g.id)}
                 trailing={<SymbolIcon name="chevron_right" size={20} />}
