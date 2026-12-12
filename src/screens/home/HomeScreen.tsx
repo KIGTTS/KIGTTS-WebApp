@@ -188,6 +188,7 @@ export const HomeScreen: React.FC = () => {
       '[data-no-home-swipe="true"]',
       '.m3e-slider-wrap',
       '.cursor-track-strip',
+      '.quick-drag-zone',
       '.dock-main-pill',
       '.sheet-handle',
       '.panel-drag-handle',

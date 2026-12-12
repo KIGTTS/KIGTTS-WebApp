@@ -64,6 +64,7 @@ function attachTriggerToElement(el: HTMLElement): void {
   labelEl.style.cssText = [
     'position:absolute',
     'inset:0',
+    'z-index:2',
     'border-radius:inherit',
     'touch-action:inherit',
     'cursor:inherit',

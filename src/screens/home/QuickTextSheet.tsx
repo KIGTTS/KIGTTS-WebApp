@@ -453,8 +453,10 @@ export const QuickTextSheet: React.FC<{
   const pendingExtentRef = useRef<number | null>(null);
   const extentRafRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const suppressDragClickUntilRef = useRef(0);
 
   const dragRef = useRef<{
+    pointerId: number;
     startCoord: number;
     startExtent: number;
     startedClosed: boolean;
@@ -463,6 +465,7 @@ export const QuickTextSheet: React.FC<{
     velocityPxPerSec: number;
     lastAnchor: number;
     moved: boolean;
+    longPressed: boolean;
   } | null>(null);
 
   // Exact 1.0.2 stepped snap geometries
@@ -1334,14 +1337,26 @@ export const QuickTextSheet: React.FC<{
 
             <div
               className="quick-drag-zone"
+              role="button"
+              tabIndex={0}
+              aria-label={open ? t('quick.collapse', undefined, '收起快捷文本') : t('quick.dock', undefined, '快捷文本')}
               data-haptic-tap="true"
               style={{ cursor: open ? 'col-resize' : 'pointer' }}
               onPointerDown={(e) => {
-                (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                // Only capture immediately for mouse; on iOS/Android touch, calling setPointerCapture on
+                // pointerdown retargets click away from the child `<label><input switch>` haptic overlay!
+                if (e.pointerType === 'mouse') {
+                  try {
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
+                }
                 handlePressedRef.current = true;
                 const startW = liveExtentRef.current ?? settledLandscapeW;
                 applyExtentToDom(startW, true);
                 dragRef.current = {
+                  pointerId: e.pointerId,
                   startCoord: e.clientX,
                   startExtent: startW,
                   startedClosed: !open,
@@ -1352,11 +1367,12 @@ export const QuickTextSheet: React.FC<{
                     Math.abs(a - startW) < Math.abs(b - startW) ? a : b,
                   ),
                   moved: false,
+                  longPressed: false,
                 };
               }}
               onPointerMove={(e) => {
                 const dr = dragRef.current;
-                if (!dr) return;
+                if (!dr || e.pointerId !== dr.pointerId) return;
                 const now = performance.now();
                 const dt = Math.max(0.008, (now - dr.lastTime) / 1000);
                 const instantVel = (dr.lastCoord - e.clientX) / dt;
@@ -1366,8 +1382,14 @@ export const QuickTextSheet: React.FC<{
                 const dx = dr.startCoord - e.clientX;
                 if (!dr.moved && Math.abs(dx) > 6) {
                   dr.moved = true;
+                  suppressDragClickUntilRef.current = performance.now() + 450;
                   isDraggingRef.current = true;
                   setDraggingClasses(true);
+                  try {
+                    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  } catch {
+                    // ignore
+                  }
                 }
                 if (!dr.moved) return;
                 const rawW = dr.startExtent + dx;
@@ -1381,20 +1403,28 @@ export const QuickTextSheet: React.FC<{
                 }
                 scheduleLiveExtent(dampedW);
               }}
-              onPointerUp={() => {
+              onPointerUp={(e) => {
+                const dr = dragRef.current;
+                if (dr && e.pointerId !== dr.pointerId) return;
                 handlePressedRef.current = false;
                 const latestPending = pendingExtentRef.current;
                 cancelLiveExtentRaf();
-                const dr = dragRef.current;
                 dragRef.current = null;
                 isDraggingRef.current = false;
                 setDraggingClasses(false);
+                try {
+                  const el = e.currentTarget as HTMLElement;
+                  if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
                 if (!dr?.moved) {
+                  // Keep DOM stationary until the native `click` event hits `<label><input switch>` on iOS!
                   liveExtentRef.current = null;
                   applyExtentToDom(settledLandscapeW, false);
-                  handleToggleSheet();
                   return;
                 }
+                suppressDragClickUntilRef.current = performance.now() + 350;
                 const cur = latestPending ?? liveExtentRef.current ?? settledLandscapeW;
                 liveExtentRef.current = null;
                 resetDragPhases();
@@ -1418,6 +1448,16 @@ export const QuickTextSheet: React.FC<{
                 resetDragPhases();
                 applyExtentToDom(settledLandscapeW, false);
                 notifySheetSettled();
+              }}
+              onClick={() => {
+                if (performance.now() < suppressDragClickUntilRef.current) return;
+                handleToggleSheet();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleToggleSheet();
+                }
               }}
             >
               <div
@@ -1515,14 +1555,26 @@ export const QuickTextSheet: React.FC<{
           {/* Center morphing primary pill / stepped drag handle */}
           <div
             className="quick-drag-zone"
+            role="button"
+            tabIndex={0}
+            aria-label={open ? t('quick.collapse', undefined, '收起快捷文本') : t('quick.dock', undefined, '快捷文本')}
             data-haptic-tap="true"
             style={{ cursor: open ? 'row-resize' : 'pointer' }}
             onPointerDown={(e) => {
-              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+              // Only capture immediately for mouse; on iOS/Android touch, calling setPointerCapture on
+              // pointerdown retargets click away from the child `<label><input switch>` haptic overlay!
+              if (e.pointerType === 'mouse') {
+                try {
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
+              }
               handlePressedRef.current = true;
               const startH = liveExtentRef.current ?? settledPortraitH;
               applyExtentToDom(startH, true);
               dragRef.current = {
+                pointerId: e.pointerId,
                 startCoord: e.clientY,
                 startExtent: startH,
                 startedClosed: !open,
@@ -1531,11 +1583,14 @@ export const QuickTextSheet: React.FC<{
                 velocityPxPerSec: 0,
                 lastAnchor: portraitGeo.nearest(startH),
                 moved: false,
+                longPressed: false,
               };
               if (!open) {
                 longPressTimerRef.current = window.setTimeout(() => {
                   if (dragRef.current && !dragRef.current.moved) {
                     dragRef.current.moved = true;
+                    dragRef.current.longPressed = true;
+                    suppressDragClickUntilRef.current = performance.now() + 500;
                     toggleListening('subtitle');
                     showToast(listening ? '已停止语音输入' : '语音直输字幕已开始');
                   }
@@ -1544,7 +1599,7 @@ export const QuickTextSheet: React.FC<{
             }}
             onPointerMove={(e) => {
               const dr = dragRef.current;
-              if (!dr) return;
+              if (!dr || e.pointerId !== dr.pointerId) return;
               const now = performance.now();
               const dt = Math.max(0.008, (now - dr.lastTime) / 1000);
               // Positive velocity = dragging UP (expanding)
@@ -1555,14 +1610,20 @@ export const QuickTextSheet: React.FC<{
               const dy = dr.startCoord - e.clientY;
               if (!dr.moved && Math.abs(dy) > 8) {
                 dr.moved = true;
+                suppressDragClickUntilRef.current = performance.now() + 450;
                 isDraggingRef.current = true;
                 setDraggingClasses(true);
                 if (longPressTimerRef.current) {
                   clearTimeout(longPressTimerRef.current);
                   longPressTimerRef.current = null;
                 }
+                try {
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
               }
-              if (!dr.moved) return;
+              if (!dr.moved || dr.longPressed) return;
               const rawH = dr.startExtent + dy;
               const dampedH = portraitGeo.damp(rawH);
               const nearestStop = portraitGeo.nearest(dampedH);
@@ -1572,7 +1633,9 @@ export const QuickTextSheet: React.FC<{
               }
               scheduleLiveExtent(dampedH);
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              const dr = dragRef.current;
+              if (dr && e.pointerId !== dr.pointerId) return;
               handlePressedRef.current = false;
               const latestPending = pendingExtentRef.current;
               cancelLiveExtentRaf();
@@ -1580,14 +1643,26 @@ export const QuickTextSheet: React.FC<{
                 clearTimeout(longPressTimerRef.current);
                 longPressTimerRef.current = null;
               }
-              const dr = dragRef.current;
               dragRef.current = null;
               isDraggingRef.current = false;
               setDraggingClasses(false);
+              try {
+                const el = e.currentTarget as HTMLElement;
+                if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
               if (!dr?.moved) {
+                // Keep DOM stationary until the native `click` event hits `<label><input switch>` on iOS!
                 liveExtentRef.current = null;
                 applyExtentToDom(settledPortraitH, false);
-                handleToggleSheet();
+                return;
+              }
+              suppressDragClickUntilRef.current = performance.now() + 350;
+              if (dr.longPressed) {
+                liveExtentRef.current = null;
+                resetDragPhases();
+                applyExtentToDom(settledPortraitH, false);
                 return;
               }
               // Exact HomeSheetMotion.kt + PortraitPanelGeometry.kt stepped row settle:
@@ -1621,6 +1696,16 @@ export const QuickTextSheet: React.FC<{
               resetDragPhases();
               applyExtentToDom(settledPortraitH, false);
               notifySheetSettled();
+            }}
+            onClick={() => {
+              if (performance.now() < suppressDragClickUntilRef.current) return;
+              handleToggleSheet();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleToggleSheet();
+              }
             }}
           >
             <div
