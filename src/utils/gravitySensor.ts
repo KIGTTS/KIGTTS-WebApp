@@ -41,6 +41,7 @@ const subscribers = new Set<Subscriber>();
 const permListeners = new Set<(state: GravityPermissionState) => void>();
 
 let listening = false;
+let gestureArmed = false;
 let hasDeviceMotionGravity = false;
 let filteredRaw: GravityVec2 | null = null;
 let permissionState: GravityPermissionState = detectInitialPermission();
@@ -270,6 +271,27 @@ export function requestGravityPermission(): Promise<GravityPermissionState> {
   });
 }
 
+function onGestureUnlock(): void {
+  disarmGestureUnlock();
+  if (permissionState === 'prompt') {
+    void requestGravityPermission();
+  }
+}
+
+function armGestureUnlock(): void {
+  if (gestureArmed || permissionState !== 'prompt' || typeof window === 'undefined') return;
+  gestureArmed = true;
+  window.addEventListener('touchend', onGestureUnlock, { capture: true, passive: true });
+  window.addEventListener('click', onGestureUnlock, { capture: true, passive: true });
+}
+
+function disarmGestureUnlock(): void {
+  if (!gestureArmed || typeof window === 'undefined') return;
+  gestureArmed = false;
+  window.removeEventListener('touchend', onGestureUnlock, { capture: true });
+  window.removeEventListener('click', onGestureUnlock, { capture: true });
+}
+
 /**
  * Subscribe to live gravity tilt updates. Automatically starts & stops global sensor
  * listeners based on active subscriber count (zero battery cost when inactive).
@@ -281,12 +303,16 @@ export function subscribeGravityTilt(onSample: (reading: GravityReading) => void
     flowerTilt: { x: 0, y: 0 },
   };
   subscribers.add(sub);
+  if (permissionState === 'prompt') {
+    armGestureUnlock();
+  }
   if (permissionState !== 'denied' && permissionState !== 'unsupported') {
     attachListeners();
   }
   return () => {
     subscribers.delete(sub);
     if (subscribers.size === 0) {
+      disarmGestureUnlock();
       detachListeners();
     }
   };

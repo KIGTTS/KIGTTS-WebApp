@@ -6,6 +6,7 @@ import { ModalDialog, PageScaffold, SettingItem, SettingsGroup } from '../../com
 import { SymbolIcon } from '../../components/BrandMark';
 import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
 import { usePwaInstall } from '../../utils/pwaInstall';
+import { getGravityPermissionState, requestGravityPermission } from '../../utils/gravitySensor';
 import { PersonalCardHero } from '../profile/PersonalCardScreen';
 
 interface SettingsNavItem {
@@ -273,6 +274,9 @@ export const SettingsHomeScreen: React.FC = () => {
                 icon={item.icon}
                 position={pos}
                 onClick={() => {
+                  if (item.dest?.name === 'settings-about' && getGravityPermissionState() === 'prompt') {
+                    void requestGravityPermission();
+                  }
                   if (item.action) item.action();
                   else if (item.dest) navigate(item.dest);
                 }}

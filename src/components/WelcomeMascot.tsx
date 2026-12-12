@@ -13,13 +13,10 @@ import {
   Vec2,
 } from './welcomeMascotEngine';
 import {
-  GravityPermissionState,
   getGravityPermissionState,
   requestGravityPermission,
-  subscribeGravityPermission,
   subscribeGravityTilt,
 } from '../utils/gravitySensor';
-import { SymbolIcon } from './BrandMark';
 
 interface WelcomeMascotProps {
   maxWidth?: number | string;
@@ -53,7 +50,6 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   const [visible, setVisible] = useState(true);
   const [appeared, setAppeared] = useState(false);
   const [cursorMode, setCursorMode] = useState<'default' | 'grab' | 'grabbing'>('default');
-  const [gravityPerm, setGravityPerm] = useState<GravityPermissionState>(() => getGravityPermissionState());
   const [osReducedMotion, setOsReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -69,9 +65,6 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
-
-  // Track iOS/Web motion sensor permission state
-  useEffect(() => subscribeGravityPermission(setGravityPerm), []);
 
   // Load & parse bundled welcome.svg rig once
   useEffect(() => {
@@ -356,8 +349,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
         aria-label="KIGTTS 兔耳少女动态立绘"
         data-allow-drag-scroll="true"
         onClick={() => {
-          // On iOS 13–27, tapping the mascot seamlessly unlocks gravity sensing in a direct user gesture
-          if (gravityPerm === 'prompt' && !inkScreen && !reducedMotion) {
+          if (getGravityPermissionState() === 'prompt' && !inkScreen && !reducedMotion) {
             void requestGravityPermission();
           }
         }}
@@ -374,20 +366,6 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
           cursor: cursorMode,
         }}
       />
-      {gravityPerm === 'prompt' && !inkScreen && !reducedMotion && visible && active && (
-        <button
-          type="button"
-          data-testid="mascot-gravity-btn"
-          className="mascot-gravity-pill"
-          onClick={(e) => {
-            e.stopPropagation();
-            void requestGravityPermission();
-          }}
-        >
-          <SymbolIcon name="screen_rotation" size={14} />
-          <span>开启重力感应</span>
-        </button>
-      )}
     </div>
   );
 };

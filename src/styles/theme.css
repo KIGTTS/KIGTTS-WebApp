@@ -3305,29 +3305,3 @@ html[data-keyboard-open='true'] .app-toast {
 [data-reduced-motion='true'] .m3-ripple-layer {
   display: none !important;
 }
-
-/* Subtle iOS gravity-sensor unlock pill overlaid on WelcomeMascot only when iOS permission is 'prompt' */
-.mascot-gravity-pill {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  z-index: 4;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: var(--kigtts-weight-medium);
-  color: var(--md-sys-color-on-secondary-container);
-  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 86%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
-  transition: transform 160ms var(--kigtts-spring-spatial), opacity 180ms ease;
-}
-
-.mascot-gravity-pill:active {
-  transform: scale(0.95);
-}
