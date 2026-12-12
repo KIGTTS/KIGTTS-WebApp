@@ -888,7 +888,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     const payload = {
       format: 'kigtts-web-backup',
-      version: '1.0.2',
+      version: '1.0.0',
       exportedAt: Date.now(),
       state: persisted,
       media: encodedMedia,

@@ -119,7 +119,7 @@ export const FontSettingsScreen: React.FC = () => {
           你好，一起合个影吧！
         </div>
         <div style={{ fontSize: 15, color: 'var(--md-sys-color-on-surface-variant)' }}>
-          KIGTTS 1.0.2 · 0123456789 · AaBbCc
+          KIGTTS 1.0.0 · 0123456789 · AaBbCc
         </div>
       </div>
 
@@ -1291,7 +1291,7 @@ export const AboutScreen: React.FC = () => {
           {t('about.tagline', undefined, '娃娃们的随身对白框')}
         </div>
         <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-bold)', color: 'var(--md-sys-color-primary)' }}>
-          1.0.2 Web Edition
+          1.0.0 Web Edition
         </div>
       </div>
 

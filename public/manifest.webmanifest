@@ -2,7 +2,7 @@
   "id": "./",
   "name": "KIGTTS",
   "short_name": "KIGTTS",
-  "description": "娃娃们的随身对白框 · 纯网页版 (1.0.2)",
+  "description": "娃娃们的随身对白框 · 纯网页版 (1.0.0)",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

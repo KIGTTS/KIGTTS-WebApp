@@ -172,7 +172,7 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'about',
             title: t('settings.category.about', undefined, '关于'),
-            summary: '1.0.2',
+            summary: '1.0.0',
             icon: 'info',
             dest: { name: 'settings-about' },
             keywords: '关于 版本 开源 隐私 协议 引导 about version',

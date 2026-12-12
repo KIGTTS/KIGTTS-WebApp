@@ -263,7 +263,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                   </h1>
                   <WelcomeWordmark />
                   <p style={{ margin: 0, fontSize: 15, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    {t('onboarding.welcome.body', undefined, '娃娃们的随身对白框 · 纯网页版 1.0.2')}
+                    {t('onboarding.welcome.body', undefined, '娃娃们的随身对白框 · 纯网页版 1.0.0')}
                   </p>
 
                   {/* Language Pill */}
@@ -464,7 +464,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     {t('onboarding.presets.title', undefined, '挑选常用的快捷短语')}
                   </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    已同步原版 1.0.2 的 9 组 51 张预设卡片，按需勾选，之后随时可以编辑增删。
+                    已内置 9 组 51 张预设卡片，按需勾选，之后随时可以编辑增删。
                   </p>
                 </div>
 
