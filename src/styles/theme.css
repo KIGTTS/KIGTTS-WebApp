@@ -166,11 +166,34 @@ button:disabled {
   cursor: default;
 }
 
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+[role='button']:focus:not(:focus-visible),
+[role='switch']:focus:not(:focus-visible),
+[role='radio']:focus:not(:focus-visible),
+[role='tab']:focus:not(:focus-visible) {
+  outline: none;
+}
+
 button:focus-visible,
 a:focus-visible,
-select:focus-visible {
+select:focus-visible,
+[role='button']:focus-visible {
   outline: 2px solid var(--md-sys-color-primary);
   outline-offset: 2px;
+}
+
+/* Touch devices without fine pointer never stick a focus ring after finger tap */
+@media (hover: none) and (pointer: coarse) {
+  button:focus-visible,
+  a:focus-visible,
+  [role='button']:focus-visible,
+  [role='switch']:focus-visible,
+  [role='radio']:focus-visible,
+  [role='tab']:focus-visible {
+    outline: none;
+  }
 }
 
 .subtitle-editor-input:focus,
@@ -513,8 +536,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
     transform 200ms var(--kigtts-spring-spatial);
 }
 
-.plain-icon-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .plain-icon-btn:hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
 }
 
 .plain-icon-btn:active {
@@ -534,8 +559,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
     transform 220ms var(--kigtts-spring-spatial);
 }
 
-.page-back-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .page-back-btn:hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 9%, transparent);
+  }
 }
 
 .page-back-btn:active,
@@ -551,8 +578,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   will-change: transform;
 }
 
-.back-btn-motion:hover .back-btn-arrow {
-  transform: translateX(-1.5px);
+@media (hover: hover) and (pointer: fine) {
+  .back-btn-motion:hover .back-btn-arrow {
+    transform: translateX(-1.5px);
+  }
 }
 
 .back-btn-motion:active .back-btn-arrow,
@@ -871,8 +900,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   border-bottom-right-radius: 16px;
 }
 
-.elastic-btn:hover {
-  filter: brightness(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .elastic-btn:hover {
+    filter: brightness(1.06);
+  }
 }
 
 .elastic-btn.is-pressed {
@@ -1224,7 +1255,7 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   transition: border-radius 220ms var(--kigtts-spring-spatial);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .phrase-tile:hover {
     filter: brightness(0.98);
   }
@@ -1395,8 +1426,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
 .setting-item.is-clickable {
   cursor: pointer;
 }
-.setting-item.is-clickable:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, var(--md-sys-color-surface-container-low));
+@media (hover: hover) and (pointer: fine) {
+  .setting-item.is-clickable:hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, var(--md-sys-color-surface-container-low));
+  }
 }
 
 [data-ink-screen='true'] .setting-item {
@@ -2016,8 +2049,10 @@ html[data-ios='true'] .m3e-select {
   color: var(--md-sys-color-on-surface);
 }
 
-.popup-menu-item:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .popup-menu-item:hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  }
 }
 
 .popup-menu-item-trailing {
@@ -2127,8 +2162,10 @@ html[data-keyboard-open='true'] .app-toast {
   transition: background 150ms ease;
 }
 
-.quick-editor-group-btn:hover {
-  background: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+@media (hover: hover) and (pointer: fine) {
+  .quick-editor-group-btn:hover {
+    background: color-mix(in srgb, var(--md-sys-color-primary) 10%, transparent);
+  }
 }
 
 .quick-editor-grid-scroll {
@@ -2163,8 +2200,10 @@ html[data-keyboard-open='true'] .app-toast {
     opacity 140ms ease;
 }
 
-.editable-phrase-card:hover {
-  filter: brightness(0.985);
+@media (hover: hover) and (pointer: fine) {
+  .editable-phrase-card:hover {
+    filter: brightness(0.985);
+  }
 }
 
 .editable-phrase-card.is-dragging {
@@ -2212,8 +2251,10 @@ html[data-keyboard-open='true'] .app-toast {
   transition: transform 120ms ease, filter 120ms ease;
 }
 
-.editable-phrase-delete:hover {
-  filter: brightness(1.08);
+@media (hover: hover) and (pointer: fine) {
+  .editable-phrase-delete:hover {
+    filter: brightness(1.08);
+  }
 }
 
 .editable-phrase-delete:active {
@@ -2240,9 +2281,11 @@ html[data-keyboard-open='true'] .app-toast {
   transition: background 150ms ease, color 150ms ease;
 }
 
-.editable-add-tile:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
-  color: var(--md-sys-color-on-surface);
+@media (hover: hover) and (pointer: fine) {
+  .editable-add-tile:hover {
+    background: color-mix(in srgb, var(--md-sys-color-on-surface) 7%, transparent);
+    color: var(--md-sys-color-on-surface);
+  }
 }
 
 /* M3 PrimaryTabRow for PhraseTypeTabs.kt */
