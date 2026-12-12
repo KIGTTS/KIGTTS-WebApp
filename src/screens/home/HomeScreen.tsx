@@ -173,7 +173,7 @@ export const HomeScreen: React.FC = () => {
     const rootEl = homeRootRef.current;
     if (!rootEl) return;
 
-    const LOCK_X = 14;
+    const LOCK_X = 22;
     const COMMIT_X = 76;
     const FLICK_MIN_X = 42;
     const FLICK_VEL = 0.45; // px/ms
@@ -340,6 +340,7 @@ export const HomeScreen: React.FC = () => {
       if (!st.enabled) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (document.documentElement.dataset.kigttsReordering === 'true') return;
+      if (document.documentElement.dataset.kigttsPinching === 'true') return;
       if (document.querySelector('.modal-backdrop')) return;
       if (!(e.target instanceof Element)) return;
 
@@ -379,7 +380,11 @@ export const HomeScreen: React.FC = () => {
         if (wasLocked) resetVisuals(true);
         return;
       }
-      if (!swipeStateRef.current.enabled || document.documentElement.dataset.kigttsReordering === 'true') {
+      if (
+        !swipeStateRef.current.enabled ||
+        document.documentElement.dataset.kigttsReordering === 'true' ||
+        document.documentElement.dataset.kigttsPinching === 'true'
+      ) {
         const wasLocked = session.locked;
         session = null;
         if (wasLocked) resetVisuals(true);
@@ -476,12 +481,21 @@ export const HomeScreen: React.FC = () => {
       }
     };
 
+    const onPinchStart = () => {
+      if (session) {
+        const wasLocked = session.locked;
+        session = null;
+        if (wasLocked) resetVisuals(true);
+      }
+    };
+
     rootEl.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     window.addEventListener('pointercancel', onPointerCancel, { passive: true });
     window.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
     window.addEventListener('kigtts:drag-scroll-start', onDragScrollStart);
+    window.addEventListener('kigtts:pinch-start', onPinchStart);
 
     return () => {
       clearResetTimer();
@@ -493,6 +507,7 @@ export const HomeScreen: React.FC = () => {
       window.removeEventListener('pointercancel', onPointerCancel);
       window.removeEventListener('touchmove', onTouchMoveGuard);
       window.removeEventListener('kigtts:drag-scroll-start', onDragScrollStart);
+      window.removeEventListener('kigtts:pinch-start', onPinchStart);
     };
   }, [landscape]);
 

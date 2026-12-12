@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
   AlbumPhoto,
   CameraSettings,
@@ -394,6 +394,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!e.isTrusted) return;
       if (isHapticProxyEvent(e.target)) return;
       if (!(e.target instanceof Element)) return;
+      if (e.target.closest('[data-no-haptic="true"], .subtitle-body-wrap')) return;
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable)
+      ) {
+        return;
+      }
       if (e.target.closest(INTERACTIVE_SELECTOR)) {
         triggerHapticFeedback(10);
       }
@@ -474,8 +482,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [persisted.customFonts]);
 
-  // Resolve and apply Material 3 Expressive theme
-  useEffect(() => {
+  // Resolve and apply Material 3 Expressive theme synchronously before paint & child effects
+  useLayoutEffect(() => {
     const palette = resolvePalette(persisted.theme, systemDark);
     const customFont =
       persisted.theme.fontFamily !== 'system'

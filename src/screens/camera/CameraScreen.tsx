@@ -10,7 +10,6 @@ import type {
 } from '../../types/app';
 import {
   applyColorMatrixToCanvas,
-  BUILTIN_EXPRESSION_STICKERS,
   PHOTO_FILTERS,
   POLAROID_FORMATS,
 } from '../../data/presets';
@@ -555,14 +554,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   // Overlays & pickers
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterTab, setFilterTab] = useState<'FILTERS' | 'EFFECTS'>('FILTERS');
-  const [stickersOpen, setStickersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [settingsDragY, setSettingsDragY] = useState(0);
   const settingsDragRef = useRef<{ startY: number; dragging: boolean } | null>(null);
-  const [activeStickerSrc, setActiveStickerSrc] = useState<string | null>(null);
-  const [stickerPos, setStickerPos] = useState({ x: 0.5, y: 0.42, scale: 0.34 });
 
   // Zoom, EV & Pro parameters
   const [zoom, setZoom] = useState(1.0);
@@ -573,8 +569,19 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [proManualFocus, setProManualFocus] = useState(false);
   const [activeParam, setActiveParam] = useState<ProKey | null>(null);
 
-  // Focus ring indicator
-  const [focusRing, setFocusRing] = useState<{ x: number; y: number; key: number } | null>(null);
+  // Tap-to-focus + spot auto-metering + temporary side exposure slider (`CameraFocusOverlay.kt`)
+  const [focusTarget, setFocusTarget] = useState<{
+    x: number;
+    y: number;
+    key: number;
+    w: number;
+    h: number;
+  } | null>(null);
+  const [focusMeterEv, setFocusMeterEv] = useState(0);
+  const [focusSliderDragging, setFocusSliderDragging] = useState(false);
+  const focusFadeTimerRef = useRef<number | null>(null);
+  const focusLastTickRef = useRef(0);
+  const meterCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Mode strip auto-collapse & swipe-to-switch state (`CameraModeStrip.kt`)
   const [modeStripExpanded, setModeStripExpanded] = useState(true);
@@ -781,7 +788,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   useEffect(() => {
     if (mode === 'SCAN') {
       setFiltersOpen(false);
-      setStickersOpen(false);
       setActiveParam(null);
     }
     if (mode !== 'PRO' && activeParam && activeParam !== 'EV') {
@@ -789,8 +795,175 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     }
   }, [mode, activeParam]);
 
+  // Reset temporary spot-metered exposure when switching lens or shooting mode
   useEffect(() => {
-    if (!pageActive || (!settingsOpen && !filtersOpen && !stickersOpen && !activeParam)) return;
+    setFocusTarget(null);
+    setFocusMeterEv(0);
+    setFocusSliderDragging(false);
+    if (focusFadeTimerRef.current !== null) {
+      window.clearTimeout(focusFadeTimerRef.current);
+      focusFadeTimerRef.current = null;
+    }
+  }, [facing, mode]);
+
+  useEffect(() => {
+    return () => {
+      if (focusFadeTimerRef.current !== null) {
+        window.clearTimeout(focusFadeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleFocusHide = useCallback((delayMs = 3200) => {
+    if (focusFadeTimerRef.current !== null) {
+      window.clearTimeout(focusFadeTimerRef.current);
+    }
+    focusFadeTimerRef.current = window.setTimeout(() => {
+      focusFadeTimerRef.current = null;
+      setFocusTarget(null);
+    }, delayMs);
+  }, []);
+
+  // Combined effective EV = global EV + temporary tap-focus metered/adjusted EV
+  const effectiveEv = Math.max(-2.5, Math.min(2.5, ev + focusMeterEv));
+
+  // Sync hardware exposureCompensation constraint when the camera track exposes it
+  useEffect(() => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || typeof track.getCapabilities !== 'function') return;
+    try {
+      const caps = track.getCapabilities() as MediaTrackCapabilities & {
+        exposureCompensation?: { min?: number; max?: number; step?: number };
+      };
+      const range = caps.exposureCompensation;
+      if (range && typeof range.min === 'number' && typeof range.max === 'number' && range.min < range.max) {
+        const clamped = Math.max(range.min, Math.min(range.max, effectiveEv));
+        track
+          .applyConstraints({
+            advanced: [{ exposureCompensation: clamped } as unknown as MediaTrackConstraintSet],
+          })
+          .catch(() => {});
+      }
+    } catch {
+      // ignore unsupported hardware capability
+    }
+  }, [effectiveEv, streamReady]);
+
+  // Tap-to-focus + automatic spot luminance metering (hardware pointsOfInterest + local video frame luminance)
+  const handleViewfinderFocusTap = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (cameraError || filtersOpen || mode === 'SCAN') return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+      const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+      const nx = x / rect.width;
+      const ny = y / rect.height;
+
+      setFocusTarget({ x, y, key: Date.now(), w: rect.width, h: rect.height });
+      haptic(8);
+      scheduleFocusHide(3200);
+
+      // 1. Hardware AF / AE point-of-interest when supported by browser & camera driver
+      const track = streamRef.current?.getVideoTracks()[0];
+      if (track && typeof track.getCapabilities === 'function') {
+        try {
+          const caps = track.getCapabilities() as Record<string, unknown>;
+          const adv: Record<string, unknown> = {};
+          if ('pointsOfInterest' in caps) {
+            const rawX = facing === 'user' && persisted.camera.mirrorFront ? 1 - nx : nx;
+            adv.pointsOfInterest = [
+              { x: Math.max(0, Math.min(1, rawX)), y: Math.max(0, Math.min(1, ny)) },
+            ];
+          }
+          if (Array.isArray(caps.focusMode) && caps.focusMode.includes('single-shot')) {
+            adv.focusMode = 'single-shot';
+          }
+          if (Array.isArray(caps.exposureMode) && caps.exposureMode.includes('continuous')) {
+            adv.exposureMode = 'continuous';
+          }
+          if (Object.keys(adv).length > 0) {
+            track.applyConstraints({ advanced: [adv as MediaTrackConstraintSet] }).catch(() => {});
+          }
+        } catch {
+          // ignore unsupported hardware focus constraints
+        }
+      }
+
+      // 2. Local spot luminance metering directly from the live video frame
+      const video = videoRef.current;
+      if (video && streamReady && video.videoWidth > 0 && video.videoHeight > 0) {
+        try {
+          const vw = video.videoWidth;
+          const vh = video.videoHeight;
+          const viewRatio = rect.width / rect.height;
+          const videoRatio = vw / vh;
+
+          // Match CSS objectFit: cover + scale(zoom) crop window
+          let visW = vw;
+          let visH = vh;
+          if (videoRatio > viewRatio) {
+            visW = vh * viewRatio;
+          } else {
+            visH = vw / viewRatio;
+          }
+          const zoomedW = visW / Math.max(1, zoom);
+          const zoomedH = visH / Math.max(1, zoom);
+          const cropX = (vw - zoomedW) / 2;
+          const cropY = (vh - zoomedH) / 2;
+
+          const sampleNx = facing === 'user' && persisted.camera.mirrorFront ? 1 - nx : nx;
+          const cx = cropX + sampleNx * zoomedW;
+          const cy = cropY + ny * zoomedH;
+          const patchSize = Math.max(24, Math.round(Math.min(zoomedW, zoomedH) * 0.14));
+          const sx = Math.max(0, Math.min(vw - patchSize, Math.round(cx - patchSize / 2)));
+          const sy = Math.max(0, Math.min(vh - patchSize, Math.round(cy - patchSize / 2)));
+
+          if (!meterCanvasRef.current) {
+            const c = document.createElement('canvas');
+            c.width = 24;
+            c.height = 24;
+            meterCanvasRef.current = c;
+          }
+          const mc = meterCanvasRef.current;
+          const mctx = mc.getContext('2d', { willReadFrequently: true });
+          if (mctx) {
+            mctx.drawImage(video, sx, sy, patchSize, patchSize, 0, 0, 24, 24);
+            const data = mctx.getImageData(0, 0, 24, 24).data;
+            let lumSum = 0;
+            let weightSum = 0;
+            for (let py = 0; py < 24; py++) {
+              for (let px = 0; px < 24; px++) {
+                const dx = (px - 11.5) / 12;
+                const dy = (py - 11.5) / 12;
+                const w = Math.max(0.2, 1 - (dx * dx + dy * dy) * 0.65);
+                const idx = (py * 24 + px) * 4;
+                const lum = (0.2126 * data[idx] + 0.7152 * data[idx + 1] + 0.0722 * data[idx + 2]) / 255;
+                lumSum += lum * w;
+                weightSum += w;
+              }
+            }
+            const avgLum = Math.max(0.05, Math.min(0.98, lumSum / Math.max(1, weightSum)));
+            // Compute automatic spot-metering EV delta toward balanced mid-tone (0.48)
+            const rawDelta = Math.log2(0.48 / avgLum) * 0.72;
+            const autoEv =
+              Math.abs(rawDelta) < 0.14
+                ? 0
+                : Math.round(Math.max(-1.6, Math.min(1.6, rawDelta)) * 10) / 10;
+            setFocusMeterEv(autoEv);
+            focusLastTickRef.current = Math.round(autoEv * 5);
+          }
+        } catch {
+          // ignore transient canvas read error
+        }
+      }
+    },
+    [cameraError, filtersOpen, mode, haptic, scheduleFocusHide, facing, persisted.camera.mirrorFront, streamReady, zoom],
+  );
+
+  useEffect(() => {
+    if (!pageActive || (!settingsOpen && !filtersOpen && !activeParam)) return;
     return registerBackHandler(() => {
       if (settingsOpen) {
         setSettingsOpen(false);
@@ -800,17 +973,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setFiltersOpen(false);
         return true;
       }
-      if (stickersOpen) {
-        setStickersOpen(false);
-        return true;
-      }
       if (activeParam) {
         setActiveParam(null);
         return true;
       }
       return false;
     });
-  }, [pageActive, settingsOpen, filtersOpen, stickersOpen, activeParam]);
+  }, [pageActive, settingsOpen, filtersOpen, activeParam]);
 
   const playShutterFeedback = useCallback(() => {
     haptic(18);
@@ -920,8 +1089,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     if (filter !== 'ORIGINAL' && filterStrength > 0 && activeFilterDef.cssPreview !== 'none') {
       parts.push(activeFilterDef.cssPreview);
     }
-    const bright = 1 + ev * 0.16 + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
-    if (Math.abs(bright - 1) > 0.01) parts.push(`brightness(${Math.max(0.45, Math.min(1.65, bright)).toFixed(2)})`);
+    const bright = Math.pow(2, effectiveEv * 0.32) + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
+    if (Math.abs(bright - 1) > 0.01) parts.push(`brightness(${Math.max(0.4, Math.min(1.85, bright)).toFixed(2)})`);
     const contrast = 1 + proShutter * 0.18 + (effect === 'BLOOM' ? -0.06 * effectStrength : 0);
     if (Math.abs(contrast - 1) > 0.01) parts.push(`contrast(${Math.max(0.7, Math.min(1.35, contrast)).toFixed(2)})`);
     if (proWb > 5600) {
@@ -935,7 +1104,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       parts.push(`saturate(${(1 + effectStrength * 0.18).toFixed(2)})`);
     }
     return parts.length > 0 ? parts.join(' ') : 'none';
-  }, [filter, filterStrength, activeFilterDef.cssPreview, ev, proIso, proShutter, proWb, effect, effectStrength]);
+  }, [filter, filterStrength, activeFilterDef.cssPreview, effectiveEv, proIso, proShutter, proWb, effect, effectStrength]);
 
   const capturePhotoNow = useCallback(async () => {
     const video = videoRef.current;
@@ -971,9 +1140,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       ctx.translate(outW, 0);
       ctx.scale(-1, 1);
     }
-    const bright = 1 + ev * 0.16 + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
+    const bright = Math.pow(2, effectiveEv * 0.32) + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
     if (Math.abs(bright - 1) > 0.01) {
-      ctx.filter = `brightness(${Math.max(0.45, Math.min(1.65, bright)).toFixed(2)})`;
+      ctx.filter = `brightness(${Math.max(0.4, Math.min(1.85, bright)).toFixed(2)})`;
     }
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
     ctx.restore();
@@ -1012,18 +1181,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       filter: 'ORIGINAL',
       filterStrength: 1,
       watermark,
-      stickers: activeStickerSrc
-        ? [
-            {
-              id: `stk_${Date.now()}`,
-              src: activeStickerSrc,
-              x: stickerPos.x,
-              y: stickerPos.y,
-              scale: stickerPos.scale,
-              rotation: 0,
-            },
-          ]
-        : [],
+      stickers: [],
     };
     updatePersisted((prev) => ({ ...prev, albumPhotos: [photo, ...prev.albumPhotos] }));
     showToast(mode === 'POLAROID' ? '拍立得已存入相册' : '照片已保存');
@@ -1034,7 +1192,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     zoom,
     facing,
     persisted.camera.mirrorFront,
-    ev,
+    effectiveEv,
     proIso,
     filter,
     filterStrength,
@@ -1043,8 +1201,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     mode,
     polaroidFormat,
     watermark,
-    activeStickerSrc,
-    stickerPos,
     updatePersisted,
     showToast,
   ]);
@@ -1114,7 +1270,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     if (timerSec > 0) {
       let left: number = timerSec;
       setFiltersOpen(false);
-      setStickersOpen(false);
       setCountdown(left);
       const iv = window.setInterval(() => {
         left -= 1;
@@ -1142,14 +1297,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       } else if (e.key === 'Escape') {
         if (settingsOpen) setSettingsOpen(false);
         else if (filtersOpen) setFiltersOpen(false);
-        else if (stickersOpen) setStickersOpen(false);
         else if (activeParam) setActiveParam(null);
         else navigateBack();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pageActive, triggerShutter, settingsOpen, filtersOpen, stickersOpen, activeParam, navigateBack]);
+  }, [pageActive, triggerShutter, settingsOpen, filtersOpen, activeParam, navigateBack]);
 
   const handleImportPhoto = async (file: File) => {
     const rec = await saveMediaBlob(file, 'IMAGE', file.name);
@@ -1469,7 +1623,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         : 'crop_square'
       : 'aspect_ratio';
 
-  const toolsOpen = settingsOpen || filtersOpen || stickersOpen || activeParam !== null;
+  const toolsOpen = settingsOpen || filtersOpen || activeParam !== null;
 
   // Camera Settings Panel 3-column tiles (`CameraSettingsPanel.kt`)
   const settingTiles: {
@@ -1526,7 +1680,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       icon: 'photo_filter',
       onClick: () => {
         setSettingsOpen(false);
-        setStickersOpen(false);
         setActiveParam(null);
         setFiltersOpen(true);
       },
@@ -1641,16 +1794,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       {/* 1. Rounded Viewfinder Window (`CameraPaperPreview.kt`) */}
       <div
         data-testid="camera-photo-window"
-        onClick={(e) => {
-          if (cameraError || filtersOpen || stickersOpen) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          setFocusRing({ x: e.clientX - r.left, y: e.clientY - r.top, key: Date.now() });
-          haptic(8);
-          window.setTimeout(
-            () => setFocusRing((cur) => (cur && Date.now() - cur.key >= 1100 ? null : cur)),
-            1150,
-          );
-        }}
+        onClick={handleViewfinderFocusTap}
         style={{
           position: 'absolute',
           left: fullFrame ? 'calc(-1 * var(--kigtts-safe-left))' : Math.round(layout.photo.left),
@@ -1845,42 +1989,201 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           </div>
         )}
 
-        {/* Draggable Expression Sticker Overlay */}
-        {activeStickerSrc && mode !== 'SCAN' && (
-          <img
-            src={activeStickerSrc}
-            alt="贴纸"
-            draggable={false}
-            onPointerDown={(e) => {
+        {/* Temporary spot-metering reset chip when focus ring faded out with active temporary EV bias */}
+        {!focusTarget && !cameraError && mode !== 'SCAN' && Math.abs(focusMeterEv) >= 0.05 && (
+          <button
+            type="button"
+            data-testid="camera-ae-reset"
+            onClick={(e) => {
               e.stopPropagation();
-              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-            }}
-            onPointerMove={(e) => {
-              if (e.buttons === 0) return;
-              const parent = e.currentTarget.parentElement;
-              if (!parent) return;
-              const r = parent.getBoundingClientRect();
-              setStickerPos((prev) => ({
-                ...prev,
-                x: Math.max(0.08, Math.min(0.92, (e.clientX - r.left) / r.width)),
-                y: Math.max(0.08, Math.min(0.92, (e.clientY - r.top) / r.height)),
-              }));
+              setFocusMeterEv(0);
+              haptic(8);
             }}
             style={{
               position: 'absolute',
-              left: `${stickerPos.x * 100}%`,
-              top: `${stickerPos.y * 100}%`,
-              width: `${stickerPos.scale * 100}%`,
-              transform: 'translate(-50%, -50%)',
-              cursor: 'move',
-              touchAction: 'none',
+              top: 12,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '4px 10px',
+              borderRadius: 999,
+              background: 'rgba(0,0,0,0.55)',
+              color: '#FFD54F',
+              fontSize: 12,
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              zIndex: 10,
             }}
-          />
+          >
+            <SymbolIcon name="light_mode" size={14} />
+            <span>AE {formatEv(focusMeterEv)}</span>
+            <SymbolIcon name="close" size={13} style={{ opacity: 0.85 }} />
+          </button>
         )}
 
-        {focusRing && (
-          <div key={focusRing.key} className="cam-focus-ring" style={{ left: focusRing.x, top: focusRing.y }} />
-        )}
+        {/* Focus Reticle + Side Vertical Temporary Exposure Slider (`CameraFocusOverlay.kt`) */}
+        {focusTarget && (() => {
+          const circle = Math.min(48, focusTarget.w, focusTarget.h);
+          const ringLeft = Math.max(0, Math.min(focusTarget.w - circle, focusTarget.x - circle / 2));
+          const ringTop = Math.max(0, Math.min(focusTarget.h - circle, focusTarget.y - circle / 2));
+          const sliderW = 44;
+          const sliderH = Math.max(84, Math.min(132, focusTarget.h - 16));
+          const rightCand = focusTarget.x + circle / 2 + 8;
+          const onLeftSide = rightCand + sliderW > focusTarget.w - 4;
+          const sliderLeft = onLeftSide
+            ? Math.max(4, focusTarget.x - circle / 2 - sliderW - 8)
+            : Math.min(focusTarget.w - sliderW - 4, rightCand);
+          const sliderTop = Math.max(8, Math.min(focusTarget.h - sliderH - 8, focusTarget.y - sliderH / 2));
+          const evRatio = Math.max(0, Math.min(1, (focusMeterEv + 2) / 4));
+
+          const updateFocusEvFromPointer = (clientY: number, el: HTMLElement) => {
+            const r = el.getBoundingClientRect();
+            const trackTop = r.top + 24;
+            const trackBottom = r.bottom - 10;
+            const frac = Math.max(0, Math.min(1, (trackBottom - clientY) / Math.max(1, trackBottom - trackTop)));
+            const nextEv = Math.round((-2 + frac * 4) * 10) / 10;
+            setFocusMeterEv(nextEv);
+            const tick = Math.round(nextEv * 5);
+            if (tick !== focusLastTickRef.current) {
+              focusLastTickRef.current = tick;
+              haptic(6);
+            }
+          };
+
+          return (
+            <div
+              key={focusTarget.key}
+              data-testid="camera-focus-overlay"
+              style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 11 }}
+            >
+              <div
+                data-testid="camera-focus-ring"
+                className="cam-focus-ring"
+                style={{
+                  left: ringLeft + circle / 2,
+                  top: ringTop + circle / 2,
+                  width: circle,
+                  height: circle,
+                }}
+              />
+              <div
+                data-testid="camera-focus-exposure-slider"
+                role="slider"
+                aria-label="对焦临时曝光补偿"
+                aria-valuemin={-2}
+                aria-valuemax={2}
+                aria-valuenow={focusMeterEv}
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  setFocusSliderDragging(true);
+                  if (focusFadeTimerRef.current !== null) {
+                    window.clearTimeout(focusFadeTimerRef.current);
+                    focusFadeTimerRef.current = null;
+                  }
+                  updateFocusEvFromPointer(e.clientY, e.currentTarget as HTMLElement);
+                }}
+                onPointerMove={(e) => {
+                  if (!focusSliderDragging && e.buttons === 0) return;
+                  e.stopPropagation();
+                  updateFocusEvFromPointer(e.clientY, e.currentTarget as HTMLElement);
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  setFocusSliderDragging(false);
+                  scheduleFocusHide(3200);
+                }}
+                onPointerCancel={(e) => {
+                  e.stopPropagation();
+                  setFocusSliderDragging(false);
+                  scheduleFocusHide(3200);
+                }}
+                style={{
+                  position: 'absolute',
+                  left: Math.round(sliderLeft),
+                  top: Math.round(sliderTop),
+                  width: sliderW,
+                  height: sliderH,
+                  pointerEvents: 'auto',
+                  touchAction: 'none',
+                  cursor: 'ns-resize',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  paddingTop: 4,
+                  paddingBottom: 10,
+                  gap: 6,
+                }}
+              >
+                <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <SymbolIcon
+                    name="light_mode"
+                    size={16}
+                    style={{ color: '#FFD54F', filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.7))' }}
+                  />
+                  {(focusSliderDragging || Math.abs(focusMeterEv) >= 0.05) && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        ...(onLeftSide ? { right: 22 } : { left: 22 }),
+                        padding: '1px 5px',
+                        borderRadius: 6,
+                        background: 'rgba(0,0,0,0.62)',
+                        color: '#FFD54F',
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        whiteSpace: 'nowrap',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {formatEv(focusMeterEv)}
+                    </span>
+                  )}
+                </div>
+                <div
+                  style={{
+                    position: 'relative',
+                    flex: 1,
+                    width: 3,
+                    borderRadius: 999,
+                    background: 'rgba(255,255,255,0.65)',
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.45)',
+                  }}
+                >
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: `${evRatio * 100}%`,
+                      borderRadius: 999,
+                      background: '#FFD54F',
+                    }}
+                  />
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: '50%',
+                      bottom: `${evRatio * 100}%`,
+                      transform: `translate(-50%, 50%) scale(${focusSliderDragging ? 1.18 : 1})`,
+                      width: 14,
+                      height: 14,
+                      borderRadius: '50%',
+                      background: '#FFFFFF',
+                      boxShadow: '0 1px 5px rgba(0,0,0,0.55)',
+                      transition: 'transform 120ms ease',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {countdown !== null && (
           <div
@@ -2316,272 +2619,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             )}
           </div>
         )}
-
-        {/* Inside-Viewfinder Picker: Face Stickers (`CameraFaceStickerPicker.kt`)
-            Portrait: bottom horizontal drawer | Landscape: right-edge vertical drawer */}
-        {stickersOpen && mode !== 'SCAN' && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            data-testid="camera-sticker-picker"
-            style={
-              vertical
-                ? {
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    right: 0,
-                    width: 144,
-                    background: 'var(--md-sys-color-surface-container)',
-                    color: 'var(--md-sys-color-on-surface)',
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'row',
-                    gap: 8,
-                    zIndex: 12,
-                  }
-                : {
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: 'var(--md-sys-color-surface-container)',
-                    color: 'var(--md-sys-color-on-surface)',
-                    padding: '8px 10px 10px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    zIndex: 12,
-                  }
-            }
-          >
-            {vertical ? (
-              <>
-                <div
-                  style={{
-                    width: 40,
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="plain-icon-btn"
-                    style={{ width: 38, height: 38 }}
-                    title="关闭"
-                    onClick={() => setStickersOpen(false)}
-                  >
-                    <SymbolIcon name="chevron_right" size={22} />
-                  </button>
-                  {activeStickerSrc && (
-                    <VerticalStrengthSlider
-                      min={0.14}
-                      max={0.85}
-                      step={0.02}
-                      value={stickerPos.scale}
-                      onChange={(sc) => setStickerPos((p) => ({ ...p, scale: sc }))}
-                    />
-                  )}
-                </div>
-                <div
-                  style={{
-                    width: 80,
-                    height: '100%',
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    scrollbarWidth: 'none',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveStickerSrc(null)}
-                    style={{
-                      position: 'relative',
-                      width: 80,
-                      height: 80,
-                      flexShrink: 0,
-                      borderRadius: 12,
-                      background: 'var(--md-sys-color-surface-container-high)',
-                      color: 'var(--md-sys-color-on-surface)',
-                      border: !activeStickerSrc ? '3px solid var(--md-sys-color-primary)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <SymbolIcon name="block" size={24} style={{ marginBottom: 10 }} />
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: 28,
-                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
-                        display: 'flex',
-                        alignItems: 'flex-end',
-                        padding: '0 7px 4px',
-                      }}
-                    >
-                      <span style={{ color: '#fff', fontSize: 11.5 }}>关闭</span>
-                    </div>
-                  </button>
-                  {BUILTIN_EXPRESSION_STICKERS.map((s) => {
-                    const active = activeStickerSrc === s.src;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setActiveStickerSrc(s.src)}
-                        style={{
-                          position: 'relative',
-                          width: 80,
-                          height: 80,
-                          flexShrink: 0,
-                          borderRadius: 12,
-                          background: 'var(--md-sys-color-surface-container-high)',
-                          border: active ? '3px solid var(--md-sys-color-primary)' : 'none',
-                          padding: 6,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <img src={s.src} alt={s.name} style={{ maxWidth: '100%', maxHeight: '100%' }} />
-                        <div
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 28,
-                            background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
-                            display: 'flex',
-                            alignItems: 'flex-end',
-                            padding: '0 7px 4px',
-                          }}
-                        >
-                          <span style={{ color: '#fff', fontSize: 11.5 }}>{s.name}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', height: 40, gap: 8 }}>
-                  <span style={{ fontSize: 14, fontWeight: 600, paddingLeft: 4 }}>表情贴纸</span>
-                  {activeStickerSrc && (
-                    <div style={{ flex: 1, minWidth: 0, padding: '0 6px' }}>
-                      <DetentSlider
-                        min={0.14}
-                        max={0.85}
-                        step={0.02}
-                        defaultValue={0.34}
-                        value={stickerPos.scale}
-                        onChange={(sc) => setStickerPos((p) => ({ ...p, scale: sc }))}
-                      />
-                    </div>
-                  )}
-                  {!activeStickerSrc && <div style={{ flex: 1 }} />}
-                  <button
-                    type="button"
-                    className="plain-icon-btn"
-                    style={{ width: 38, height: 38 }}
-                    title="关闭"
-                    onClick={() => setStickersOpen(false)}
-                  >
-                    <SymbolIcon name="expand_more" size={22} />
-                  </button>
-                </div>
-                <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveStickerSrc(null)}
-                    style={{
-                      position: 'relative',
-                      width: 80,
-                      height: 80,
-                      flexShrink: 0,
-                      borderRadius: 12,
-                      background: 'var(--md-sys-color-surface-container-high)',
-                      color: 'var(--md-sys-color-on-surface)',
-                      border: !activeStickerSrc ? '3px solid var(--md-sys-color-primary)' : 'none',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <SymbolIcon name="block" size={24} style={{ marginBottom: 10 }} />
-                    <div
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        height: 28,
-                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
-                        display: 'flex',
-                        alignItems: 'flex-end',
-                        padding: '0 7px 4px',
-                      }}
-                    >
-                      <span style={{ color: '#fff', fontSize: 11.5 }}>关闭</span>
-                    </div>
-                  </button>
-                  {BUILTIN_EXPRESSION_STICKERS.map((s) => {
-                    const active = activeStickerSrc === s.src;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setActiveStickerSrc(s.src)}
-                        style={{
-                          position: 'relative',
-                          width: 80,
-                          height: 80,
-                          flexShrink: 0,
-                          borderRadius: 12,
-                          background: 'var(--md-sys-color-surface-container-high)',
-                          border: active ? '3px solid var(--md-sys-color-primary)' : 'none',
-                          padding: 6,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <img src={s.src} alt={s.name} style={{ maxWidth: '100%', maxHeight: '100%' }} />
-                        <div
-                          style={{
-                            position: 'absolute',
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 28,
-                            background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.72))',
-                            display: 'flex',
-                            alignItems: 'flex-end',
-                            padding: '0 7px 4px',
-                          }}
-                        >
-                          <span style={{ color: '#fff', fontSize: 11.5 }}>{s.name}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
       </div>
 
       {/* 2. Floating Top-Left Back Button (`CameraCornerToolbar.kt`) */}
@@ -2601,7 +2638,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           onClick={() => {
             if (recording) toggleVideoRecord();
             else if (filtersOpen) setFiltersOpen(false);
-            else if (stickersOpen) setStickersOpen(false);
             else if (activeParam) setActiveParam(null);
             else navigateBack();
           }}
@@ -2631,7 +2667,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             title="滤镜"
             data-testid="camera-filter-toggle"
             onClick={() => {
-              setStickersOpen(false);
               setActiveParam(null);
               setFiltersOpen((v) => !v);
             }}
@@ -2657,7 +2692,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           data-testid="camera-settings"
           onClick={() => {
             setFiltersOpen(false);
-            setStickersOpen(false);
             setActiveParam(null);
             setSettingsOpen(true);
           }}
@@ -2667,9 +2701,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       </div>
 
       {/* 4. Floating Parameter Rail (`CameraParameterRail.kt` + `CameraZoomControls.kt` + `CameraExposureRail.kt`)
-          Portrait: [EV] [Zoom/Ruler] [Face] horizontal
-          Landscape: [Face (top)] [Zoom/Vertical Ruler] [EV (bottom)] vertical anchored to `layout.zoomBand` */}
-      {mode !== 'SCAN' && !filtersOpen && !stickersOpen && (
+          Portrait: [EV] [Zoom/Ruler] horizontal | Landscape: [Zoom/Vertical Ruler] [EV (bottom)] vertical */}
+      {mode !== 'SCAN' && !filtersOpen && (
         <div
           data-testid="camera-zoom-rail"
           style={{
@@ -2687,21 +2720,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             transition: 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease',
           }}
         >
-          {/* In Portrait: Left = EV; In Landscape: Top = Face (`CameraExposureRail.kt`: opposite=-1 -> up) */}
-          {!activeParam && vertical && (
-            <button
-              type="button"
-              className={`cam-tonal-btn ${activeStickerSrc ? 'is-active' : ''}`}
-              title="表情贴纸"
-              data-testid="camera-face-stickers"
-              onClick={() => {
-                setFiltersOpen(false);
-                setStickersOpen(true);
-              }}
-            >
-              <SymbolIcon name="face" size={21} />
-            </button>
-          )}
+          {/* In Portrait: Left = EV */}
           {!activeParam && !vertical && mode !== 'PRO' && (
             <button
               type="button"
@@ -2755,7 +2774,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   style={{ width: 44, height: 44, flexShrink: 0 }}
                   title="重置"
                   onClick={() => {
-                    if (activeParam === 'EV') setEv(0);
+                    if (activeParam === 'EV') {
+                      setEv(0);
+                      setFocusMeterEv(0);
+                    }
                     else if (activeParam === 'SHUTTER') setProShutter(0);
                     else if (activeParam === 'ISO') setProIso(0);
                     else if (activeParam === 'WB') setProWb(5500);
@@ -2884,21 +2906,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             )}
           </div>
 
-          {/* In Portrait: Right = Face; In Landscape: Bottom = EV (`CameraExposureRail.kt`: opposite=false -> down) */}
-          {!activeParam && !vertical && (
-            <button
-              type="button"
-              className={`cam-tonal-btn ${activeStickerSrc ? 'is-active' : ''}`}
-              title="表情贴纸"
-              data-testid="camera-face-stickers"
-              onClick={() => {
-                setFiltersOpen(false);
-                setStickersOpen(true);
-              }}
-            >
-              <SymbolIcon name="face" size={21} />
-            </button>
-          )}
+          {/* In Landscape: Bottom = EV (`CameraExposureRail.kt`) */}
           {!activeParam && vertical && mode !== 'PRO' && (
             <button
               type="button"
@@ -2914,7 +2922,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       )}
 
       {/* 5. Pro Control Band (`CameraProControls.kt` — BOTH Portrait horizontal AND Landscape vertical!) */}
-      {mode === 'PRO' && !filtersOpen && !stickersOpen && (
+      {mode === 'PRO' && !filtersOpen && (
         <div
           data-testid="camera-pro-controls"
           style={{

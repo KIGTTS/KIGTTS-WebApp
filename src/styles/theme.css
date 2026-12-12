@@ -55,6 +55,26 @@
   --kigtts-vv-height: 100%;
   --kigtts-keyboard-inset: 0px;
   --kigtts-status-bg: var(--md-sys-color-background);
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --md-sys-color-background: #0a0f0f;
+    --md-sys-color-surface: #0a0f0f;
+    --kigtts-status-bg: #0a0f0f;
+    color-scheme: dark;
+  }
+}
+
+::selection {
+  background: color-mix(in srgb, var(--md-sys-color-primary) 34%, transparent);
+  color: inherit;
+}
+
+[data-ink-screen='true'] ::selection {
+  background: var(--md-sys-color-on-surface);
+  color: var(--md-sys-color-surface);
 }
 
 *,
@@ -78,6 +98,8 @@ body,
   font-weight: var(--kigtts-font-weight);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   touch-action: manipulation;
   overscroll-behavior: none;
 }
@@ -659,6 +681,10 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   padding: 12px 20px;
   transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1);
   cursor: text;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .subtitle-body-wrap.is-flipped {
@@ -690,6 +716,28 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   word-break: break-word;
   position: relative;
   z-index: 2;
+  touch-action: pan-y;
+}
+
+.subtitle-editor-input.is-editing {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+.subtitle-editor-input.is-standby {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  font-size: 16px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .subtitle-editor-input::-webkit-scrollbar {
@@ -706,6 +754,9 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   line-height: 1.25;
   word-break: break-word;
   white-space: pre-wrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: opacity 180ms ease, transform 170ms var(--kigtts-spring);
 }
 
@@ -726,6 +777,9 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   line-height: 1.25;
   word-break: break-word;
   white-space: pre-wrap;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   animation: subtitleFadeIn 170ms var(--kigtts-spring) both;
 }
 
@@ -1549,6 +1603,11 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   background: var(--md-sys-color-primary);
   border: 2px solid var(--md-sys-color-surface);
   cursor: pointer;
+}
+
+[data-ink-screen='true'] .m3e-range {
+  background: var(--md-sys-color-surface);
+  border: 1.5px solid var(--md-sys-color-on-surface);
 }
 
 /* Expressive Action Buttons */
@@ -2622,19 +2681,19 @@ html[data-keyboard-open='true'] .app-toast {
 .cam-setting-tile.is-bl { border-bottom-left-radius: 22px; }
 .cam-setting-tile.is-br { border-bottom-right-radius: 22px; }
 
-/* Viewfinder focus ring pulse */
+/* Viewfinder focus ring pulse (CameraFocusOverlay.kt: 48px #F9E89A 2px stroke) */
 @keyframes camFocusRing {
-  0% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+  0% { transform: translate(-50%, -50%) scale(1.22); opacity: 0; }
   25% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
+  100% { transform: translate(-50%, -50%) scale(1); opacity: 0.96; }
 }
 
 .cam-focus-ring {
   position: absolute;
-  width: 66px;
-  height: 66px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
-  border: 2px solid #ffffff;
+  border: 2px solid #f9e89a;
   box-shadow: 0 0 8px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   animation: camFocusRing 240ms ease-out forwards;
@@ -2863,4 +2922,59 @@ html[data-keyboard-open='true'] .app-toast {
 [data-ink-screen='true'] .onboarding-header-layer,
 [data-ink-screen='true'] .onboarding-flower {
   transition: none !important;
+}
+
+/* QuickTextSheet single-row <-> multi-row crossfade (QuickTextPanel.kt: fadeIn 180ms + fadeOut 140ms) */
+@keyframes quickModeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes quickModeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.quick-phrases-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+}
+
+.quick-mode-layer {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  min-height: 0;
+}
+
+.quick-mode-layer.is-entering {
+  will-change: opacity;
+  animation: quickModeIn 180ms ease-out both;
+}
+
+.quick-mode-layer.is-exiting {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  will-change: opacity;
+  animation: quickModeOut 140ms ease-out forwards;
+}
+
+[data-reduced-motion='true'] .quick-mode-layer.is-entering,
+[data-reduced-motion='true'] .quick-mode-layer.is-exiting,
+[data-ink-screen='true'] .quick-mode-layer.is-entering,
+[data-ink-screen='true'] .quick-mode-layer.is-exiting {
+  animation: none !important;
 }

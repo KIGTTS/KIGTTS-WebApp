@@ -41,7 +41,34 @@ function ensureIosHapticProxy(): HTMLLabelElement | null {
   return label;
 }
 
+function isEditableActiveElement(el: Element | null): boolean {
+  if (!el || !(el instanceof HTMLElement)) return false;
+  if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+  if (el.tagName === 'INPUT') {
+    const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+    return ![
+      'button',
+      'submit',
+      'reset',
+      'checkbox',
+      'radio',
+      'range',
+      'file',
+      'color',
+      'hidden',
+      'image',
+    ].includes(type);
+  }
+  return false;
+}
+
 function pulseIosSwitch(): void {
+  // Never click the hidden switch proxy while a text input/textarea is focused:
+  // on iOS Safari / Standalone PWA, activating `<label for="...switch">` blurs the
+  // active input and immediately dismisses/cancels the soft keyboard.
+  if (typeof document !== 'undefined' && isEditableActiveElement(document.activeElement)) {
+    return;
+  }
   const label = ensureIosHapticProxy();
   if (!label || isDispatchingProxy) return;
   isDispatchingProxy = true;

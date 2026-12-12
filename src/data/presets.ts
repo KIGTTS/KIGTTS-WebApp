@@ -181,14 +181,6 @@ export const POLAROID_FORMATS: Record<
   WIDE: { label: 'Wide', paperAspect: 108 / 86, photoAspect: 99 / 62, padX: 0.042, padTop: 0.065, padBottom: 0.21 },
 };
 
-// Built-in camera expression stickers copied from KIGTTS 1.0.2
-export const BUILTIN_EXPRESSION_STICKERS = [
-  { id: 'agni', name: '炎拳 / 微笑', src: './assets/camera-expressions/agni.svg' },
-  { id: 'kim', name: '盯 / 凝视', src: './assets/camera-expressions/kim.svg' },
-  { id: 'lau', name: '偷笑', src: './assets/camera-expressions/lau.svg' },
-  { id: 'side_eye', name: '斜眼看', src: './assets/camera-expressions/side_eye.svg' },
-];
-
 // Material 3 Expressive Avatar Frame Shapes (normalized 0..100 SVG clip paths)
 export interface AvatarFrameDef {
   id: string;

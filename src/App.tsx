@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp, type ExitingStackEntry, type StackEntry } from './state/AppContext';
-import { blendRgbWithScrimHex, sampleTopEdgeRgb } from './theme/colorEngine';
+import { blendRgbWithScrimHex, resolvePalette, sampleTopEdgeRgb } from './theme/colorEngine';
 import { installIosViewportFix } from './utils/iosViewportFix';
 import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
@@ -40,6 +40,7 @@ const AppRouter: React.FC = () => {
     exitingEntries,
     retireExitingEntry,
     backgroundUrl,
+    systemDark,
     toastMessage,
     incomingSharedCard,
     dismissIncomingCard,
@@ -140,24 +141,38 @@ const AppRouter: React.FC = () => {
     };
   }, [backgroundUrl]);
 
-  // Synchronously blend iOS Safari & Standalone status bar color on page/dim changes (zero flash)
-  useEffect(() => {
+  // Synchronously sync root background, theme-color, and color-scheme for both iOS Safari/PWA
+  // and Android Chrome/Edge (edge-to-edge bottom navigation bar reads html/body background & color-scheme).
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    const fallbackBg =
-      getComputedStyle(root)
-        .getPropertyValue('--md-sys-color-background')
-        .trim() || '#f6fafa';
+    const palette = resolvePalette(persisted.theme, systemDark);
+    const fallbackBg = palette.colors.background || '#f6fafa';
+    const isCamera = destination.name === 'camera';
 
-    const statusHex =
-      showBg && backgroundUrl && topEdgeRgb
+    const statusHex = isCamera
+      ? '#000000'
+      : showBg && backgroundUrl && topEdgeRgb
         ? blendRgbWithScrimHex(topEdgeRgb, fallbackBg, activeScrimOpacity)
         : showBg && backgroundUrl && persisted.theme.backgroundSeed && activeScrimOpacity < 0.7
           ? persisted.theme.backgroundSeed
           : fallbackBg;
+    const barScheme = isCamera || palette.isDark ? 'dark' : 'light';
 
     root.style.setProperty('--kigtts-status-bg', statusHex);
     root.style.backgroundColor = statusHex;
+    root.style.colorScheme = barScheme;
     document.body.style.backgroundColor = statusHex;
+
+    const metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (metaScheme) {
+      metaScheme.setAttribute('content', barScheme);
+    } else {
+      const meta = document.createElement('meta');
+      meta.name = 'color-scheme';
+      meta.content = barScheme;
+      document.head.appendChild(meta);
+    }
+
     const existing = document.querySelector('meta[name="theme-color"]');
     if (existing) {
       existing.setAttribute('content', statusHex);
@@ -168,17 +183,13 @@ const AppRouter: React.FC = () => {
       document.head.appendChild(meta);
     }
   }, [
+    destination.name,
     showBg,
     backgroundUrl,
     topEdgeRgb,
     activeScrimOpacity,
-    persisted.theme.mode,
-    persisted.theme.seed,
-    persisted.theme.backgroundSeed,
-    persisted.theme.colorSource,
-    persisted.theme.contrast,
-    persisted.theme.deeperDark,
-    persisted.theme.inkScreen,
+    systemDark,
+    persisted.theme,
   ]);
 
   const renderDestination = (dest: Destination) => {

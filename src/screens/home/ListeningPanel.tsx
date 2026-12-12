@@ -90,6 +90,7 @@ export const ListeningPanel: React.FC<{
             flex: 1,
             minHeight: 0,
             overflowY: 'auto',
+            touchAction: 'pan-y',
             padding: '8px 12px',
             display: 'flex',
             flexDirection: 'column',

@@ -121,17 +121,78 @@ export const SubtitleCard: React.FC<{
   const [ledDialog, setLedDialog] = useState(false);
   const [mediaUrl, setMediaUrl] = useState<string | null>(null);
 
+  const editingEnteredAtRef = useRef(0);
+  const hadFocusInSessionRef = useRef(false);
+  const kbOpenedInSessionRef = useRef(false);
+  const composingRef = useRef(false);
+  const shiftEnterPendingRef = useRef(false);
+  const lastEnterSpeakAtRef = useRef(0);
+  const speakTextRef = useRef(speakText);
+  speakTextRef.current = speakText;
+  const triggerEnterSpeak = () => {
+    const now = performance.now();
+    if (now - lastEnterSpeakAtRef.current < 120) return;
+    lastEnterSpeakAtRef.current = now;
+    speakTextRef.current();
+  };
+  const [compositionText, setCompositionText] = useState<string | null>(null);
+
+  // Native DOM `beforeinput` listener on <textarea>: React 18's synthetic `onBeforeInput`
+  // does not map reliably to real InputEvent.inputType ('insertLineBreak' / 'insertParagraph')
+  // fired by iOS/Android soft keyboards and Chromium CDP.
+  useEffect(() => {
+    const ta = textareaRef.current;
+    if (!ta) return;
+    const onNativeBeforeInput = (e: InputEvent) => {
+      if (composingRef.current || e.isComposing) return;
+      if (
+        e.inputType === 'insertLineBreak' ||
+        e.inputType === 'insertParagraph' ||
+        e.data === '\n' ||
+        e.data === '\r'
+      ) {
+        if (shiftEnterPendingRef.current) {
+          shiftEnterPendingRef.current = false;
+          return;
+        }
+        if (e.cancelable) e.preventDefault();
+        triggerEnterSpeak();
+      }
+    };
+    ta.addEventListener('beforeinput', onNativeBeforeInput);
+    return () => ta.removeEventListener('beforeinput', onNativeBeforeInput);
+  }, []);
+
   // Ensure textarea receives focus without scrolling the viewport if entered programmatically
   useEffect(() => {
-    if (editing && textareaRef.current && document.activeElement !== textareaRef.current) {
-      textareaRef.current.focus({ preventScroll: true });
+    if (!editing) {
+      hadFocusInSessionRef.current = false;
+      kbOpenedInSessionRef.current = false;
+      composingRef.current = false;
+      setCompositionText(null);
+      return;
     }
+    const checkKb = () => {
+      if (document.documentElement.dataset.keyboardOpen === 'true') {
+        kbOpenedInSessionRef.current = true;
+      }
+    };
+    checkKb();
+    const ta = textareaRef.current;
+    if (ta && document.activeElement !== ta) {
+      ta.focus({ preventScroll: true });
+    }
+    window.visualViewport?.addEventListener('resize', checkKb);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', checkKb);
+    };
   }, [editing]);
 
   // Auto-exit subtitle editing mode when the mobile soft keyboard is dismissed
   useEffect(() => {
     if (!editing) return;
     const onKeyboardClosed = () => {
+      if (performance.now() - editingEnteredAtRef.current < 500) return;
       if (fontBar || menuOpen || weightDialog || alignDialog || ledDialog) return;
       textareaRef.current?.blur();
       setEditing(false);
@@ -177,41 +238,52 @@ export const SubtitleCard: React.FC<{
     if (editing) cancelLongPress();
   }, [editing]);
 
-  // Two-finger pinch-to-zoom font size (`SubtitleZoom.kt`: 3%..50%)
-  const pinchZoom = usePinchFontZoom<HTMLDivElement>({
-    enabled: !activeMedia || activeMedia.type === 'AUDIO',
-    value: persisted.subtitleSizePercent,
-    min: 3,
-    max: 50,
-    decimals: 1,
-    onChange: (next) => updatePersisted((p) => ({ ...p, subtitleSizePercent: next })),
-    onPinchStart: () => {
-      cancelLongPress();
-      gestureActiveRef.current = false;
-      setGesturePath([]);
-    },
-  });
+  // Keep activePointersRef clean even if a pointer ends outside .subtitle-body-wrap
+  useEffect(() => {
+    const clearPointer = (e: PointerEvent) => {
+      activePointersRef.current.delete(e.pointerId);
+      if (longPressOriginRef.current?.pointerId === e.pointerId) {
+        cancelLongPress();
+      }
+    };
+    window.addEventListener('pointerup', clearPointer, { passive: true });
+    window.addEventListener('pointercancel', clearPointer, { passive: true });
+    return () => {
+      window.removeEventListener('pointerup', clearPointer);
+      window.removeEventListener('pointercancel', clearPointer);
+    };
+  }, []);
 
   // Measure window width + subtitle body content box for exact 1.0.2 preferred size & binary-search auto-fit
-  useLayoutEffect(() => {
+  const syncBodyMetrics = () => {
     const body = bodyRef.current;
     if (body) {
       const cs = getComputedStyle(body);
       const pw = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
       const ph = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
-      setBodyWidth(Math.max(1, body.clientWidth - pw));
-      setBodyHeight(Math.max(1, body.clientHeight - ph));
+      const nextW = Math.max(1, Math.round(body.clientWidth - pw));
+      const nextH = Math.max(1, Math.round(body.clientHeight - ph));
+      setBodyWidth((prev) => (prev === nextW ? prev : nextW));
+      setBodyHeight((prev) => (prev === nextH ? prev : nextH));
     }
     setViewportWidth(window.innerWidth);
-  }, []);
+  };
+
+  useLayoutEffect(() => {
+    syncBodyMetrics();
+  }, [editing]);
 
   useEffect(() => {
     let resizeRaf: number | null = null;
     let settleTimer: number | null = null;
     let pendingW: number | null = null;
     let pendingH: number | null = null;
-    const onResize = () => setViewportWidth(window.innerWidth);
+    const onResize = () => {
+      setViewportWidth(window.innerWidth);
+      syncBodyMetrics();
+    };
     window.addEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
 
     const commitPending = () => {
       resizeRaf = null;
@@ -264,6 +336,7 @@ export const SubtitleCard: React.FC<{
       if (resizeRaf !== null) cancelAnimationFrame(resizeRaf);
       if (settleTimer !== null) window.clearTimeout(settleTimer);
       window.removeEventListener('resize', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('kigtts:sheet-settled', onSheetSettled);
       obs.disconnect();
     };
@@ -342,10 +415,12 @@ export const SubtitleCard: React.FC<{
   }, [persisted.theme.fontFamily, fontRev]);
 
   // Independent viewport auto-fit for placeholder vs body text (`SubtitleAutoSize.kt` + `SubtitleInput.kt`).
-  // Skip measuring the hidden placeholder when actual subtitle text is present (halves layout measurements).
+  // Includes live IME composition text while editing so typed characters auto-size immediately.
+  const activeMeasureText = editing && compositionText !== null ? compositionText : subtitleText;
+
   const fittedPlaceholderSize = useMemo(
     () =>
-      subtitleText.length > 0 || !placeholderText
+      activeMeasureText.length > 0 || !placeholderText
         ? preferredFontSize
         : measureFittingSubtitleSize(
             placeholderText,
@@ -355,14 +430,14 @@ export const SubtitleCard: React.FC<{
             resolvedFontFamily,
             effectiveWeight,
           ),
-    [subtitleText.length > 0, placeholderText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight],
+    [activeMeasureText.length > 0, placeholderText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight],
   );
 
   const fittedTextSize = useMemo(
     () =>
-      subtitleText.length > 0
+      activeMeasureText.length > 0
         ? measureFittingSubtitleSize(
-            subtitleText,
+            activeMeasureText,
             preferredFontSize,
             bodyWidth,
             bodyHeight,
@@ -370,29 +445,91 @@ export const SubtitleCard: React.FC<{
             effectiveWeight,
           )
         : fittedPlaceholderSize,
-    [subtitleText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight, fittedPlaceholderSize],
+    [activeMeasureText, preferredFontSize, bodyWidth, bodyHeight, resolvedFontFamily, effectiveWeight, fittedPlaceholderSize],
   );
 
-  // Keep editable textarea vertically & horizontally centered inside the aligned flex viewport
+  // Two-finger pinch-to-zoom font size (`SubtitleZoom.kt`: 3%..50%), aware of live auto-fit ceiling
+  const effectiveZoomPercent =
+    viewportWidth > 0 ? Math.min(persisted.subtitleSizePercent, (fittedTextSize / viewportWidth) * 100) : persisted.subtitleSizePercent;
+
+  const pinchZoom = usePinchFontZoom<HTMLDivElement>({
+    enabled: !activeMedia || activeMedia.type === 'AUDIO',
+    value: persisted.subtitleSizePercent,
+    effectiveValue: effectiveZoomPercent,
+    min: 3,
+    max: 50,
+    decimals: 1,
+    onChange: (next) => updatePersisted((p) => ({ ...p, subtitleSizePercent: next })),
+    onPinchStart: () => {
+      cancelLongPress();
+      gestureActiveRef.current = false;
+      setGesturePath([]);
+    },
+  });
+
+  // Keep editable <textarea> auto-fitted & vertically centered inside the live keyboard-adjusted viewport
   useLayoutEffect(() => {
     const ta = textareaRef.current;
-    if (!editing || !ta) return;
+    if (!ta) return;
+    if (!editing) {
+      ta.style.height = '';
+      ta.style.fontSize = '';
+      return;
+    }
+
+    const body = bodyRef.current;
+    let availH = bodyHeight;
+    if (body) {
+      const cs = getComputedStyle(body);
+      const ph = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom);
+      availH = Math.max(40, Math.round(body.clientHeight - ph));
+    }
+    const maxBoxH = Math.max(40, availH);
+
+    let appliedSize = fittedTextSize;
+    ta.style.fontSize = `${appliedSize}px`;
     ta.style.height = '0px';
-    const nextH = Math.min(Math.max(40, bodyHeight), Math.max(Math.ceil(fittedTextSize * 1.25), ta.scrollHeight));
+
+    // Real <textarea> scrollHeight check: catches caret wrap margin & compact keyboard viewports
+    // so live typed text smoothly shrinks instead of overflowing/clipping inside the editor.
+    if (activeMeasureText.length > 0 && ta.scrollHeight > maxBoxH + 1.5) {
+      const floorSize = Math.min(14, preferredFontSize);
+      let low = Math.floor(floorSize);
+      let high = Math.floor(appliedSize);
+      let best = floorSize;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        ta.style.fontSize = `${mid}px`;
+        if (ta.scrollHeight <= maxBoxH + 1.5) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      appliedSize = best;
+      ta.style.fontSize = `${appliedSize}px`;
+    }
+
+    const nextH = Math.min(maxBoxH, Math.max(Math.ceil(appliedSize * 1.25), ta.scrollHeight));
     ta.style.height = `${nextH}px`;
-  }, [editing, subtitleText, fittedTextSize, bodyWidth, bodyHeight, appearance.alignment]);
+  }, [editing, subtitleText, compositionText, activeMeasureText, fittedTextSize, preferredFontSize, bodyWidth, bodyHeight, appearance.alignment]);
 
   // Move caret to end when entering edit mode (matching SubtitleInput.kt)
   useEffect(() => {
     const ta = textareaRef.current;
     if (editing && ta) {
-      ta.focus();
+      if (document.activeElement !== ta) {
+        ta.focus({ preventScroll: true });
+      }
       const len = ta.value.length;
       try {
         ta.setSelectionRange(len, len);
       } catch {
         // ignore
       }
+    } else if (!editing && ta && document.activeElement === ta) {
+      ta.blur();
     }
   }, [editing]);
 
@@ -740,7 +877,7 @@ export const SubtitleCard: React.FC<{
           bodyRef.current = node;
           pinchZoom.targetRef.current = node;
         }}
-        className={`subtitle-body-wrap ${subtitleFlipped && !editing ? 'is-flipped' : ''}`}
+        className={`subtitle-body-wrap ${subtitleFlipped && !editing ? 'is-flipped' : ''} ${editing ? 'is-editing' : ''}`}
         data-allow-multitouch="true"
         data-no-drag-scroll={persisted.quickActions.gesturesEnabled && !editing && !contentOpen ? 'true' : undefined}
         onContextMenu={(e) => {
@@ -758,15 +895,35 @@ export const SubtitleCard: React.FC<{
             return;
           }
           if (!editing) {
-            // Mount textarea synchronously inside the user tap gesture so iOS opens the
-            // software keyboard reliably while `preventScroll: true` avoids WebKit top-panning.
+            // Unhide and focus the ALREADY-MOUNTED standby <textarea> synchronously BEFORE layout changes
+            // so iOS Safari / Standalone PWA sees an opacity:1 focusable control and reliably opens the keyboard.
+            editingEnteredAtRef.current = now;
+            kbOpenedInSessionRef.current = false;
+            const ta = textareaRef.current;
+            if (ta) {
+              ta.classList.remove('is-standby');
+              ta.classList.add('is-editing');
+              ta.focus({ preventScroll: true });
+              const len = ta.value.length;
+              try {
+                ta.setSelectionRange(len, len);
+              } catch {
+                // ignore
+              }
+              hadFocusInSessionRef.current = document.activeElement === ta;
+            }
             flushSync(() => setEditing(true));
-            textareaRef.current?.focus({ preventScroll: true });
+            if (textareaRef.current && document.activeElement !== textareaRef.current) {
+              textareaRef.current.focus({ preventScroll: true });
+            }
           } else {
             textareaRef.current?.focus({ preventScroll: true });
           }
         }}
         onPointerDown={(e) => {
+          if (e.isPrimary && activePointersRef.current.size > 0 && e.pointerType === 'mouse') {
+            activePointersRef.current.clear();
+          }
           activePointersRef.current.add(e.pointerId);
           if (activePointersRef.current.size > 1 || pinchZoom.isPinchingRef.current) {
             cancelLongPress();
@@ -776,12 +933,14 @@ export const SubtitleCard: React.FC<{
           }
 
           if (!editing && !contentOpen && (e.pointerType !== 'mouse' || e.button === 0)) {
+            window.getSelection()?.removeAllRanges();
             cancelLongPress();
             longPressTriggeredRef.current = false;
             longPressOriginRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
             longPressTimerRef.current = window.setTimeout(() => {
               longPressTimerRef.current = null;
               if (pinchZoom.isPinchingRef.current || activePointersRef.current.size > 1) return;
+              window.getSelection()?.removeAllRanges();
               longPressTriggeredRef.current = true;
               suppressLongPressClickUntilRef.current = performance.now() + 450;
               gestureActiveRef.current = false;
@@ -949,62 +1108,146 @@ export const SubtitleCard: React.FC<{
               </div>
             )}
 
-            {editing ? (
-              <textarea
-                ref={textareaRef}
-                rows={1}
-                aria-label={t('subtitle.input', undefined, '输入字幕')}
-                className="subtitle-editor-input"
-                value={subtitleText}
-                onChange={(e) => {
-                  setSubtitleText(e.target.value);
-                  setSubtitleHtml('');
-                }}
-                onKeyDown={(e) => {
-                  if (persisted.autoPlayback && e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    speakText();
+            {/* Keep <textarea> permanently mounted (standby when !editing) so iOS WebKit
+                always receives synchronous focus on an existing element inside the tap gesture. */}
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              enterKeyHint="send"
+              tabIndex={editing ? 0 : -1}
+              aria-hidden={!editing}
+              aria-label={t('subtitle.input', undefined, '输入字幕')}
+              className={`subtitle-editor-input ${editing ? 'is-editing' : 'is-standby'}`}
+              value={subtitleText}
+              onCompositionStart={(e) => {
+                composingRef.current = true;
+                setCompositionText(e.currentTarget.value);
+              }}
+              onCompositionUpdate={(e) => {
+                composingRef.current = true;
+                setCompositionText(e.currentTarget.value);
+              }}
+              onCompositionEnd={(e) => {
+                composingRef.current = false;
+                setCompositionText(null);
+                setSubtitleText(e.currentTarget.value);
+                setSubtitleHtml('');
+              }}
+              onChange={(e) => {
+                const native = e.nativeEvent as InputEvent;
+                const inputType = native?.inputType;
+                const nextVal = e.target.value;
+                if (
+                  !composingRef.current &&
+                  !native?.isComposing &&
+                  (inputType === 'insertLineBreak' || inputType === 'insertParagraph')
+                ) {
+                  if (shiftEnterPendingRef.current) {
+                    shiftEnterPendingRef.current = false;
+                  } else {
+                    // Android IME fallback: if the IME ignored beforeinput.preventDefault() and
+                    // injected a newline, strip the injected newline at the caret and speak instead.
+                    const pos = e.target.selectionStart ?? nextVal.length;
+                    const cleaned =
+                      pos > 0 && nextVal[pos - 1] === '\n'
+                        ? nextVal.slice(0, pos - 1) + nextVal.slice(pos)
+                        : nextVal.replace(/\n$/, '');
+                    e.target.value = cleaned;
+                    try {
+                      const nextCaret = Math.max(0, Math.min(cleaned.length, pos - 1));
+                      e.target.setSelectionRange(nextCaret, nextCaret);
+                    } catch {
+                      // ignore
+                    }
+                    setSubtitleText(cleaned);
+                    setSubtitleHtml('');
+                    triggerEnterSpeak();
+                    return;
                   }
-                }}
-                onBlur={(e) => {
-                  // On iOS, tapping the keyboard accessory "✓" button blurs the textarea directly
-                  if (document.documentElement.dataset.ios !== 'true') return;
-                  if (fontBar || menuOpen || weightDialog || alignDialog || ledDialog) return;
-                  const next = e.relatedTarget as Element | null;
-                  if (next?.closest('.subtitle-card')) return;
-                  window.setTimeout(() => {
-                    const active = document.activeElement;
-                    if (active?.closest('.subtitle-card') || active?.closest('.modal-card')) return;
-                    setEditing(false);
-                  }, 140);
+                }
+                shiftEnterPendingRef.current = false;
+                setSubtitleText(nextVal);
+                setSubtitleHtml('');
+                if (composingRef.current) {
+                  setCompositionText(nextVal);
+                }
+              }}
+              onFocus={() => {
+                hadFocusInSessionRef.current = true;
+                if (document.documentElement.dataset.keyboardOpen === 'true') {
+                  kbOpenedInSessionRef.current = true;
+                }
+              }}
+              onKeyDown={(e) => {
+                if (composingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+                  if (e.shiftKey) {
+                    shiftEnterPendingRef.current = true;
+                    return;
+                  }
+                  shiftEnterPendingRef.current = false;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  triggerEnterSpeak();
+                }
+              }}
+              onBlur={(e) => {
+                // On iOS, tapping the keyboard accessory "✓" button blurs the textarea directly.
+                // Never bounce out of editing mode unless the keyboard actually opened in this
+                // session (or focus explicitly moved outside the subtitle card).
+                if (!editing || document.documentElement.dataset.ios !== 'true') return;
+                if (pinchZoom.isPinchingRef.current) return;
+                if (performance.now() - editingEnteredAtRef.current < 550) return;
+                if (!hadFocusInSessionRef.current) return;
+                if (fontBar || menuOpen || weightDialog || alignDialog || ledDialog) return;
+                const next = e.relatedTarget as Element | null;
+                if (next?.closest('.subtitle-card')) return;
+                const explicitExternalFocus = Boolean(next && !next.closest('.subtitle-card'));
+                if (
+                  !explicitExternalFocus &&
+                  !kbOpenedInSessionRef.current &&
+                  document.documentElement.dataset.keyboardOpen !== 'true'
+                ) {
+                  return;
+                }
+                window.setTimeout(() => {
+                  if (performance.now() - editingEnteredAtRef.current < 550) return;
+                  const active = document.activeElement;
+                  if (active?.closest('.subtitle-card') || active?.closest('.modal-card')) return;
+                  setEditing(false);
+                }, 140);
+              }}
+              style={
+                editing
+                  ? {
+                      fontSize: `${fittedTextSize}px`,
+                      fontWeight: effectiveWeight,
+                      textAlign: alignMeta.textAlign,
+                    }
+                  : undefined
+              }
+            />
+
+            {!editing && subtitleText.length > 0 && !ledEnabled && (
+              <div
+                key={subtitleText}
+                role="textbox"
+                aria-readonly="true"
+                data-no-haptic="true"
+                tabIndex={0}
+                aria-label={t('subtitle.input', undefined, '输入字幕')}
+                className="subtitle-display-text"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') setEditing(true);
                 }}
                 style={{
+                  textAlign: alignMeta.textAlign,
                   fontSize: `${fittedTextSize}px`,
                   fontWeight: effectiveWeight,
-                  textAlign: alignMeta.textAlign,
                 }}
-              />
-            ) : (
-              subtitleText.length > 0 &&
-              !ledEnabled && (
-                <div
-                  key={subtitleText}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t('subtitle.input', undefined, '输入字幕')}
-                  className="subtitle-display-text"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') setEditing(true);
-                  }}
-                  style={{
-                    textAlign: alignMeta.textAlign,
-                    fontSize: `${fittedTextSize}px`,
-                    fontWeight: effectiveWeight,
-                  }}
-                >
-                  {subtitleText}
-                </div>
-              )
+              >
+                {subtitleText}
+              </div>
             )}
           </div>
         )}
@@ -1108,7 +1351,10 @@ export const SubtitleCard: React.FC<{
                     label: t('action.done', undefined, '完成'),
                     icon: 'check',
                     active: true,
-                    onClick: () => setEditing(false),
+                    onClick: () => {
+                      textareaRef.current?.blur();
+                      setEditing(false);
+                    },
                   },
                 ]
               : []),

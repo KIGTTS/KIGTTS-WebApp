@@ -595,11 +595,6 @@ export function applyThemeToDocument(
   root.style.colorScheme = palette.isDark ? 'dark' : 'light';
   root.dataset.inkScreen = settings.inkScreen ? 'true' : 'false';
   root.dataset.reducedMotion = settings.inkScreen || reducedMotion ? 'true' : 'false';
-
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) {
-    metaTheme.setAttribute('content', palette.colors.background);
-  }
 }
 
 export async function extractSeedFromBlob(blob: Blob): Promise<string | null> {

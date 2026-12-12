@@ -540,6 +540,24 @@ export const QuickTextSheet: React.FC<{
   const hasPortraitContent = !landscape && (open || dragRevealContent);
   const hasLandscapeContent = landscape && (open || dragRevealContent);
   const singleRow = !landscape && (dragSingleRow !== null ? dragSingleRow : settledPortraitH <= 192);
+  const reducedMotion = persisted.subtitleAppearance.reducedMotion;
+  const [settledSingleRow, setSettledSingleRow] = useState(singleRow);
+  const modeCrossfadeActive = !landscape && !ink && !reducedMotion && settledSingleRow !== singleRow;
+
+  useEffect(() => {
+    if (settledSingleRow === singleRow) return;
+    if (landscape || ink || reducedMotion) {
+      setSettledSingleRow(singleRow);
+      return;
+    }
+    const timer = window.setTimeout(() => setSettledSingleRow(singleRow), 185);
+    return () => window.clearTimeout(timer);
+  }, [singleRow, settledSingleRow, landscape, ink, reducedMotion]);
+
+  const noopRegisterItem = useCallback((_key: string) => (_el: HTMLElement | null) => {}, []);
+  const noopScrollRef = useRef<HTMLDivElement | null>(null);
+  const noopStartReorder = useCallback((_id: string, _e: React.PointerEvent<HTMLButtonElement>) => {}, []);
+
   const gridCols = landscape
     ? dragCols !== null
       ? dragCols
@@ -904,21 +922,52 @@ export const QuickTextSheet: React.FC<{
       className={`quick-content-pane ${landscape ? 'is-landscape' : ''}`}
       style={{ opacity: Math.min(1, settledProgress * 1.45) }}
     >
-      <QuickPhraseList
-        items={resolvedPhraseMeta}
-        gridCols={gridCols}
-        singleRow={singleRow}
-        ink={ink}
-        cornerOuter={cornerOuter}
-        cornerInner={cornerInner}
-        hiddenKey={quickReorder.overlay?.key ?? null}
-        scrollRef={phraseScrollRef}
-        registerItem={quickReorder.registerItem}
-        onStartReorder={handleStartReorder}
-        onTileClick={handleTileClick}
-        onTileContextMenu={handleTileContextMenu}
-        onEditQuickTexts={onEditQuickTexts}
-      />
+      {/* Crossfade between single-row strip and multi-row grid (QuickTextPanel.kt: fadeIn 180ms + fadeOut 140ms) */}
+      <div className="quick-phrases-stage">
+        {modeCrossfadeActive && (
+          <div
+            key={`out-${settledSingleRow ? 'row' : 'grid'}`}
+            className="quick-mode-layer is-exiting"
+            aria-hidden="true"
+          >
+            <QuickPhraseList
+              items={resolvedPhraseMeta}
+              gridCols={gridCols}
+              singleRow={settledSingleRow}
+              ink={ink}
+              cornerOuter={cornerOuter}
+              cornerInner={cornerInner}
+              hiddenKey={null}
+              scrollRef={noopScrollRef}
+              registerItem={noopRegisterItem}
+              onStartReorder={noopStartReorder}
+              onTileClick={handleTileClick}
+              onTileContextMenu={handleTileContextMenu}
+              onEditQuickTexts={onEditQuickTexts}
+            />
+          </div>
+        )}
+        <div
+          key={landscape ? 'land-grid' : singleRow ? 'row' : 'grid'}
+          className={`quick-mode-layer ${modeCrossfadeActive ? 'is-entering' : ''}`}
+        >
+          <QuickPhraseList
+            items={resolvedPhraseMeta}
+            gridCols={gridCols}
+            singleRow={singleRow}
+            ink={ink}
+            cornerOuter={cornerOuter}
+            cornerInner={cornerInner}
+            hiddenKey={quickReorder.overlay?.key ?? null}
+            scrollRef={phraseScrollRef}
+            registerItem={quickReorder.registerItem}
+            onStartReorder={handleStartReorder}
+            onTileClick={handleTileClick}
+            onTileContextMenu={handleTileContextMenu}
+            onEditQuickTexts={onEditQuickTexts}
+          />
+        </div>
+      </div>
 
       <QuickCategoryTabs
         categories={persisted.categories}
