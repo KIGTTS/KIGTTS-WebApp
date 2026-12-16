@@ -46,11 +46,11 @@ export const SettingsHomeScreen: React.FC = () => {
           },
           {
             id: 'album',
-            title: t('nav.album', undefined, '相册与拍立得'),
+            title: t('nav.album', undefined, '相册'),
             summary: persisted.albumPhotos.length > 0 ? `${persisted.albumPhotos.length} 项` : '暂无照片',
             icon: 'photo_library',
             dest: { name: 'album' },
-            keywords: '相册 拍立得 滤镜 照片 polaroid album',
+            keywords: '相册 滤镜 照片 水印 album',
           },
         ],
       },

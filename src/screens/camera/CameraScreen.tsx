@@ -5,13 +5,11 @@ import type {
   CameraAspect,
   CameraMode,
   PhotoFilterId,
-  PolaroidFormat,
   WatermarkStyle,
 } from '../../types/app';
 import {
   applyColorMatrixToCanvas,
   PHOTO_FILTERS,
-  POLAROID_FORMATS,
 } from '../../data/presets';
 import { importAnyProfileFile } from '../../storage/profileCodec';
 import { DetentSlider, ModalDialog } from '../../components/M3Controls';
@@ -44,7 +42,6 @@ const CAMERA_MODES: { id: CameraMode; label: string }[] = [
   { id: 'PRO', label: '专业' },
   { id: 'VIDEO', label: '录像' },
   { id: 'PHOTO', label: '拍照' },
-  { id: 'POLAROID', label: '拍立得' },
 ];
 
 const TIMER_OPTIONS: (0 | 3 | 10)[] = [0, 3, 10];
@@ -488,7 +485,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [mode, setMode] = useState<CameraMode>(initialMode || 'PHOTO');
   const [facing, setFacing] = useState<'environment' | 'user'>('user');
   const [aspect, setAspect] = useState<NativeAspect>(() => normalizeAspect(persisted.camera.aspect));
-  const [polaroidFormat, setPolaroidFormat] = useState<PolaroidFormat>('MINI');
   const [filter, setFilter] = useState<PhotoFilterId>(persisted.camera.defaultFilter);
   const [filterStrength, setFilterStrength] = useState(1);
   const [effect, setEffect] = useState<PhotoEffectId>('NONE');
@@ -953,12 +949,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   }, [haptic, persisted.camera.shutterSound]);
 
   const effectiveAspectRatio = useMemo(() => {
-    if (mode === 'POLAROID') return POLAROID_FORMATS[polaroidFormat].photoAspect;
     if (mode === 'SCAN') return aspectRatioForViewport('4:3', viewport.w, viewport.h);
     return aspectRatioForViewport(aspect, viewport.w, viewport.h);
-  }, [mode, polaroidFormat, aspect, viewport.w, viewport.h]);
+  }, [mode, aspect, viewport.w, viewport.h]);
 
-  const fullFrame = mode !== 'POLAROID' && mode !== 'SCAN' && aspect === 'FULL';
+  const fullFrame = mode !== 'SCAN' && aspect === 'FULL';
 
   // Exact `CameraCaptureBaseline.kt` + `CameraPageLayout.kt` geometry (both Portrait and Landscape!)
   const layout = useMemo(() => {
@@ -1127,7 +1122,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       mediaId: media.id,
       createdAt,
       caption: '',
-      polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+      polaroidFormat: null,
       polaroidFrame: 'classic',
       filter: 'ORIGINAL',
       filterStrength: 1,
@@ -1139,7 +1134,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     if (persisted.camera.autoSaveToDevice) {
       const exportBlob = await renderFinalCaptureBlob(canvas, {
         watermark,
-        polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+        polaroidFormat: null,
         createdAt,
       });
       if (exportBlob) {
@@ -1147,9 +1142,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
         triggerLocalFileDownload(exportBlob, `KIGTTS_${stamp}.jpg`);
       }
-      showToast(mode === 'POLAROID' ? '拍立得已存入相册并保存到本地' : '照片已保存并导出到本地');
+      showToast('照片已保存并导出到本地');
     } else {
-      showToast(mode === 'POLAROID' ? '拍立得已存入相册' : '照片已存入相册');
+      showToast('照片已存入相册');
     }
   }, [
     streamReady,
@@ -1165,8 +1160,6 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     filterStrength,
     effect,
     effectStrength,
-    mode,
-    polaroidFormat,
     watermark,
     updatePersisted,
     showToast,
@@ -1280,7 +1273,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       mediaId: rec.id,
       createdAt: Date.now(),
       caption: '',
-      polaroidFormat: mode === 'POLAROID' ? polaroidFormat : null,
+      polaroidFormat: null,
       polaroidFrame: 'classic',
       filter,
       filterStrength,
@@ -1327,18 +1320,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   };
 
   const cycleAspectOrFormat = () => {
-    if (mode === 'POLAROID') {
-      const order: PolaroidFormat[] = ['MINI', 'SQUARE', 'WIDE'];
-      const next = order[(order.indexOf(polaroidFormat) + 1) % order.length];
-      setPolaroidFormat(next);
-      showToast(POLAROID_FORMATS[next].label);
-    } else {
-      const idx = NATIVE_ASPECTS.findIndex((a) => a.id === aspect);
-      const next = NATIVE_ASPECTS[(idx + 1) % NATIVE_ASPECTS.length];
-      setAspect(next.id);
-      updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: next.id } }));
-      showToast(`画幅 ${next.label}`);
-    }
+    const idx = NATIVE_ASPECTS.findIndex((a) => a.id === aspect);
+    const next = NATIVE_ASPECTS[(idx + 1) % NATIVE_ASPECTS.length];
+    setAspect(next.id);
+    updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: next.id } }));
+    showToast(`画幅 ${next.label}`);
   };
 
   // Dragging off the main shutter spawns temporary floating shutter (`CameraFloatingShutter.kt`)
@@ -1503,7 +1489,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     const maxIdx = CAMERA_MODES.length - 1;
     const maxPositiveDelta = drag.baseIdx * drag.pitch;
     const minNegativeDelta = -(maxIdx - drag.baseIdx) * drag.pitch;
-    // Elastic rubber-band overscroll past SCAN / POLAROID ends
+    // Elastic rubber-band overscroll past SCAN / PHOTO ends
     let clampedDelta = rawDelta;
     if (rawDelta > maxPositiveDelta) {
       clampedDelta = maxPositiveDelta + (rawDelta - maxPositiveDelta) * 0.28;
@@ -1581,14 +1567,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const closestZoomStop = ZOOM_STOPS.reduce((best, s) =>
     Math.abs(Math.log(zoom / s)) < Math.abs(Math.log(zoom / best)) ? s : best,
   );
-  const aspectIconName =
-    mode === 'POLAROID'
-      ? polaroidFormat === 'MINI'
-        ? 'crop_portrait'
-        : polaroidFormat === 'WIDE'
-        ? 'crop_landscape'
-        : 'crop_square'
-      : 'aspect_ratio';
+  const aspectIconName = 'aspect_ratio';
 
   const toolsOpen = settingsOpen || filtersOpen || activeParam !== null;
 
@@ -1603,10 +1582,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     {
       id: 'aspect',
       title: '画幅',
-      value:
-        mode === 'POLAROID'
-          ? POLAROID_FORMATS[polaroidFormat].label
-          : NATIVE_ASPECTS.find((a) => a.id === aspect)?.label || '4:3',
+      value: NATIVE_ASPECTS.find((a) => a.id === aspect)?.label || '4:3',
       icon: 'aspect_ratio',
       onClick: cycleAspectOrFormat,
     },
@@ -2674,7 +2650,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           <button
             type="button"
             className="cam-capsule-btn"
-            title={mode === 'POLAROID' ? POLAROID_FORMATS[polaroidFormat].label : `画幅 ${aspect}`}
+            title={`画幅 ${aspect}`}
             data-testid="camera-format"
             onClick={cycleAspectOrFormat}
           >

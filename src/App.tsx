@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp, type ExitingStackEntry, type StackEntry } from './state/AppContext';
-import { blendRgbWithScrimHex, resolvePalette, sampleTopEdgeRgb } from './theme/colorEngine';
+import { blendRgbWithScrimHex, resolvePalette, sampleEdgeRgbs } from './theme/colorEngine';
 import { installIosViewportFix } from './utils/iosViewportFix';
 import { installMouseDragScroll } from './utils/mouseDragScroll';
 import { I18nProvider, materializePresetSelection, useI18n } from './i18n/i18n';
@@ -123,18 +123,21 @@ const AppRouter: React.FC = () => {
   // Home uses sharp NONE (0px) + raw dim; secondary pages use PAGE (3px) + 0.2 + 0.8 * dim.
   const clampedDim = Math.max(0, Math.min(1, effectiveTheme.backgroundDim));
   const activeScrimOpacity = isSecondaryPage ? 1 - 0.8 * (1 - clampedDim) : clampedDim;
-  const [topEdgeRgb, setTopEdgeRgb] = useState<[number, number, number] | null>(null);
+  const [edgeRgbs, setEdgeRgbs] = useState<{
+    top: [number, number, number];
+    bottom: [number, number, number];
+  } | null>(null);
 
-  // Decode & sample the raw top-edge RGB ONCE per backgroundUrl / orientation resize (never on page switches)
+  // Decode & sample the raw top/bottom-edge RGBs ONCE per backgroundUrl / orientation resize (never on page switches)
   useEffect(() => {
     let cancelled = false;
     if (!backgroundUrl) {
-      setTopEdgeRgb(null);
+      setEdgeRgbs(null);
       return;
     }
     const run = () => {
-      sampleTopEdgeRgb(backgroundUrl).then((rgb) => {
-        if (!cancelled && rgb) setTopEdgeRgb(rgb);
+      sampleEdgeRgbs(backgroundUrl).then((res) => {
+        if (!cancelled && res) setEdgeRgbs(res);
       });
     };
     run();
@@ -146,59 +149,131 @@ const AppRouter: React.FC = () => {
   }, [backgroundUrl]);
 
   // Synchronously sync root background, theme-color, and color-scheme for both iOS Safari/PWA
-  // and Android Chrome/Edge (re-inserting meta[name="theme-color"] forces Android Edge's
-  // native Activity theme-color observer to update the bottom navigation bar reliably).
+  // and Android Chrome/Edge.
+  // Chromium Android's TabbedNavigationBarColorController reads `WebContents.getBackgroundColor()`
+  // (`html`/`body` background-color) AND `meta[name="theme-color"]`. Updating in-place without
+  // tearing down the meta tag, followed by an imperceptible 1-LSB post-transition compositor nudge
+  // on Android, forces Blink to emit fresh `DidChangeBackgroundColor` + `DidChangeThemeColor` IPCs
+  // once click/slide animations settle so the bottom nav bar updates immediately without backgrounding.
   useLayoutEffect(() => {
     const root = document.documentElement;
+    const isAndroid = /Android/i.test(navigator.userAgent);
     const palette = resolvePalette(effectiveTheme, systemDark);
     const fallbackBg = palette.colors.background || '#f6fafa';
-    const isCamera = destination.name === 'camera';
 
-    const statusHex = isCamera
-      ? '#000000'
-      : showBg && backgroundUrl && topEdgeRgb
-        ? blendRgbWithScrimHex(topEdgeRgb, fallbackBg, activeScrimOpacity)
+    const topHex =
+      showBg && backgroundUrl && edgeRgbs
+        ? blendRgbWithScrimHex(edgeRgbs.top, fallbackBg, activeScrimOpacity)
         : showBg && backgroundUrl && effectiveTheme.backgroundSeed && activeScrimOpacity < 0.7
           ? effectiveTheme.backgroundSeed
           : fallbackBg;
-    const isDarkBar = isCamera || palette.isDark;
+    const bottomHex =
+      isAndroid && showBg && backgroundUrl && edgeRgbs
+        ? blendRgbWithScrimHex(edgeRgbs.bottom, fallbackBg, activeScrimOpacity)
+        : topHex;
+    const isDarkBar = palette.isDark;
     const barScheme = isDarkBar ? 'dark' : 'light';
 
-    root.classList.toggle('dark-theme', isDarkBar);
-    root.style.setProperty('--kigtts-status-bg', statusHex);
-    root.style.backgroundColor = statusHex;
-    root.style.colorScheme = barScheme;
-    document.body.style.backgroundColor = statusHex;
-    document.body.style.colorScheme = barScheme;
-
-    const metaScheme = document.querySelector('meta[name="color-scheme"]');
-    if (metaScheme) {
-      metaScheme.setAttribute('content', barScheme);
-    } else {
+    const setThemeColorMeta = (hex: string) => {
+      const existing = document.querySelectorAll('meta[name="theme-color"]');
+      if (existing.length === 1 && !existing[0].hasAttribute('media')) {
+        if (existing[0].getAttribute('content') !== hex) {
+          existing[0].setAttribute('content', hex);
+        }
+        return;
+      }
+      existing.forEach((m) => m.remove());
       const meta = document.createElement('meta');
-      meta.name = 'color-scheme';
-      meta.content = barScheme;
+      meta.name = 'theme-color';
+      meta.content = hex;
       document.head.appendChild(meta);
-    }
+    };
 
-    const existingMetas = document.querySelectorAll('meta[name="theme-color"]');
-    if (
-      existingMetas.length === 1 &&
-      !existingMetas[0].hasAttribute('media') &&
-      existingMetas[0].getAttribute('content') === statusHex
-    ) {
-      return;
-    }
-    existingMetas.forEach((m) => m.remove());
-    const meta = document.createElement('meta');
-    meta.name = 'theme-color';
-    meta.content = statusHex;
-    document.head.appendChild(meta);
+    const applyChromeColors = (tHex: string, bHex: string) => {
+      root.classList.toggle('dark-theme', isDarkBar);
+      root.dataset.theme = barScheme;
+      root.style.setProperty('--kigtts-status-bg', tHex);
+      root.style.backgroundColor = bHex;
+      root.style.colorScheme = barScheme;
+      document.body.style.backgroundColor = bHex;
+      document.body.style.colorScheme = barScheme;
+
+      const metaScheme = document.querySelector('meta[name="color-scheme"]');
+      if (metaScheme) {
+        if (metaScheme.getAttribute('content') !== barScheme) {
+          metaScheme.setAttribute('content', barScheme);
+        }
+      } else {
+        const meta = document.createElement('meta');
+        meta.name = 'color-scheme';
+        meta.content = barScheme;
+        document.head.appendChild(meta);
+      }
+
+      setThemeColorMeta(tHex);
+    };
+
+    const nudgeHexByOneLsb = (hex: string): string => {
+      const clean = hex.replace('#', '');
+      if (clean.length !== 6) return hex;
+      const r = parseInt(clean.slice(0, 2), 16);
+      const g = parseInt(clean.slice(2, 4), 16);
+      const b = parseInt(clean.slice(4, 6), 16);
+      if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return hex;
+      const b2 = b === 255 ? 254 : b + 1;
+      return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b2.toString(16).padStart(2, '0')}`;
+    };
+
+    applyChromeColors(topHex, bottomHex);
+
+    if (!isAndroid) return;
+
+    const timers: number[] = [];
+    const rafs: number[] = [];
+    let nudgeInFlight = false;
+    const scheduleAndroidNudge = (delayMs: number) => {
+      const tid = window.setTimeout(() => {
+        nudgeInFlight = true;
+        const nudgeTop = nudgeHexByOneLsb(topHex);
+        const nudgeBottom = nudgeHexByOneLsb(bottomHex);
+        applyChromeColors(nudgeTop, nudgeBottom);
+        void root.offsetHeight;
+        const rid = requestAnimationFrame(() => {
+          nudgeInFlight = false;
+          applyChromeColors(topHex, bottomHex);
+        });
+        rafs.push(rid);
+      }, delayMs);
+      timers.push(tid);
+    };
+
+    // Poke Chromium/Edge Android once right after immediate paint (theme/LED toggle)
+    // and once after 320ms page-slide transitions (Camera/Sketch/Settings entry & exit).
+    scheduleAndroidNudge(60);
+    scheduleAndroidNudge(340);
+
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        applyChromeColors(topHex, bottomHex);
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('pageshow', onResume);
+
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      rafs.forEach((id) => cancelAnimationFrame(id));
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('pageshow', onResume);
+      if (nudgeInFlight) {
+        applyChromeColors(topHex, bottomHex);
+      }
+    };
   }, [
     destination.name,
     showBg,
     backgroundUrl,
-    topEdgeRgb,
+    edgeRgbs,
     activeScrimOpacity,
     systemDark,
     effectiveTheme,

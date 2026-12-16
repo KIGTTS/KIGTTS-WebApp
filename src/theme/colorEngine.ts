@@ -679,14 +679,14 @@ export function blendRgbWithScrimHex(
 }
 
 /**
- * Samples the raw top-edge 5% RGB average of a `cover`-fitted background image once per image/aspect
- * so subsequent page switches blend synchronously with zero flicker.
+ * Samples the raw top-edge and bottom-edge 5% RGB averages of a `cover`-fitted background image
+ * once per image/aspect so subsequent page switches blend synchronously with zero flicker.
  */
-export async function sampleTopEdgeRgb(
+export async function sampleEdgeRgbs(
   imageUrl: string,
   viewportW = typeof window !== 'undefined' ? window.innerWidth : 390,
   viewportH = typeof window !== 'undefined' ? window.innerHeight : 844,
-): Promise<[number, number, number] | null> {
+): Promise<{ top: [number, number, number]; bottom: [number, number, number] } | null> {
   try {
     const img = new Image();
     // Never set crossOrigin on local blob:/data: URLs (some iOS WebKit builds reject it)
@@ -705,7 +705,7 @@ export async function sampleTopEdgeRgb(
     const ih = img.naturalHeight;
     if (!iw || !ih) return null;
 
-    // Match CSS `object-fit: cover` crop to read the exact pixels rendered at the top edge
+    // Match CSS `object-fit: cover` crop to read the exact pixels rendered at top & bottom edges
     const vpAspect = Math.max(0.2, viewportW / Math.max(1, viewportH));
     const imgAspect = iw / ih;
     let sx = 0;
@@ -725,19 +725,37 @@ export async function sampleTopEdgeRgb(
     canvas.height = 6;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(img, sx, sy, sw, Math.max(1, sh * 0.05), 0, 0, 24, 6);
-    const { data } = ctx.getImageData(0, 0, 24, 6);
-    let rSum = 0;
-    let gSum = 0;
-    let bSum = 0;
-    const count = 24 * 6;
-    for (let i = 0; i < data.length; i += 4) {
-      rSum += data[i];
-      gSum += data[i + 1];
-      bSum += data[i + 2];
-    }
-    return [rSum / count, gSum / count, bSum / count];
+
+    const sampleStrip = (stripY: number, stripH: number): [number, number, number] => {
+      ctx.clearRect(0, 0, 24, 6);
+      ctx.drawImage(img, sx, stripY, sw, stripH, 0, 0, 24, 6);
+      const { data } = ctx.getImageData(0, 0, 24, 6);
+      let rSum = 0;
+      let gSum = 0;
+      let bSum = 0;
+      const count = 24 * 6;
+      for (let i = 0; i < data.length; i += 4) {
+        rSum += data[i];
+        gSum += data[i + 1];
+        bSum += data[i + 2];
+      }
+      return [rSum / count, gSum / count, bSum / count];
+    };
+
+    const stripH = Math.max(1, sh * 0.05);
+    const top = sampleStrip(sy, stripH);
+    const bottom = sampleStrip(Math.max(sy, sy + sh - stripH), stripH);
+    return { top, bottom };
   } catch {
     return null;
   }
+}
+
+export async function sampleTopEdgeRgb(
+  imageUrl: string,
+  viewportW = typeof window !== 'undefined' ? window.innerWidth : 390,
+  viewportH = typeof window !== 'undefined' ? window.innerHeight : 844,
+): Promise<[number, number, number] | null> {
+  const res = await sampleEdgeRgbs(imageUrl, viewportW, viewportH);
+  return res ? res.top : null;
 }

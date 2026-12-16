@@ -4,8 +4,6 @@ import { useI18n } from '../../i18n/i18n';
 import type {
   AlbumPhoto,
   PhotoFilterId,
-  PolaroidFormat,
-  PolaroidFrameKey,
   WatermarkStyle,
 } from '../../types/app';
 import {
@@ -632,7 +630,7 @@ const AlbumPreviewOverlay: React.FC<{
   );
 };
 
-/** Separate dedicated Photo & Polaroid Editor (opened explicitly from Preview's "编辑" button). */
+/** Separate dedicated Photo Editor (opened explicitly from Preview's "编辑" button). */
 const AlbumPhotoEditor: React.FC<{
   photo: AlbumPhoto;
   src?: string;
@@ -731,7 +729,7 @@ const AlbumPhotoEditor: React.FC<{
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'FRAME', label: '相框与水印' },
+            { value: 'FRAME', label: '边框水印' },
             { value: 'FILTER', label: '滤镜' },
             { value: 'CAPTION', label: '文字备注' },
           ]}
@@ -740,42 +738,13 @@ const AlbumPhotoEditor: React.FC<{
         {tab === 'FRAME' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>拍立得相纸尺寸</div>
-              <SegmentedChoice<string>
-                value={draft.polaroidFormat || 'NONE'}
-                onChange={(v) =>
-                  patchDraft({
-                    polaroidFormat: v === 'NONE' ? null : (v as PolaroidFormat),
-                  })
-                }
-                options={[
-                  { value: 'NONE', label: '无相框' },
-                  { value: 'MINI', label: 'Mini' },
-                  { value: 'SQUARE', label: 'Square' },
-                  { value: 'WIDE', label: 'Wide' },
-                ]}
+              <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 8 }}>边框水印</div>
+              <WatermarkPickerContent
+                layout="row"
+                value={draft.watermark}
+                onChange={(w) => patchDraft({ watermark: w, polaroidFormat: null })}
               />
             </div>
-
-            {draft.polaroidFormat ? (
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 6 }}>相纸配色</div>
-                <SegmentedChoice<PolaroidFrameKey>
-                  value={draft.polaroidFrame}
-                  onChange={(f) => patchDraft({ polaroidFrame: f })}
-                  options={POLAROID_FRAMES.map((fr) => ({ value: fr.id, label: fr.label }))}
-                />
-              </div>
-            ) : (
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 8 }}>边框水印</div>
-                <WatermarkPickerContent
-                  layout="row"
-                  value={draft.watermark}
-                  onChange={(w) => patchDraft({ watermark: w })}
-                />
-              </div>
-            )}
           </div>
         )}
 
@@ -862,7 +831,7 @@ const AlbumPhotoEditor: React.FC<{
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <input
               className="m3e-input"
-              placeholder="输入拍立得手写备注或水印附言…"
+              placeholder="输入水印附言或照片备注…"
               value={draft.caption}
               onChange={(e) => patchDraft({ caption: e.target.value })}
             />
@@ -943,7 +912,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       mediaId: rec.id,
       createdAt: Date.now(),
       caption: '',
-      polaroidFormat: isVideo ? null : 'MINI',
+      polaroidFormat: null,
       polaroidFrame: 'classic',
       filter: 'ORIGINAL',
       filterStrength: 1,
@@ -1222,7 +1191,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
   // Layer 1: Album Grid Overview
   return (
     <PageScaffold
-      title={t('nav.album', undefined, '相册与拍立得')}
+      title={t('nav.album', undefined, '相册')}
       onBack={navigateBack}
       actions={
         <>
@@ -1265,7 +1234,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           }}
         >
           <SymbolIcon name="photo_library" size={44} />
-          <div>内置相册还是空的，拍一张拍立得或导入本地照片试试吧！</div>
+          <div>内置相册还是空的，拍一张照片或导入本地照片试试吧！</div>
         </div>
       ) : (
         <div
@@ -1320,23 +1289,6 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                     }}
                   />
                 ) : null}
-                {p.polaroidFormat && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      right: 8,
-                      bottom: 8,
-                      padding: '2px 8px',
-                      borderRadius: 999,
-                      background: 'rgba(0,0,0,0.58)',
-                      color: '#fff',
-                      fontSize: 11,
-                      fontWeight: 'var(--kigtts-weight-semibold)',
-                    }}
-                  >
-                    拍立得
-                  </span>
-                )}
               </button>
             );
           })}

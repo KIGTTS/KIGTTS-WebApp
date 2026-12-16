@@ -204,7 +204,7 @@ export type PolaroidFormat = 'MINI' | 'SQUARE' | 'WIDE';
 export type PolaroidFrameKey = 'classic' | 'night' | 'slim' | 'soft';
 export type WatermarkStyle = 'NONE' | 'STANDARD' | 'CLASSIC' | 'CHECK_IN';
 export type CameraAspect = '4:3' | '3:4' | '1:1' | '16:9' | 'FULL';
-export type CameraMode = 'SCAN' | 'PRO' | 'VIDEO' | 'PHOTO' | 'POLAROID';
+export type CameraMode = 'SCAN' | 'PRO' | 'VIDEO' | 'PHOTO';
 
 export interface CameraSettings {
   shutterSound: boolean;

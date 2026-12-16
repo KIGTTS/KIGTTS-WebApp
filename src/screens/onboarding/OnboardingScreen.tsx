@@ -550,8 +550,8 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     position="FIRST"
                   />
                   <SettingItem
-                    title="滤镜拍立得相机"
-                    summary="调用浏览器摄像头拍照、拍立得与录像；无摄像头时也可导入本地照片"
+                    title="滤镜相机"
+                    summary="调用浏览器摄像头拍照与录像；无摄像头时也可导入本地照片"
                     icon="photo_camera"
                     position="MIDDLE"
                   />
