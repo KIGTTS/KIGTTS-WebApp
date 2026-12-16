@@ -1,15 +1,19 @@
-// Direct System Camera launcher adapted for Android & iOS (mirrors HomeCameraShortcut.kt).
-// - Android Chrome/Edge: launches native standalone System Camera app directly via
-//   `intent:#Intent;action=android.media.action.STILL_IMAGE_CAMERA;end` (equivalent to
-//   Android `MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA`, NOT an in-app picker callback).
-//   If a restricted Android WebView/browser ignores `intent://`, falls back cleanly to
-//   `<input type="file" accept="image/*" capture="environment">`.
-// - iOS / iPadOS Safari & Standalone PWA: Apple does not expose a public `camera://` scheme.
-//   If the user configured an optional iOS Shortcut name, launches it directly via
-//   `shortcuts://run-shortcut?name=...`; otherwise triggers Apple's native full-screen
-//   System Camera directly via `<input type="file" accept="image/*" capture="environment">`
-//   synchronously inside the user gesture.
-// - Desktop: notifies caller so KIGTTS Camera can open seamlessly.
+// System Camera launcher adapted for iOS & Android mobile web sandboxes.
+//
+// Honest platform sandbox reality:
+// - iOS / iPadOS (Safari & Standalone PWA):
+//   Apple provides NO public `camera://` URL scheme to launch standalone `Camera.app` directly.
+//   1) If the user configures an optional 1-step Apple Shortcut (e.g. "打开相机" -> "打开 App：相机"),
+//      `window.location.href = "shortcuts://run-shortcut?name=..."` jumps DIRECTLY to Apple's standalone Camera.app!
+//   2) Otherwise, triggers a visually-hidden (NOT `display: none`, which iOS WebKit silently ignores!)
+//      `<input type="file" accept="image/*" capture="environment">` synchronously inside the `click` gesture.
+// - Android (Chrome / Edge / Firefox):
+//   Modern Chromium/Android browsers hardcode `CATEGORY_BROWSABLE` on all `intent://` URIs, while OEM
+//   System Camera apps omit `BROWSABLE` on `STILL_IMAGE_CAMERA`. Therefore pure web pages cannot launch
+//   the standalone Camera app directly (only native Android APKs can). Triggering the visually-hidden
+//   `<input type="file" accept="image/*" capture="environment">` synchronously opens the system capture camera
+//   without a 550ms dead delay.
+// - Desktop: falls back cleanly to KIGTTS Camera.
 
 import { isIosDevice } from './iosViewportFix';
 
@@ -19,9 +23,9 @@ export function isAndroidDevice(): boolean {
 }
 
 export interface LaunchSystemCameraOptions {
-  /** Hidden `<input type="file" accept="image/*" capture="environment">` ref for iOS / Android fallback */
+  /** Visually-hidden (NOT display:none) `<input type="file" accept="image/*" capture="environment">` ref */
   captureInput?: HTMLInputElement | null;
-  /** Optional iOS Shortcuts name (e.g. "打开相机") to jump straight into Apple Camera.app */
+  /** Optional iOS Shortcuts name (e.g. "打开相机") to jump directly into standalone Apple Camera.app */
   iosShortcutName?: string;
   /** Called on desktop or when system camera cannot be launched */
   onUnsupported?: () => void;
@@ -30,7 +34,7 @@ export interface LaunchSystemCameraOptions {
 }
 
 /**
- * Directly opens the device's native System Camera inside a synchronous user gesture.
+ * Triggers the best possible native System Camera launch synchronously inside a `click` gesture.
  * Returns `true` if a system camera handoff was initiated, `false` on desktop/unsupported.
  */
 export function launchSystemCameraDirect(options: LaunchSystemCameraOptions): boolean {
@@ -39,76 +43,40 @@ export function launchSystemCameraDirect(options: LaunchSystemCameraOptions): bo
     return false;
   }
 
-  // 1. Android: directly launch standalone System Camera app (`STILL_IMAGE_CAMERA`)
-  if (isAndroidDevice()) {
-    let leftPage = false;
-    const onVis = () => {
-      if (document.hidden) leftPage = true;
-    };
-    const onBlur = () => {
-      leftPage = true;
-    };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('blur', onBlur);
-
-    const a = document.createElement('a');
-    a.href = 'intent:#Intent;action=android.media.action.STILL_IMAGE_CAMERA;end';
-    a.rel = 'noopener';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    try {
-      a.click();
-    } catch {
-      // ignore
-    }
-    a.remove();
-
-    window.setTimeout(() => {
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('blur', onBlur);
-      if (!leftPage && !document.hidden) {
-        // Fallback for restricted Android browsers that block non-browsable intent://
-        if (options.captureInput) {
-          try {
-            options.captureInput.click();
-            return;
-          } catch {
-            // ignore
-          }
-        }
-        options.onNotice?.('当前浏览器限制直接唤起系统相机，已切换为 KIGTTS 相机');
-        options.onUnsupported?.();
-      }
-    }, 550);
-    return true;
-  }
-
-  // 2. iOS / iPadOS: optional Shortcuts direct handoff OR native full-screen System Camera capture
+  // 1. iOS / iPadOS: Direct Apple Shortcuts jump -> standalone Camera.app, else synchronous capture input
   if (isIosDevice()) {
     const shortcut = options.iosShortcutName?.trim();
     if (shortcut) {
-      const a = document.createElement('a');
-      a.href = `shortcuts://run-shortcut?name=${encodeURIComponent(shortcut)}`;
-      a.rel = 'noopener';
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      try {
-        a.click();
-      } catch {
-        // ignore
-      }
-      a.remove();
+      // `window.location.href` works reliably inside both Safari and Home-Screen Standalone PWA
+      window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(shortcut)}`;
       return true;
     }
 
     if (options.captureInput) {
       try {
+        options.captureInput.value = '';
         options.captureInput.click();
         return true;
       } catch {
         // ignore
       }
     }
+    options.onUnsupported?.();
+    return false;
+  }
+
+  // 2. Android: Chromium enforces CATEGORY_BROWSABLE on intent://, so trigger capture synchronously
+  if (isAndroidDevice()) {
+    if (options.captureInput) {
+      try {
+        options.captureInput.value = '';
+        options.captureInput.click();
+        return true;
+      } catch {
+        // ignore
+      }
+    }
+    options.onNotice?.('当前浏览器不支持唤起系统拍摄，已打开 KIGTTS 相机');
     options.onUnsupported?.();
     return false;
   }

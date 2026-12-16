@@ -731,7 +731,17 @@ export const HomeScreen: React.FC = () => {
         type="file"
         accept="image/*"
         capture="environment"
-        style={{ display: 'none' }}
+        tabIndex={-1}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: '-9999px',
+          top: 0,
+          width: 1,
+          height: 1,
+          opacity: 0,
+          pointerEvents: 'none',
+        }}
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = '';
@@ -815,8 +825,8 @@ export const HomeScreen: React.FC = () => {
               </div>
               <div style={{ fontSize: 12.5, opacity: 0.78, marginTop: 2 }}>
                 {isIosDevice()
-                  ? '直接唤起 iOS 原生相机拍摄（支持在设置绑定快捷指令直开相机 App）；长按打开 KIGTTS 相机'
-                  : '直接打开设备原生系统相机 App；长按相机键打开 KIGTTS 相机'}
+                  ? '唤起 iOS 原生拍摄（在「设置 → 拍照」绑定 1 步快捷指令可直跳独立相机 App）；长按打开 KIGTTS 相机'
+                  : '唤起系统相机拍摄（受浏览器安全限制无法直跳独立相机 App，需直跳请用安卓客户端）；长按打开 KIGTTS 相机'}
               </div>
             </div>
             <SymbolIcon name="chevron_right" size={20} />

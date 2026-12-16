@@ -844,7 +844,11 @@ export const CameraSettingsScreen: React.FC = () => {
       <SettingsGroup title="相机入口与保存" hasBackdrop={hasBackdrop}>
         <ToggleSetting
           title="优先使用系统相机"
-          summary="开启后点主页相机键直接打开系统相机，长按相机键打开 KIGTTS 相机"
+          summary={
+            isIos
+              ? '点主页相机键唤起系统拍摄（下方绑定快捷指令可直跳独立「相机」App）；长按打开 KIGTTS 相机'
+              : '点主页相机键唤起系统拍摄（受浏览器沙盒限制无法直跳独立相机 App）；长按打开 KIGTTS 相机'
+          }
           icon="photo_camera"
           position="FIRST"
           checked={cam.preferSystemCamera}
@@ -857,23 +861,40 @@ export const CameraSettingsScreen: React.FC = () => {
         />
         {isIos && (
           <SettingItem
-            title="iOS 快捷指令直开相机（可选）"
-            summary="填写快捷指令名称（如「打开相机」）可直跳苹果相机 App，留空则唤起 iOS 原生拍摄界面"
+            title="iOS 快捷指令直跳系统相机 App"
+            summary="苹果网页无法直接跳相机 App。在「快捷指令」建 1 步指令「打开 App → 相机」（如命名「打开相机」）并填在此处，即可真正直跳独立相机 App"
             icon="shortcut"
             position="MIDDLE"
           >
-            <input
-              type="text"
-              className="m3e-input"
-              placeholder="留空默认使用 iOS 原生相机界面"
-              value={cam.iosCameraShortcutName ?? ''}
-              onChange={(e) =>
-                updatePersisted((p) => ({
-                  ...p,
-                  camera: { ...p.camera, iosCameraShortcutName: e.target.value },
-                }))
-              }
-            />
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="text"
+                className="m3e-input"
+                style={{ flex: 1, minWidth: 0 }}
+                placeholder="例：打开相机（留空则唤起原生拍摄界面）"
+                value={cam.iosCameraShortcutName ?? ''}
+                onChange={(e) =>
+                  updatePersisted((p) => ({
+                    ...p,
+                    camera: { ...p.camera, iosCameraShortcutName: e.target.value },
+                  }))
+                }
+              />
+              {cam.iosCameraShortcutName?.trim() && (
+                <button
+                  type="button"
+                  className="m3e-btn m3e-btn-tonal"
+                  style={{ minHeight: 38, padding: '0 14px', fontSize: 13, flexShrink: 0 }}
+                  onClick={() => {
+                    window.location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(
+                      (cam.iosCameraShortcutName ?? '').trim(),
+                    )}`;
+                  }}
+                >
+                  测试跳转
+                </button>
+              )}
+            </div>
           </SettingItem>
         )}
         <ToggleSetting

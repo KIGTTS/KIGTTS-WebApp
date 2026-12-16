@@ -513,14 +513,12 @@ export const QuickTextSheet: React.FC<{
     [onCameraAction, navigate],
   );
 
+  // Keep `touchend` clean: let the subsequent `click` event dispatch BOTH tap & long-press synchronously,
+  // because iOS Safari / Standalone PWA only grants `<input type="file">.click()` activation inside `click`!
   const finishCamTouchEnd = useCallback(() => {
-    const cur = camPressRef.current;
-    if (!cur?.longReady) return;
-    clearCamPress();
-    camLongHandledUntilRef.current = performance.now() + 450;
-    // Execute synchronously inside `touchend` so iOS/Android keep the user-activation gesture token!
-    dispatchCamAction(true);
-  }, [clearCamPress, dispatchCamAction]);
+    // No-op: `handleCamClick` consumes `camPressRef.current.longReady` inside `click` (and `handleCamContextMenu`
+    // covers Android browsers that emit `contextmenu` instead of `click` on long press).
+  }, []);
 
   const handleCamClick = useCallback(
     (openAction: () => void) => {

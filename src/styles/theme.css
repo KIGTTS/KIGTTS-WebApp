@@ -3204,13 +3204,13 @@ html[data-keyboard-open='true'] .app-toast {
   pointer-events: none;
   z-index: 1;
   background: transparent;
-  transition: background 240ms cubic-bezier(0.2, 0, 0, 1);
-  contain: strict;
+  transition: background 220ms cubic-bezier(0.2, 0, 0, 1);
+  contain: layout style paint;
 }
 
 .m3-ripple-layer.is-pressing {
-  background: color-mix(in srgb, currentColor 5.5%, transparent);
-  transition: background 140ms cubic-bezier(0.2, 0, 0, 1);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  transition: background 130ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .m3-ripple-wave {
@@ -3218,43 +3218,52 @@ html[data-keyboard-open='true'] .app-toast {
   border-radius: 50%;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(0.16);
+  transform: translate3d(0, 0, 0) scale(0.18);
   transform-origin: center center;
   will-change: transform, opacity;
-  /* Soft Gaussian-like feathered falloff with ZERO hard circular boundary */
+  /* Android 13–16 AOSP `softCircle(blur=0.28)` velvety radial cloud with zero hard rim */
   background: radial-gradient(
     circle at center,
-    color-mix(in srgb, currentColor 18%, transparent) 0%,
-    color-mix(in srgb, currentColor 13.5%, transparent) 24%,
-    color-mix(in srgb, currentColor 7.5%, transparent) 48%,
-    color-mix(in srgb, currentColor 2.2%, transparent) 72%,
-    transparent 94%
+    color-mix(in srgb, currentColor 13%, transparent) 0%,
+    color-mix(in srgb, currentColor 11.5%, transparent) 42%,
+    color-mix(in srgb, currentColor 6.5%, transparent) 66%,
+    color-mix(in srgb, currentColor 2%, transparent) 82%,
+    transparent 96%
   );
   transition:
-    transform 360ms cubic-bezier(0.12, 0.85, 0.25, 1),
-    opacity 130ms cubic-bezier(0.2, 0, 0, 1);
+    transform 360ms cubic-bezier(0.08, 0.82, 0.17, 1),
+    opacity 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-/* Subtle Android 12–16 luminous sparkle mist inside the feathered cloud */
-.m3-ripple-wave::after {
-  content: '';
+/* Unscaled screen-space AOSP `triangleNoise` micro-sparkle (256px mask -> 84px CSS = ~1 physical mobile pixel) */
+.m3-ripple-sparkle {
   position: absolute;
-  inset: 14%;
-  border-radius: 50%;
+  inset: -2px;
   pointer-events: none;
-  opacity: 0.42;
-  background-image:
-    radial-gradient(circle at 26% 32%, color-mix(in srgb, currentColor 26%, transparent) 0 1.4px, transparent 2.8px),
-    radial-gradient(circle at 68% 28%, color-mix(in srgb, currentColor 22%, transparent) 0 1.2px, transparent 2.6px),
-    radial-gradient(circle at 48% 66%, color-mix(in srgb, currentColor 24%, transparent) 0 1.5px, transparent 3px),
-    radial-gradient(circle at 74% 64%, color-mix(in srgb, currentColor 18%, transparent) 0 1.2px, transparent 2.6px),
-    radial-gradient(circle at 34% 72%, color-mix(in srgb, currentColor 20%, transparent) 0 1.2px, transparent 2.6px),
-    radial-gradient(circle at 58% 44%, color-mix(in srgb, currentColor 22%, transparent) 0 1.3px, transparent 2.8px);
-  background-size: 46px 46px;
-  -webkit-mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 78%);
-  mask-image: radial-gradient(circle at center, #000 0%, rgba(0, 0, 0, 0.55) 45%, transparent 78%);
-  transform: scale(0.88);
-  transition: transform 420ms cubic-bezier(0.12, 0.85, 0.25, 1);
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  will-change: opacity, transform;
+  background: radial-gradient(
+    circle var(--rr, 96px) at var(--rx, 50%) var(--ry, 50%),
+    currentColor 0%,
+    color-mix(in srgb, currentColor 72%, transparent) 48%,
+    color-mix(in srgb, currentColor 24%, transparent) 72%,
+    transparent 92%
+  );
+  -webkit-mask-image: var(--m3-ripple-noise-url);
+  mask-image: var(--m3-ripple-noise-url);
+  -webkit-mask-size: 84px 84px;
+  mask-size: 84px 84px;
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  transition:
+    opacity 180ms cubic-bezier(0.2, 0, 0, 1),
+    transform 360ms cubic-bezier(0.15, 0.85, 0.35, 1);
+}
+
+.m3-ripple-sparkle.is-entered {
+  opacity: 0.22;
+  transform: translate3d(1.5px, 1px, 0);
 }
 
 /* Brighter airy luminous sheen on saturated/filled pill controls where currentColor is light */
@@ -3262,7 +3271,7 @@ html[data-keyboard-open='true'] .app-toast {
 .dock-main-pill > .m3-ripple-layer.is-pressing,
 .dock-circle-btn > .m3-ripple-layer.is-pressing,
 .elastic-btn > .m3-ripple-layer.is-pressing {
-  background: color-mix(in srgb, currentColor 7.5%, transparent);
+  background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
 .m3e-btn-filled > .m3-ripple-layer > .m3-ripple-wave,
@@ -3271,12 +3280,19 @@ html[data-keyboard-open='true'] .app-toast {
 .elastic-btn > .m3-ripple-layer > .m3-ripple-wave {
   background: radial-gradient(
     circle at center,
-    color-mix(in srgb, currentColor 24%, transparent) 0%,
-    color-mix(in srgb, currentColor 17.5%, transparent) 26%,
-    color-mix(in srgb, currentColor 9.5%, transparent) 50%,
-    color-mix(in srgb, currentColor 3%, transparent) 74%,
-    transparent 95%
+    color-mix(in srgb, currentColor 19%, transparent) 0%,
+    color-mix(in srgb, currentColor 16%, transparent) 42%,
+    color-mix(in srgb, currentColor 9%, transparent) 66%,
+    color-mix(in srgb, currentColor 2.8%, transparent) 82%,
+    transparent 96%
   );
+}
+
+.m3e-btn-filled > .m3-ripple-layer > .m3-ripple-sparkle.is-entered,
+.dock-main-pill > .m3-ripple-layer > .m3-ripple-sparkle.is-entered,
+.dock-circle-btn > .m3-ripple-layer > .m3-ripple-sparkle.is-entered,
+.elastic-btn > .m3-ripple-layer > .m3-ripple-sparkle.is-entered {
+  opacity: 0.32;
 }
 
 .m3-ripple-wave.is-entered {
@@ -3284,21 +3300,26 @@ html[data-keyboard-open='true'] .app-toast {
   transform: translate3d(0, 0, 0) scale(1);
 }
 
-.m3-ripple-wave.is-entered::after {
-  transform: scale(1.06);
-}
-
 .m3-ripple-wave.is-exiting {
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(1.06);
+  transform: translate3d(0, 0, 0) scale(1.04);
   transition:
-    transform 380ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 360ms cubic-bezier(0.2, 0, 0, 1);
+    transform 320ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 320ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.m3-ripple-wave.is-cancelling {
+.m3-ripple-sparkle.is-exiting {
   opacity: 0;
-  transition: opacity 170ms ease-out;
+  transform: translate3d(2.5px, 1.5px, 0);
+  transition:
+    transform 320ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.m3-ripple-wave.is-cancelling,
+.m3-ripple-sparkle.is-cancelling {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
 }
 
 [data-ink-screen='true'] .m3-ripple-layer,
