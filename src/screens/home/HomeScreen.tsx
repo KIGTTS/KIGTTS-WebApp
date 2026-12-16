@@ -5,11 +5,9 @@ import { useI18n } from '../../i18n/i18n';
 import type { AlbumPhoto } from '../../types/app';
 import { LogoWordmark, SymbolIcon } from '../../components/BrandMark';
 import { InstallAppGuideDialog } from '../../components/InstallAppGuide';
-import { ModalDialog } from '../../components/M3Controls';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 import { launchSystemCameraDirect } from '../../utils/systemCamera';
-import { isIosDevice } from '../../utils/iosViewportFix';
 import { triggerLocalFileDownload } from '../../utils/photoEffects';
 import {
   ANDROID_APP_WEBSITE,
@@ -86,7 +84,6 @@ export const HomeScreen: React.FC = () => {
   const [captionWidth, setCaptionWidth] = useState(160);
   const [listenSettingsOpen, setListenSettingsOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
-  const [cameraChoiceOpen, setCameraChoiceOpen] = useState(false);
   const systemCameraInputRef = useRef<HTMLInputElement | null>(null);
   const [androidAppBannerDismissed, setAndroidAppBannerDismissed] = useState(() =>
     isAndroidAppBannerDismissed(),
@@ -175,15 +172,10 @@ export const HomeScreen: React.FC = () => {
     });
   }, [persisted.camera.iosCameraShortcutName, navigate, showToast]);
 
-  // Exact native Android `HomeCameraShortcut.kt` logic + first-run camera preference dialog:
-  // - First time: ask user whether to prefer KIGTTS Camera or System Camera
-  // - Subsequent taps/long-presses: preferSystemCamera === longPress -> KIGTTS Camera; else -> direct System Camera
+  // Direct camera launch: tap opens KIGTTS Camera by default (or System Camera if preferred in Settings);
+  // long-press opens the alternate camera (including iOS Shortcuts direct Camera.app launch).
   const handleHomeCameraAction = useCallback(
     (longPress: boolean) => {
-      if (!persisted.camera.cameraChoicePrompted) {
-        setCameraChoiceOpen(true);
-        return;
-      }
       const openKigtts = persisted.camera.preferSystemCamera === longPress;
       if (openKigtts) {
         navigate({ name: 'camera' });
@@ -191,33 +183,7 @@ export const HomeScreen: React.FC = () => {
         triggerSystemCameraNow();
       }
     },
-    [
-      persisted.camera.cameraChoicePrompted,
-      persisted.camera.preferSystemCamera,
-      navigate,
-      triggerSystemCameraNow,
-    ],
-  );
-
-  const chooseInitialCameraMode = useCallback(
-    (preferSystem: boolean) => {
-      setCameraChoiceOpen(false);
-      updatePersisted((p) => ({
-        ...p,
-        camera: {
-          ...p.camera,
-          cameraChoicePrompted: true,
-          preferSystemCamera: preferSystem,
-        },
-      }));
-      // Launch synchronously inside the modal button click so iOS/Android user-gesture token stays valid!
-      if (preferSystem) {
-        triggerSystemCameraNow();
-      } else {
-        navigate({ name: 'camera' });
-      }
-    },
-    [updatePersisted, triggerSystemCameraNow, navigate],
+    [persisted.camera.preferSystemCamera, navigate, triggerSystemCameraNow],
   );
 
   const handleSystemCameraFile = useCallback(
@@ -254,8 +220,7 @@ export const HomeScreen: React.FC = () => {
       !quickTextEditing &&
       !subtitleFullscreen &&
       !listenSettingsOpen &&
-      !installGuideOpen &&
-      !cameraChoiceOpen,
+      !installGuideOpen,
     landscape,
     gesturesEnabled: persisted.quickActions.gesturesEnabled,
     instantMotion,
@@ -725,115 +690,28 @@ export const HomeScreen: React.FC = () => {
   };
 
   const systemCameraInputAndDialog = (
-    <>
-      <input
-        ref={systemCameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        tabIndex={-1}
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          left: '-9999px',
-          top: 0,
-          width: 1,
-          height: 1,
-          opacity: 0,
-          pointerEvents: 'none',
-        }}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) void handleSystemCameraFile(file);
-        }}
-      />
-      <ModalDialog
-        open={cameraChoiceOpen}
-        title="优先使用哪个相机？"
-        onClose={() => setCameraChoiceOpen(false)}
-        actions={
-          <button
-            type="button"
-            className="m3e-btn m3e-btn-text"
-            onClick={() => setCameraChoiceOpen(false)}
-          >
-            稍后再说
-          </button>
-        }
-      >
-        <div
-          data-testid="camera-choice-dialog"
-          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
-        >
-          <p
-            style={{
-              margin: 0,
-              fontSize: 13.5,
-              lineHeight: 1.5,
-              color: 'var(--md-sys-color-on-surface-variant)',
-            }}
-          >
-            后续随时可在「设置 → 拍照」切换；在主页<strong>长按相机键</strong>可临时打开另一个相机。
-          </p>
-          <button
-            type="button"
-            data-testid="choose-kigtts-camera"
-            onClick={() => chooseInitialCameraMode(false)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              padding: '14px 16px',
-              borderRadius: 18,
-              textAlign: 'left',
-              background: 'var(--md-sys-color-primary-container)',
-              color: 'var(--md-sys-color-on-primary-container)',
-            }}
-          >
-            <SymbolIcon name="photo_camera" size={24} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 'var(--kigtts-weight-semibold)' }}>
-                KIGTTS 相机（推荐）
-              </div>
-              <div style={{ fontSize: 12.5, opacity: 0.82, marginTop: 2 }}>
-                内置滤镜、拍立得、边框水印与相册；长按相机键打开系统相机
-              </div>
-            </div>
-            <SymbolIcon name="chevron_right" size={20} />
-          </button>
-
-          <button
-            type="button"
-            data-testid="choose-system-camera"
-            onClick={() => chooseInitialCameraMode(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              padding: '14px 16px',
-              borderRadius: 18,
-              textAlign: 'left',
-              background: 'var(--md-sys-color-surface-container-high)',
-              color: 'var(--md-sys-color-on-surface)',
-            }}
-          >
-            <SymbolIcon name="camera_alt" size={24} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 15, fontWeight: 'var(--kigtts-weight-semibold)' }}>
-                系统相机
-              </div>
-              <div style={{ fontSize: 12.5, opacity: 0.78, marginTop: 2 }}>
-                {isIosDevice()
-                  ? '唤起 iOS 原生拍摄（在「设置 → 拍照」绑定 1 步快捷指令可直跳独立相机 App）；长按打开 KIGTTS 相机'
-                  : '唤起系统相机拍摄（受浏览器安全限制无法直跳独立相机 App，需直跳请用安卓客户端）；长按打开 KIGTTS 相机'}
-              </div>
-            </div>
-            <SymbolIcon name="chevron_right" size={20} />
-          </button>
-        </div>
-      </ModalDialog>
-    </>
+    <input
+      ref={systemCameraInputRef}
+      type="file"
+      accept="image/*"
+      capture="environment"
+      tabIndex={-1}
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        left: '-9999px',
+        top: 0,
+        width: 1,
+        height: 1,
+        opacity: 0,
+        pointerEvents: 'none',
+      }}
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void handleSystemCameraFile(file);
+      }}
+    />
   );
 
   const quickEditorOverlay = quickEditorMounted ? (

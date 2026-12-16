@@ -6,6 +6,7 @@ import { DEFAULT_PRESET_IDS } from '../../data/presets';
 import { extractSeedFromBlob } from '../../theme/colorEngine';
 import {
   ColorPickerModal,
+  M3Checkbox,
   ModalDialog,
   SegmentedChoice,
   SettingItem,
@@ -489,17 +490,14 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                         position={pos}
                         onClick={() => setExpandedPreset(isOpen ? null : g.id)}
                         trailing={
-                          <input
-                            type="checkbox"
+                          <M3Checkbox
                             checked={checked}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => {
-                              const on = e.target.checked;
+                            ariaLabel={g.name}
+                            onChange={(on) => {
                               setSelectedPresets((prev) =>
                                 on ? [...prev, g.id] : prev.filter((id) => id !== g.id),
                               );
                             }}
-                            style={{ width: 20, height: 20, accentColor: 'var(--md-sys-color-primary)', cursor: 'pointer' }}
                           />
                         }
                       >
@@ -599,7 +597,16 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                   />
                 </SettingsGroup>
 
-                <label
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setAccepted((v) => !v)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setAccepted((v) => !v);
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -609,14 +616,13 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     cursor: 'pointer',
                   }}
                 >
-                  <input
-                    type="checkbox"
+                  <M3Checkbox
                     checked={accepted}
-                    onChange={(e) => setAccepted(e.target.checked)}
-                    style={{ width: 20, height: 20, accentColor: 'var(--md-sys-color-primary)' }}
+                    ariaLabel={t('onboarding.legal_confirm', undefined, '我已阅读并同意《用户协议》和《隐私政策》')}
+                    onChange={setAccepted}
                   />
                   <span>{t('onboarding.legal_confirm', undefined, '我已阅读并同意《用户协议》和《隐私政策》')}</span>
-                </label>
+                </div>
               </div>
             </section>
           </div>

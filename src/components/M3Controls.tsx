@@ -103,6 +103,33 @@ export const M3Switch: React.FC<{
   </button>
 );
 
+export const M3Checkbox: React.FC<{
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel?: string;
+  disabled?: boolean;
+}> = ({ checked, onChange, ariaLabel, disabled }) => (
+  <button
+    type="button"
+    role="checkbox"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    disabled={disabled}
+    data-no-ripple="true"
+    className={`m3e-checkbox ${checked ? 'is-checked' : ''}`}
+    onClick={(e) => {
+      e.stopPropagation();
+      if (!disabled) onChange(!checked);
+    }}
+  >
+    <span className="m3e-checkbox-box">
+      <svg className="m3e-checkbox-tick" viewBox="0 0 14 14" aria-hidden="true">
+        <path d="M2.6 7.3L5.6 10.2L11.5 3.9" />
+      </svg>
+    </span>
+  </button>
+);
+
 export const ToggleSetting: React.FC<{
   title: string;
   summary?: string;
@@ -194,12 +221,17 @@ export const DetentSlider: React.FC<{
   onChange: (v: number) => void;
   ariaLabel?: string;
 }> = ({ min, max, step = 0.1, value, defaultValue, onChange, ariaLabel }) => {
-  const pct =
-    defaultValue !== undefined ? ((defaultValue - min) / (max - min)) * 100 : undefined;
+  const [dragging, setDragging] = useState(false);
+  const span = Math.max(1e-6, max - min);
+  const frac = Math.max(0, Math.min(1, (value - min) / span));
+  const detentFrac =
+    defaultValue !== undefined ? Math.max(0, Math.min(1, (defaultValue - min) / span)) : undefined;
+  const showDetent = detentFrac !== undefined && Math.abs(frac - detentFrac) > 0.045;
+  const detentOnActive = detentFrac !== undefined && detentFrac < frac;
 
   const handleChange = (raw: number) => {
     if (defaultValue !== undefined) {
-      const snapBand = (max - min) * 0.025;
+      const snapBand = span * 0.025;
       if (Math.abs(raw - defaultValue) <= snapBand) {
         onChange(defaultValue);
         return;
@@ -209,17 +241,73 @@ export const DetentSlider: React.FC<{
   };
 
   return (
-    <div className="m3e-slider-wrap">
-      {pct !== undefined && <span className="m3e-slider-detent" style={{ left: `${pct}%` }} />}
+    <div
+      className={`m3e-slider-wrap ${dragging ? 'is-dragging' : ''}`}
+      data-no-edge-back="true"
+      style={{ '--slider-frac': frac } as React.CSSProperties}
+    >
+      <span className="m3e-slider-track-active" aria-hidden="true" />
+      <span className="m3e-slider-track-inactive" aria-hidden="true">
+        {frac < 0.93 && <span className="m3e-slider-stop-dot" />}
+      </span>
+      {showDetent && detentFrac !== undefined && (
+        <span
+          className={`m3e-slider-detent ${detentOnActive ? 'is-on-active' : ''}`}
+          style={{ left: `calc(2px + (100% - 4px) * ${detentFrac})` }}
+          aria-hidden="true"
+        />
+      )}
+      <span className="m3e-slider-handle" aria-hidden="true" />
       <input
         type="range"
-        className="m3e-range"
+        className="m3e-slider-native"
         min={min}
         max={max}
         step={step}
         value={value}
         aria-label={ariaLabel}
+        onPointerDown={() => setDragging(true)}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onBlur={() => setDragging(false)}
         onChange={(e) => handleChange(parseFloat(e.target.value))}
+      />
+    </div>
+  );
+};
+
+const M3GradientSlider: React.FC<{
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  ariaLabel: string;
+  gradient: string;
+  onChange: (v: number) => void;
+}> = ({ min, max, step, value, ariaLabel, gradient, onChange }) => {
+  const [dragging, setDragging] = useState(false);
+  const frac = Math.max(0, Math.min(1, (value - min) / Math.max(1e-6, max - min)));
+  return (
+    <div
+      className={`m3e-slider-wrap is-gradient ${dragging ? 'is-dragging' : ''}`}
+      data-no-edge-back="true"
+      style={{ '--slider-frac': frac } as React.CSSProperties}
+    >
+      <span className="m3e-slider-gradient-track" style={{ background: gradient }} aria-hidden="true" />
+      <span className="m3e-slider-handle is-gradient-handle" aria-hidden="true" />
+      <input
+        type="range"
+        className="m3e-slider-native"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        aria-label={ariaLabel}
+        onPointerDown={() => setDragging(true)}
+        onPointerUp={() => setDragging(false)}
+        onPointerCancel={() => setDragging(false)}
+        onBlur={() => setDragging(false)}
+        onChange={(e) => onChange(parseFloat(e.target.value))}
       />
     </div>
   );
@@ -750,20 +838,14 @@ export const ColorPickerModal: React.FC<{
             <span>色相</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(hue)}°</span>
           </div>
-          <input
-            type="range"
-            className="m3e-range"
+          <M3GradientSlider
             min={0}
             max={360}
             step={1}
             value={hue}
-            aria-label="色相"
-            onChange={(e) => updateHsv(parseFloat(e.target.value), sat, val)}
-            style={{
-              height: 10,
-              background:
-                'linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)',
-            }}
+            ariaLabel="色相"
+            gradient="linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)"
+            onChange={(v) => updateHsv(v, sat, val)}
           />
         </div>
 
@@ -772,19 +854,14 @@ export const ColorPickerModal: React.FC<{
             <span>饱和度</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(sat * 100)}%</span>
           </div>
-          <input
-            type="range"
-            className="m3e-range"
+          <M3GradientSlider
             min={0}
             max={1}
             step={0.01}
             value={sat}
-            aria-label="饱和度"
-            onChange={(e) => updateHsv(hue, parseFloat(e.target.value), val)}
-            style={{
-              height: 10,
-              background: `linear-gradient(90deg, ${satStartHex}, ${satEndHex || pureHueHex})`,
-            }}
+            ariaLabel="饱和度"
+            gradient={`linear-gradient(90deg, ${satStartHex}, ${satEndHex || pureHueHex})`}
+            onChange={(v) => updateHsv(hue, v, val)}
           />
         </div>
 
@@ -793,19 +870,14 @@ export const ColorPickerModal: React.FC<{
             <span>明度</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(val * 100)}%</span>
           </div>
-          <input
-            type="range"
-            className="m3e-range"
+          <M3GradientSlider
             min={0}
             max={1}
             step={0.01}
             value={val}
-            aria-label="明度"
-            onChange={(e) => updateHsv(hue, sat, parseFloat(e.target.value))}
-            style={{
-              height: 10,
-              background: `linear-gradient(90deg, #000000, ${valEndHex})`,
-            }}
+            ariaLabel="明度"
+            gradient={`linear-gradient(90deg, #000000, ${valEndHex})`}
+            onChange={(v) => updateHsv(hue, sat, v)}
           />
         </div>
       </div>

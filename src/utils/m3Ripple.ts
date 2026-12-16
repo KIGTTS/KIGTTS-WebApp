@@ -39,8 +39,8 @@ function aospTriangleNoise(x: number, y: number): number {
 }
 
 /**
- * Generates a single cached 256×256 ultra-fine physical-pixel sparkle alpha mask using AOSP `triangleNoise`,
- * exposed via `--m3-ripple-noise-url` so CSS `mask-image` tints it automatically with `currentColor`.
+ * Generates a single cached 256×256 ultra-fine triangular-PDF dithering mask (`AOSP RippleShader` anti-banding noise),
+ * mapped onto the gradient falloff ring ONLY so the flat center stays pure while the radial fade has zero color banding.
  */
 function ensureRippleSparkleTexture(): void {
   if (cachedNoiseInstalled || typeof document === 'undefined') return;
@@ -58,12 +58,9 @@ function ensureRippleSparkleTexture(): void {
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         const idx = (y * size + x) * 4;
-        const n1 = aospTriangleNoise(x, y);
-        const n2 = aospTriangleNoise(x + 137, y + 293);
-        // Fine Android 13–16 sparkle shimmer: sparse crisp single-pixel glints + powdery veil
-        const glint = Math.pow(Math.abs(Math.sin(Math.PI * (n1 * 1.12 + 0.23))), 3.8);
-        const mist = Math.max(0, (n2 + 0.25) * 0.28);
-        const alpha = Math.max(0, Math.min(255, Math.round((glint * 0.88 + mist) * 255)));
+        // True triangular-PDF micro-dither in [0, 1] (fine anti-banding noise, zero large speckles)
+        const tri = (aospTriangleNoise(x, y) + 1) * 0.5;
+        const alpha = Math.max(0, Math.min(255, Math.round(tri * 255)));
         data[idx] = 255;
         data[idx + 1] = 255;
         data[idx + 2] = 255;
@@ -74,7 +71,7 @@ function ensureRippleSparkleTexture(): void {
     const url = canvas.toDataURL('image/png');
     document.documentElement.style.setProperty(RIPPLE_NOISE_VAR, `url("${url}")`);
   } catch {
-    // Graceful degradation: pure soft Gaussian ripple remains active without sparkle mask
+    // Graceful degradation: pure feathered radial ripple remains active
   }
 }
 
@@ -149,7 +146,7 @@ export function installM3Ripples(enabled: boolean): () => void {
     activeByPointer.delete(entry.pointerId);
 
     const elapsed = performance.now() - entry.startedAt;
-    const holdDelay = fastCancel ? 0 : Math.max(0, 120 - elapsed);
+    const holdDelay = fastCancel ? 0 : Math.max(0, 170 - elapsed);
 
     const startFade = () => {
       entry.layer.classList.remove('is-pressing');
@@ -193,7 +190,7 @@ export function installM3Ripples(enabled: boolean): () => void {
 
     const maxDx = Math.max(localX, rect.width - localX);
     const maxDy = Math.max(localY, rect.height - localY);
-    const radius = Math.max(36, Math.hypot(maxDx, maxDy) * 1.38);
+    const radius = Math.max(32, Math.hypot(maxDx, maxDy) * 1.12);
     const diameter = Math.ceil(radius * 2);
 
     const layer = getOrCreateLayer(host);
@@ -210,27 +207,27 @@ export function installM3Ripples(enabled: boolean): () => void {
     wave.style.left = `${(localX - radius).toFixed(1)}px`;
     wave.style.top = `${(localY - radius).toFixed(1)}px`;
 
-    // Unscaled screen-space micro-sparkle overlay (keeps every noise grain at ~1 physical device pixel!)
+    // Unscaled screen-space edge-only anti-banding dither ring (transparent center, active ONLY in fade band!)
     const sparkle = document.createElement('span');
     sparkle.className = 'm3-ripple-sparkle';
     sparkle.setAttribute(RIPPLE_LAYER_ATTR, 'sparkle');
     sparkle.style.setProperty('--rx', `${localX.toFixed(1)}px`);
     sparkle.style.setProperty('--ry', `${localY.toFixed(1)}px`);
-    sparkle.style.setProperty('--rr', `${Math.ceil(radius * 0.92)}px`);
-    // Randomize mask phase per tap so consecutive taps shimmer uniquely like Android RippleShader
-    const phaseX = Math.floor(Math.random() * 84);
-    const phaseY = Math.floor(Math.random() * 84);
+    sparkle.style.setProperty('--rr', `${Math.ceil(radius)}px`);
+    const phaseX = Math.floor(Math.random() * 64);
+    const phaseY = Math.floor(Math.random() * 64);
     sparkle.style.webkitMaskPosition = `${phaseX}px ${phaseY}px`;
     sparkle.style.maskPosition = `${phaseX}px ${phaseY}px`;
 
     layer.appendChild(wave);
     layer.appendChild(sparkle);
-    layer.classList.add('is-pressing');
 
-    requestAnimationFrame(() => {
-      if (wave.isConnected) wave.classList.add('is-entered');
-      if (sparkle.isConnected) sparkle.classList.add('is-entered');
-    });
+    // Commit initial `scale(0.06)` / `opacity: 0` inside the isolated `contain: layout style paint` layer
+    // BEFORE adding `.is-entered` — otherwise a same-frame rAF skips the CSS expansion transition completely
+    // and flashes the entire button at full scale(1) on frame 0!
+    void wave.offsetWidth;
+    wave.classList.add('is-entered');
+    sparkle.classList.add('is-entered');
 
     activeByPointer.set(e.pointerId, {
       pointerId: e.pointerId,

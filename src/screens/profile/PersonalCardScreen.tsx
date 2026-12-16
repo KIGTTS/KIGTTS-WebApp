@@ -19,6 +19,7 @@ import {
 } from '../../storage/profileCodec';
 import {
   ColorPickerModal,
+  M3Checkbox,
   ModalDialog,
   PageScaffold,
   SegmentedChoice,
@@ -2389,25 +2390,34 @@ export const PersonalCardScreen: React.FC = () => {
                     { value: 'DOTS', label: '圆点' },
                   ]}
                 />
-                <label
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() =>
+                    setTileDraft({ ...tileDraft, qrKeepLight: !tileDraft.qrKeepLight })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setTileDraft({ ...tileDraft, qrKeepLight: !tileDraft.qrKeepLight });
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 8,
+                    gap: 10,
+                    padding: '4px 2px',
                     fontSize: 13.5,
                     cursor: 'pointer',
                   }}
                 >
-                  <input
-                    type="checkbox"
+                  <M3Checkbox
                     checked={Boolean(tileDraft.qrKeepLight)}
-                    onChange={(e) =>
-                      setTileDraft({ ...tileDraft, qrKeepLight: e.target.checked })
-                    }
-                    style={{ width: 17, height: 17, accentColor: 'var(--md-sys-color-primary)' }}
+                    ariaLabel="深色模式下保持浅色底"
+                    onChange={(next) => setTileDraft({ ...tileDraft, qrKeepLight: next })}
                   />
                   <span>深色模式下保持浅色底（更易扫码）</span>
-                </label>
+                </div>
               </>
             )}
 

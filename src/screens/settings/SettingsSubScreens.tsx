@@ -6,6 +6,7 @@ import { hexLuminance } from '../../theme/colorEngine';
 import { PHOTO_FILTERS } from '../../data/presets';
 import {
   DetentSlider,
+  M3Checkbox,
   ModalDialog,
   PageScaffold,
   SegmentedChoice,
@@ -1181,8 +1182,23 @@ export const BackupRestoreScreen: React.FC = () => {
             const on = exportSelectedCats.includes(cat.name);
             const count = persisted.phrases.filter((p) => p.category === cat.name).length;
             return (
-              <label
+              <div
                 key={cat.name}
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  setExportSelectedCats((prev) =>
+                    on ? prev.filter((x) => x !== cat.name) : [...prev, cat.name],
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setExportSelectedCats((prev) =>
+                      on ? prev.filter((x) => x !== cat.name) : [...prev, cat.name],
+                    );
+                  }
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -1193,15 +1209,14 @@ export const BackupRestoreScreen: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <input
-                  type="checkbox"
+                <M3Checkbox
                   checked={on}
-                  onChange={(e) =>
+                  ariaLabel={cat.name}
+                  onChange={(next) =>
                     setExportSelectedCats((prev) =>
-                      e.target.checked ? [...prev, cat.name] : prev.filter((x) => x !== cat.name),
+                      next ? [...prev, cat.name] : prev.filter((x) => x !== cat.name),
                     )
                   }
-                  style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
                 />
                 <SymbolIcon name={cat.icon} size={20} />
                 <div style={{ flex: 1 }}>
@@ -1210,7 +1225,7 @@ export const BackupRestoreScreen: React.FC = () => {
                     {count} 张卡片
                   </div>
                 </div>
-              </label>
+              </div>
             );
           })}
         </div>
@@ -1255,8 +1270,23 @@ export const BackupRestoreScreen: React.FC = () => {
               const on = importSelectedGroupIds.includes(g.id);
               const count = pendingArchive.groupCounts[g.id] ?? 0;
               return (
-                <label
+                <div
                   key={g.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() =>
+                    setImportSelectedGroupIds((prev) =>
+                      on ? prev.filter((x) => x !== g.id) : [...prev, g.id],
+                    )
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setImportSelectedGroupIds((prev) =>
+                        on ? prev.filter((x) => x !== g.id) : [...prev, g.id],
+                      );
+                    }
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -1267,15 +1297,14 @@ export const BackupRestoreScreen: React.FC = () => {
                     cursor: 'pointer',
                   }}
                 >
-                  <input
-                    type="checkbox"
+                  <M3Checkbox
                     checked={on}
-                    onChange={(e) =>
+                    ariaLabel={g.name}
+                    onChange={(next) =>
                       setImportSelectedGroupIds((prev) =>
-                        e.target.checked ? [...prev, g.id] : prev.filter((x) => x !== g.id),
+                        next ? [...prev, g.id] : prev.filter((x) => x !== g.id),
                       )
                     }
-                    style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
                   />
                   <SymbolIcon name={nativeIconToSymbol(g.icon)} size={20} />
                   <div style={{ flex: 1 }}>
@@ -1284,7 +1313,7 @@ export const BackupRestoreScreen: React.FC = () => {
                       {count} 张卡片
                     </div>
                   </div>
-                </label>
+                </div>
               );
             })}
           </div>
@@ -1315,8 +1344,23 @@ export const BackupRestoreScreen: React.FC = () => {
           {presetGroups.map((g) => {
             const on = pickedIds.includes(g.id);
             return (
-              <label
+              <div
                 key={g.id}
+                role="button"
+                tabIndex={0}
+                onClick={() =>
+                  setPickedIds((prev) =>
+                    on ? prev.filter((x) => x !== g.id) : [...prev, g.id],
+                  )
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setPickedIds((prev) =>
+                      on ? prev.filter((x) => x !== g.id) : [...prev, g.id],
+                    );
+                  }
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -1327,15 +1371,14 @@ export const BackupRestoreScreen: React.FC = () => {
                   cursor: 'pointer',
                 }}
               >
-                <input
-                  type="checkbox"
+                <M3Checkbox
                   checked={on}
-                  onChange={(e) =>
+                  ariaLabel={g.name}
+                  onChange={(next) =>
                     setPickedIds((prev) =>
-                      e.target.checked ? [...prev, g.id] : prev.filter((x) => x !== g.id),
+                      next ? [...prev, g.id] : prev.filter((x) => x !== g.id),
                     )
                   }
-                  style={{ width: 18, height: 18, accentColor: 'var(--md-sys-color-primary)' }}
                 />
                 <SymbolIcon name={g.icon} size={20} />
                 <div style={{ flex: 1 }}>
@@ -1344,7 +1387,7 @@ export const BackupRestoreScreen: React.FC = () => {
                     {g.phrases.slice(0, 3).map((p) => p.title).join(' · ')}
                   </div>
                 </div>
-              </label>
+              </div>
             );
           })}
         </div>

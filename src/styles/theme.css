@@ -1660,66 +1660,217 @@ html[data-ios-standalone='true'] .ios-status-bar-shield.is-minimal {
   color: var(--md-sys-color-surface) !important;
 }
 
-/* M3E Detent Slider */
+/* Material 3 Expressive Checkbox (replaces all native browser checkboxes) */
+.m3e-checkbox {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: background 160ms ease, transform 130ms var(--kigtts-spring);
+}
+
+.m3e-checkbox:active {
+  transform: scale(0.92);
+  background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent);
+}
+
+.m3e-checkbox-box {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 2px solid var(--md-sys-color-on-surface-variant);
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 180ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 180ms cubic-bezier(0.2, 0, 0, 1),
+    border-radius 180ms var(--kigtts-spring);
+}
+
+.m3e-checkbox.is-checked .m3e-checkbox-box {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.m3e-checkbox-tick {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--md-sys-color-on-primary);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity 140ms ease,
+    transform 200ms var(--kigtts-spring);
+}
+
+.m3e-checkbox.is-checked .m3e-checkbox-tick {
+  opacity: 1;
+  transform: scale(1);
+}
+
+[data-ink-screen='true'] .m3e-checkbox-box {
+  border-color: var(--md-sys-color-on-surface) !important;
+  background: var(--md-sys-color-surface) !important;
+}
+
+[data-ink-screen='true'] .m3e-checkbox.is-checked .m3e-checkbox-box {
+  background: var(--md-sys-color-on-surface) !important;
+}
+
+[data-ink-screen='true'] .m3e-checkbox-tick {
+  stroke: var(--md-sys-color-surface) !important;
+}
+
+/* Material 3 Expressive Slider (chunky 16px split tracks + tall vertical pill handle, zero circular thumb) */
 .m3e-slider-wrap {
   position: relative;
   display: flex;
   align-items: center;
-  height: 32px;
-  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  min-height: 40px;
+  flex-shrink: 10;
+  touch-action: pan-y;
+}
+
+.m3e-slider-track-active {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 16px;
+  width: max(0px, calc(2px + (100% - 4px) * var(--slider-frac, 0) - 8px));
+  border-radius: 8px 2px 2px 8px;
+  background: var(--md-sys-color-primary);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.m3e-slider-track-inactive {
+  position: absolute;
+  top: 50%;
+  left: min(100%, calc(2px + (100% - 4px) * var(--slider-frac, 0) + 8px));
+  right: 0;
+  height: 16px;
+  border-radius: 2px 8px 8px 2px;
+  background: var(--md-sys-color-secondary-container);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.m3e-slider-stop-dot {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+  opacity: 0.72;
+  transform: translateY(-50%);
 }
 
 .m3e-slider-detent {
   position: absolute;
   top: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--md-sys-color-on-surface-variant);
-  opacity: 0.65;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  z-index: 1;
-}
-
-.m3e-range {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 100%;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--md-sys-color-surface-container-highest);
-  outline: none;
-  margin: 0;
-  cursor: pointer;
-}
-
-.m3e-range::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--md-sys-color-primary);
-  border: 2px solid var(--md-sys-color-surface);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
-  cursor: pointer;
-  position: relative;
+  opacity: 0.78;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
   z-index: 2;
 }
 
-.m3e-range::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--md-sys-color-primary);
-  border: 2px solid var(--md-sys-color-surface);
-  cursor: pointer;
+.m3e-slider-detent.is-on-active {
+  background: var(--md-sys-color-on-primary);
+  opacity: 0.85;
 }
 
-[data-ink-screen='true'] .m3e-range {
-  background: var(--md-sys-color-surface);
+.m3e-slider-handle {
+  position: absolute;
+  top: 50%;
+  left: calc(2px + (100% - 4px) * var(--slider-frac, 0));
+  width: 4px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 3;
+  transition: width 140ms cubic-bezier(0.2, 0, 0, 1), height 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.m3e-slider-wrap.is-dragging .m3e-slider-handle {
+  width: 2.5px;
+  height: 38px;
+}
+
+.m3e-slider-gradient-track {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 16px;
+  border-radius: 8px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
+}
+
+.m3e-slider-handle.is-gradient-handle {
+  left: calc(3px + (100% - 6px) * var(--slider-frac, 0));
+  width: 6px;
+  height: 30px;
+  background: var(--md-sys-color-primary);
+  box-shadow:
+    0 0 0 2px var(--md-sys-color-surface),
+    0 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.m3e-slider-wrap.is-dragging .m3e-slider-handle.is-gradient-handle {
+  width: 4px;
+  height: 34px;
+}
+
+.m3e-slider-native {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 4;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+[data-ink-screen='true'] .m3e-slider-track-active {
+  background: var(--md-sys-color-on-surface) !important;
+}
+
+[data-ink-screen='true'] .m3e-slider-track-inactive {
+  background: var(--md-sys-color-surface) !important;
   border: 1.5px solid var(--md-sys-color-on-surface);
+}
+
+[data-ink-screen='true'] .m3e-slider-handle {
+  background: var(--md-sys-color-on-surface) !important;
 }
 
 /* Expressive Action Buttons */
@@ -3204,13 +3355,7 @@ html[data-keyboard-open='true'] .app-toast {
   pointer-events: none;
   z-index: 1;
   background: transparent;
-  transition: background 220ms cubic-bezier(0.2, 0, 0, 1);
   contain: layout style paint;
-}
-
-.m3-ripple-layer.is-pressing {
-  background: color-mix(in srgb, currentColor 5%, transparent);
-  transition: background 130ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .m3-ripple-wave {
@@ -3218,62 +3363,54 @@ html[data-keyboard-open='true'] .app-toast {
   border-radius: 50%;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(0.18);
+  transform: translate3d(0, 0, 0) scale(0.06);
   transform-origin: center center;
   will-change: transform, opacity;
-  /* Android 13–16 AOSP `softCircle(blur=0.28)` velvety radial cloud with zero hard rim */
+  /* Android 13–16 AOSP `softCircle`: smooth core with feathered outer gradient traveling outward from touch point */
   background: radial-gradient(
     circle at center,
     color-mix(in srgb, currentColor 13%, transparent) 0%,
-    color-mix(in srgb, currentColor 11.5%, transparent) 42%,
-    color-mix(in srgb, currentColor 6.5%, transparent) 66%,
-    color-mix(in srgb, currentColor 2%, transparent) 82%,
-    transparent 96%
+    color-mix(in srgb, currentColor 12.5%, transparent) 56%,
+    color-mix(in srgb, currentColor 6%, transparent) 80%,
+    color-mix(in srgb, currentColor 1.8%, transparent) 91%,
+    transparent 98%
   );
   transition:
-    transform 360ms cubic-bezier(0.08, 0.82, 0.17, 1),
-    opacity 150ms cubic-bezier(0.2, 0, 0, 1);
+    transform 460ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 110ms ease-out;
 }
 
-/* Unscaled screen-space AOSP `triangleNoise` micro-sparkle (256px mask -> 84px CSS = ~1 physical mobile pixel) */
+/* Screen-space anti-banding dither strictly confined to the outer radial gradient falloff band (Android 13–16 RippleShader).
+   Center core (0%–52%) stays 100% pure smooth tint; ultra-fine 0.25 CSS px triangular-PDF dither breaks up edge banding only. */
 .m3-ripple-sparkle {
   position: absolute;
-  inset: -2px;
+  inset: 0;
   pointer-events: none;
   opacity: 0;
-  transform: translate3d(0, 0, 0);
-  will-change: opacity, transform;
+  will-change: opacity;
   background: radial-gradient(
     circle var(--rr, 96px) at var(--rx, 50%) var(--ry, 50%),
-    currentColor 0%,
-    color-mix(in srgb, currentColor 72%, transparent) 48%,
-    color-mix(in srgb, currentColor 24%, transparent) 72%,
-    transparent 92%
+    transparent 0%,
+    transparent 52%,
+    color-mix(in srgb, currentColor 34%, transparent) 68%,
+    color-mix(in srgb, currentColor 24%, transparent) 82%,
+    color-mix(in srgb, currentColor 8%, transparent) 92%,
+    transparent 99%
   );
   -webkit-mask-image: var(--m3-ripple-noise-url);
   mask-image: var(--m3-ripple-noise-url);
-  -webkit-mask-size: 84px 84px;
-  mask-size: 84px 84px;
+  -webkit-mask-size: 64px 64px;
+  mask-size: 64px 64px;
   -webkit-mask-repeat: repeat;
   mask-repeat: repeat;
-  transition:
-    opacity 180ms cubic-bezier(0.2, 0, 0, 1),
-    transform 360ms cubic-bezier(0.15, 0.85, 0.35, 1);
+  transition: opacity 260ms cubic-bezier(0.2, 0, 0, 1) 140ms;
 }
 
 .m3-ripple-sparkle.is-entered {
-  opacity: 0.22;
-  transform: translate3d(1.5px, 1px, 0);
+  opacity: 0.11;
 }
 
 /* Brighter airy luminous sheen on saturated/filled pill controls where currentColor is light */
-.m3e-btn-filled > .m3-ripple-layer.is-pressing,
-.dock-main-pill > .m3-ripple-layer.is-pressing,
-.dock-circle-btn > .m3-ripple-layer.is-pressing,
-.elastic-btn > .m3-ripple-layer.is-pressing {
-  background: color-mix(in srgb, currentColor 7%, transparent);
-}
-
 .m3e-btn-filled > .m3-ripple-layer > .m3-ripple-wave,
 .dock-main-pill > .m3-ripple-layer > .m3-ripple-wave,
 .dock-circle-btn > .m3-ripple-layer > .m3-ripple-wave,
@@ -3281,10 +3418,10 @@ html[data-keyboard-open='true'] .app-toast {
   background: radial-gradient(
     circle at center,
     color-mix(in srgb, currentColor 19%, transparent) 0%,
-    color-mix(in srgb, currentColor 16%, transparent) 42%,
-    color-mix(in srgb, currentColor 9%, transparent) 66%,
-    color-mix(in srgb, currentColor 2.8%, transparent) 82%,
-    transparent 96%
+    color-mix(in srgb, currentColor 18%, transparent) 56%,
+    color-mix(in srgb, currentColor 9%, transparent) 80%,
+    color-mix(in srgb, currentColor 2.6%, transparent) 91%,
+    transparent 98%
   );
 }
 
@@ -3292,7 +3429,7 @@ html[data-keyboard-open='true'] .app-toast {
 .dock-main-pill > .m3-ripple-layer > .m3-ripple-sparkle.is-entered,
 .dock-circle-btn > .m3-ripple-layer > .m3-ripple-sparkle.is-entered,
 .elastic-btn > .m3-ripple-layer > .m3-ripple-sparkle.is-entered {
-  opacity: 0.32;
+  opacity: 0.16;
 }
 
 .m3-ripple-wave.is-entered {
@@ -3310,10 +3447,7 @@ html[data-keyboard-open='true'] .app-toast {
 
 .m3-ripple-sparkle.is-exiting {
   opacity: 0;
-  transform: translate3d(2.5px, 1.5px, 0);
-  transition:
-    transform 320ms cubic-bezier(0.2, 0, 0, 1),
-    opacity 300ms cubic-bezier(0.2, 0, 0, 1);
+  transition: opacity 280ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .m3-ripple-wave.is-cancelling,
