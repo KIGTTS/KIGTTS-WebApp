@@ -310,7 +310,7 @@ export interface AppContextValue {
   speaking: boolean;
   speakText: (text?: string) => void;
   stopSpeaking: () => void;
-  // Recognition (ASR / Listening)
+  // Recognition (ASR / Listening & Hold-to-Talk Voice Input)
   speechRecognitionSupported: boolean;
   captionsVisible: boolean;
   setCaptionsVisible: (v: boolean) => void;
@@ -320,6 +320,13 @@ export interface AppContextValue {
   toggleListening: (mode?: 'captions' | 'subtitle') => void;
   stopListening: () => void;
   clearTranscript: () => void;
+  voiceInputActive: boolean;
+  voiceInputText: string;
+  voiceInputSubmitting: boolean;
+  continuousVoiceInput: boolean;
+  startVoiceInput: () => boolean;
+  endVoiceInput: (submit?: boolean, read?: boolean) => void;
+  continueVoiceInput: () => void;
   // Theme background image URL & effective theme (includes temporary LED dark override)
   effectiveTheme: ThemeSettings;
   ledDarkOverride: boolean;
@@ -381,14 +388,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speaking, setSpeaking] = useState(false);
 
-  // ASR state
+  // ASR state (Listening captions + Native Hold-to-Talk Voice Input)
   const [captionsVisible, setCaptionsVisible] = useState(false);
   const [listening, setListening] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceInputActive, setVoiceInputActive] = useState(false);
+  const [voiceInputText, setVoiceInputText] = useState('');
+  const [voiceInputSubmitting, setVoiceInputSubmitting] = useState(false);
+  const [continuousVoiceInput, setContinuousVoiceInput] = useState(false);
   const recognitionRef = useRef<any>(null);
-  const listeningModeRef = useRef<'captions' | 'subtitle'>('captions');
+  const listeningModeRef = useRef<'captions' | 'subtitle' | 'voice'>('captions');
   const shouldKeepListeningRef = useRef(false);
+  const voiceSessionIdRef = useRef(0);
+  const voiceCommittedRef = useRef('');
+  const voiceLatestTextRef = useRef('');
+  const voiceActiveRef = useRef(false);
+  const voiceContinuousRef = useRef(false);
+  const voiceSubmittingRef = useRef(false);
+  const voiceReadOnSubmitRef = useRef(false);
+  const voiceSubmitTimerRef = useRef<number | null>(null);
+  const autoPlaybackRef = useRef(persisted.autoPlayback);
+  autoPlaybackRef.current = persisted.autoPlayback;
+  const speakTextRef = useRef<(t?: string) => void>(() => {});
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -781,28 +803,244 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [haptic, persisted.autoPlayback, speakText],
   );
 
-  // Web Speech Recognition
+  // Web Speech Recognition (Captions + Native Hold-to-Talk Voice Input with single microphone lease)
+  speakTextRef.current = speakText;
+
   const speechRecognitionSupported = useMemo(() => {
     const w = window as any;
     return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
   }, []);
 
+  const clearVoiceSubmitTimer = useCallback(() => {
+    if (voiceSubmitTimerRef.current !== null) {
+      window.clearTimeout(voiceSubmitTimerRef.current);
+      voiceSubmitTimerRef.current = null;
+    }
+  }, []);
+
+  const tearDownRecognition = useCallback(
+    (abort = false) => {
+      voiceSessionIdRef.current += 1;
+      clearVoiceSubmitTimer();
+      shouldKeepListeningRef.current = false;
+      voiceActiveRef.current = false;
+      voiceContinuousRef.current = false;
+      voiceSubmittingRef.current = false;
+      voiceReadOnSubmitRef.current = false;
+      voiceCommittedRef.current = '';
+      voiceLatestTextRef.current = '';
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      if (rec) {
+        try {
+          rec.onstart = null;
+          rec.onresult = null;
+          rec.onend = null;
+          rec.onerror = null;
+          if (abort && typeof rec.abort === 'function') rec.abort();
+          else rec.stop();
+        } catch {
+          // ignore
+        }
+      }
+      setListening(false);
+      setInterimTranscript('');
+      setVoiceInputActive(false);
+      setVoiceInputSubmitting(false);
+      setContinuousVoiceInput(false);
+      setVoiceInputText('');
+    },
+    [clearVoiceSubmitTimer],
+  );
+
   const stopListening = useCallback(() => {
-    shouldKeepListeningRef.current = false;
-    const rec = recognitionRef.current;
-    recognitionRef.current = null;
-    if (rec) {
+    tearDownRecognition(false);
+  }, [tearDownRecognition]);
+
+  const deliverVoiceInputText = useCallback((raw: string, explicitRead: boolean) => {
+    const text = raw.trim();
+    if (!text) return;
+    setActiveMedia(null);
+    setSubtitleText(text);
+    setSubtitleHtml('');
+    if (explicitRead || autoPlaybackRef.current) {
+      speakTextRef.current(text);
+    }
+  }, []);
+
+  const startVoiceInput = useCallback((): boolean => {
+    const w = window as any;
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) {
+      showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）');
+      return false;
+    }
+
+    tearDownRecognition(true);
+    const epoch = ++voiceSessionIdRef.current;
+    listeningModeRef.current = 'voice';
+    shouldKeepListeningRef.current = true;
+    voiceActiveRef.current = true;
+    voiceContinuousRef.current = false;
+    voiceSubmittingRef.current = false;
+    voiceReadOnSubmitRef.current = false;
+    voiceCommittedRef.current = '';
+    voiceLatestTextRef.current = '';
+    setCaptionsVisible(false);
+    setVoiceInputActive(true);
+    setContinuousVoiceInput(false);
+    setVoiceInputSubmitting(false);
+    setVoiceInputText('');
+
+    const rec = new Ctor();
+    rec.lang = persisted.recognition.lang || 'zh-CN';
+    rec.continuous = true;
+    rec.interimResults = true;
+
+    rec.onstart = () => {
+      if (epoch !== voiceSessionIdRef.current) return;
+      setListening(true);
+    };
+
+    rec.onresult = (event: any) => {
+      if (epoch !== voiceSessionIdRef.current) return;
+      let finalChunk = '';
+      let interim = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const piece = res[0]?.transcript ?? '';
+        if (res.isFinal) {
+          finalChunk += piece;
+        } else {
+          interim += piece;
+        }
+      }
+
+      if (voiceContinuousRef.current) {
+        if (finalChunk.trim()) {
+          const clean = finalChunk.trim();
+          setActiveMedia(null);
+          setSubtitleText(clean);
+          setSubtitleHtml('');
+          voiceLatestTextRef.current = clean;
+          setVoiceInputText(clean);
+        } else if (interim.trim()) {
+          voiceLatestTextRef.current = interim.trim();
+          setVoiceInputText(interim.trim());
+        }
+        return;
+      }
+
+      if (finalChunk) {
+        voiceCommittedRef.current = voiceCommittedRef.current
+          ? `${voiceCommittedRef.current}${finalChunk}`
+          : finalChunk;
+      }
+      const combined = `${voiceCommittedRef.current}${interim}`.trim();
+      voiceLatestTextRef.current = combined;
+      setVoiceInputText(combined);
+    };
+
+    rec.onerror = (e: any) => {
+      if (epoch !== voiceSessionIdRef.current) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        showToast('未获得麦克风权限，请在浏览器地址栏允许麦克风权限');
+        tearDownRecognition(true);
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        if (voiceSubmittingRef.current) {
+          const text = voiceLatestTextRef.current;
+          const read = voiceReadOnSubmitRef.current;
+          tearDownRecognition(true);
+          deliverVoiceInputText(text, read);
+        } else {
+          showToast(
+            e.error === 'network'
+              ? '语音识别需要网络连接，请检查网络后重试'
+              : `语音识别中断：${e.error}`,
+          );
+          tearDownRecognition(true);
+        }
+      }
+    };
+
+    rec.onend = () => {
+      if (epoch !== voiceSessionIdRef.current) return;
+      if (voiceSubmittingRef.current) {
+        const text = voiceLatestTextRef.current;
+        const read = voiceReadOnSubmitRef.current;
+        tearDownRecognition(false);
+        deliverVoiceInputText(text, read);
+        return;
+      }
+      if (voiceActiveRef.current && shouldKeepListeningRef.current) {
+        try {
+          rec.start();
+          return;
+        } catch {
+          // fall through to clean teardown if browser rejects auto-restart
+        }
+      }
+      tearDownRecognition(false);
+    };
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      return true;
+    } catch {
+      tearDownRecognition(true);
+      showToast('无法启动语音输入，请重试');
+      return false;
+    }
+  }, [persisted.recognition.lang, showToast, tearDownRecognition, deliverVoiceInputText]);
+
+  const endVoiceInput = useCallback(
+    (submit = false, read = false) => {
+      if (!voiceActiveRef.current) return;
+      if (!submit || voiceContinuousRef.current) {
+        tearDownRecognition(true);
+        return;
+      }
+      if (voiceSubmittingRef.current) return;
+      voiceSubmittingRef.current = true;
+      voiceReadOnSubmitRef.current = read;
+      shouldKeepListeningRef.current = false;
+      setVoiceInputSubmitting(true);
+
+      const epoch = voiceSessionIdRef.current;
+      const rec = recognitionRef.current;
       try {
-        rec.onend = null;
-        rec.onerror = null;
-        rec.stop();
+        rec?.stop();
       } catch {
         // ignore
       }
+
+      clearVoiceSubmitTimer();
+      // Native RELEASE_GRACE_MS fallback: flush latest recognized text quickly if onend lags
+      voiceSubmitTimerRef.current = window.setTimeout(() => {
+        if (epoch !== voiceSessionIdRef.current) return;
+        const text = voiceLatestTextRef.current;
+        const shouldRead = voiceReadOnSubmitRef.current;
+        tearDownRecognition(true);
+        deliverVoiceInputText(text, shouldRead);
+      }, 380);
+    },
+    [tearDownRecognition, clearVoiceSubmitTimer, deliverVoiceInputText],
+  );
+
+  const continueVoiceInput = useCallback(() => {
+    if (!voiceActiveRef.current || voiceContinuousRef.current) return;
+    voiceContinuousRef.current = true;
+    setContinuousVoiceInput(true);
+    const current = voiceLatestTextRef.current.trim();
+    if (current) {
+      setActiveMedia(null);
+      setSubtitleText(current);
+      setSubtitleHtml('');
     }
-    setListening(false);
-    setInterimTranscript('');
-  }, []);
+    voiceCommittedRef.current = '';
+    showToast('已进入持续语音输入，长按底栏可停止');
+  }, [showToast]);
 
   const startRecognitionSession = useCallback(
     (mode: 'captions' | 'subtitle') => {
@@ -812,6 +1050,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge）');
         return;
       }
+      tearDownRecognition(true);
+      const epoch = ++voiceSessionIdRef.current;
       listeningModeRef.current = mode;
       shouldKeepListeningRef.current = true;
       if (mode === 'captions') setCaptionsVisible(true);
@@ -821,8 +1061,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rec.continuous = persisted.recognition.continuous;
       rec.interimResults = !persisted.recognition.finalOnly;
 
-      rec.onstart = () => setListening(true);
+      rec.onstart = () => {
+        if (epoch !== voiceSessionIdRef.current) return;
+        setListening(true);
+      };
       rec.onresult = (event: any) => {
+        if (epoch !== voiceSessionIdRef.current) return;
         let finalChunk = '';
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -847,6 +1091,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
       rec.onerror = (e: any) => {
+        if (epoch !== voiceSessionIdRef.current) return;
         if (e.error === 'not-allowed') {
           showToast('麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限');
           shouldKeepListeningRef.current = false;
@@ -856,6 +1101,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
       rec.onend = () => {
+        if (epoch !== voiceSessionIdRef.current) return;
         if (shouldKeepListeningRef.current && persisted.recognition.continuous) {
           try {
             rec.start();
@@ -876,13 +1122,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setListening(false);
       }
     },
-    [persisted.recognition, showToast],
+    [persisted.recognition, showToast, tearDownRecognition],
   );
 
   const toggleListening = useCallback(
     (mode: 'captions' | 'subtitle' = 'captions') => {
       haptic(12);
-      if (listening) {
+      if (listening && !voiceActiveRef.current) {
         stopListening();
       } else {
         startRecognitionSession(mode);
@@ -1044,6 +1290,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleListening,
       stopListening,
       clearTranscript,
+      voiceInputActive,
+      voiceInputText,
+      voiceInputSubmitting,
+      continuousVoiceInput,
+      startVoiceInput,
+      endVoiceInput,
+      continueVoiceInput,
       effectiveTheme,
       ledDarkOverride,
       backgroundUrl,
@@ -1092,6 +1345,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleListening,
       stopListening,
       clearTranscript,
+      voiceInputActive,
+      voiceInputText,
+      voiceInputSubmitting,
+      continuousVoiceInput,
+      startVoiceInput,
+      endVoiceInput,
+      continueVoiceInput,
       effectiveTheme,
       ledDarkOverride,
       backgroundUrl,

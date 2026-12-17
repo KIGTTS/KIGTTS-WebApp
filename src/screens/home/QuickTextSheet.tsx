@@ -6,6 +6,7 @@ import type { CategoryItem, QuickPhrase } from '../../types/app';
 import { SymbolIcon } from '../../components/BrandMark';
 import { useReorder } from '../../components/useReorder';
 import { hexLuminance } from '../../theme/colorEngine';
+import type { VoiceHoldAnchor } from './VoiceInputOverlay';
 import {
   createLandscapePanelGeometry,
   createPortraitPanelGeometry,
@@ -190,10 +191,16 @@ const QuickPhraseList = React.memo<{
     [items.length, gridCols, singleRow, ink, cornerOuter, cornerInner],
   );
 
-  // Reset pressed ref if layout topology changes
+  // Reset pressed ref if layout topology changes OR when a drag-reorder lifts a card
   useEffect(() => {
     pressedIdxRef.current = null;
   }, [items.length, gridCols, singleRow]);
+
+  useEffect(() => {
+    if (hiddenKey !== null) {
+      applyPressedNeighbors(null);
+    }
+  }, [hiddenKey, applyPressedNeighbors]);
 
   return (
     <div
@@ -258,7 +265,7 @@ const QuickPhraseList = React.memo<{
                   flexShrink: 0,
                   background: customBg,
                   color: customFg,
-                  opacity: hiddenSlot ? 0 : 1,
+                  visibility: hiddenSlot ? 'hidden' : 'visible',
                   pointerEvents: hiddenSlot ? 'none' : undefined,
                 }}
                 onPointerDown={(e) => {
@@ -306,16 +313,31 @@ const QuickPhraseList = React.memo<{
 });
 
 /**
- * Memoized category tab strip with zero-rerender direct-DOM press-morph.
+ * Memoized category tab strip with zero-rerender direct-DOM press-morph & native long-press drag-reorder.
  */
 const QuickCategoryTabs = React.memo<{
   categories: CategoryItem[];
   selectedCat: string;
   ink: boolean;
   initialOpacity: number;
+  hiddenKey: string | null;
   tabsRef: React.RefObject<HTMLDivElement | null>;
+  registerItem: (key: string) => (el: HTMLElement | null) => void;
+  onStartReorder: (name: string, e: React.PointerEvent<HTMLButtonElement>) => void;
+  shouldSuppressClick: () => boolean;
   onSelectCategory: (name: string) => void;
-}>(({ categories, selectedCat, ink, initialOpacity, tabsRef, onSelectCategory }) => {
+}>(({
+  categories,
+  selectedCat,
+  ink,
+  initialOpacity,
+  hiddenKey,
+  tabsRef,
+  registerItem,
+  onStartReorder,
+  shouldSuppressClick,
+  onSelectCategory,
+}) => {
   const pressedIdxRef = useRef<number | null>(null);
 
   const applyPressedTab = useCallback(
@@ -353,25 +375,42 @@ const QuickCategoryTabs = React.memo<{
     pressedIdxRef.current = null;
   }, [categories.length, selectedCat]);
 
+  useEffect(() => {
+    if (hiddenKey !== null) {
+      applyPressedTab(null);
+    }
+  }, [hiddenKey, applyPressedTab]);
+
   return (
-    <div ref={tabsRef} className="cat-tabs-bar" style={{ opacity: initialOpacity }}>
+    <div ref={tabsRef} className="cat-tabs-bar" data-no-home-swipe="true" style={{ opacity: initialOpacity }}>
       {categories.map((cat, idx) => {
         const active = cat.name === selectedCat;
+        const hiddenTab = hiddenKey === cat.name;
         return (
           <button
             key={cat.name}
+            ref={registerItem(cat.name)}
             type="button"
             className={`cat-tab-btn ${active ? 'is-active' : ''}`}
             style={{
               borderRadius: resolveTabCorners(idx, categories.length, active, null, ink),
+              visibility: hiddenTab ? 'hidden' : 'visible',
+              pointerEvents: hiddenTab ? 'none' : undefined,
             }}
-            onPointerDown={() => applyPressedTab(idx)}
+            onPointerDown={(e) => {
+              applyPressedTab(idx);
+              onStartReorder(cat.name, e);
+            }}
             onPointerUp={() => applyPressedTab(null)}
             onPointerLeave={() => {
               if (pressedIdxRef.current === idx) applyPressedTab(null);
             }}
             onPointerCancel={() => applyPressedTab(null)}
-            onClick={() => onSelectCategory(cat.name)}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={() => {
+              if (shouldSuppressClick()) return;
+              onSelectCategory(cat.name);
+            }}
           >
             <SymbolIcon name={cat.icon || 'chat'} size={16} variant="symbol" filled={active} />
             <span>{cat.name}</span>
@@ -395,6 +434,7 @@ export const QuickTextSheet: React.FC<{
   hasBackdrop: boolean;
   onEditQuickTexts: () => void;
   onCameraAction?: (longPress: boolean) => void;
+  onStartVoiceInputHold?: (anchor: VoiceHoldAnchor) => void;
 }> = React.memo(({
   landscape,
   open,
@@ -408,6 +448,7 @@ export const QuickTextSheet: React.FC<{
   hasBackdrop,
   onEditQuickTexts,
   onCameraAction,
+  onStartVoiceInputHold,
 }) => {
   const {
     persisted,
@@ -415,8 +456,9 @@ export const QuickTextSheet: React.FC<{
     navigate,
     triggerPhrase,
     speakText,
-    listening,
-    toggleListening,
+    speechRecognitionSupported,
+    continuousVoiceInput,
+    endVoiceInput,
     showToast,
     haptic,
   } = useApp();
@@ -455,6 +497,7 @@ export const QuickTextSheet: React.FC<{
   const pendingExtentRef = useRef<number | null>(null);
   const extentRafRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const dockLastTouchRef = useRef<{ id: number; x: number; y: number; time: number } | null>(null);
   const suppressDragClickUntilRef = useRef(0);
   // Camera shortcut tap vs long-press tracker (`HomeCameraShortcut.kt`: tap = preferred, long-press = alternate)
   const camPressRef = useRef<{
@@ -1099,9 +1142,84 @@ export const QuickTextSheet: React.FC<{
 
   const handleStartReorder = useCallback(
     (id: string, e: React.PointerEvent<HTMLButtonElement>) => {
-      quickReorder.startLongPressDrag(id, e, 360);
+      quickReorder.startLongPressDrag(id, e, 340);
     },
     [quickReorder.startLongPressDrag],
+  );
+
+  // Long-press horizontal drag-reorder for bottom Category Tabs (`CategoryTabs.kt:69`)
+  const handleReorderCategory = useCallback(
+    (fromName: string, toName: string) => {
+      if (fromName === toName) return;
+      updatePersisted((prev) => {
+        const fi = prev.categories.findIndex((c) => c.name === fromName);
+        const ti = prev.categories.findIndex((c) => c.name === toName);
+        if (fi < 0 || ti < 0) return prev;
+        const next = [...prev.categories];
+        const [moved] = next.splice(fi, 1);
+        next.splice(ti, 0, moved);
+        return { ...prev, categories: next };
+      });
+    },
+    [updatePersisted],
+  );
+
+  const catReorder = useReorder({
+    keys: catOrder,
+    horizontalOnly: true,
+    scrollContainerRef: catTabsRef,
+    inkScreen: ink,
+    onStep: handleReorderStep,
+    onMove: handleReorderCategory,
+  });
+
+  const handleStartCatReorder = useCallback(
+    (name: string, e: React.PointerEvent<HTMLButtonElement>) => {
+      catReorder.startLongPressDrag(name, e, 280);
+    },
+    [catReorder.startLongPressDrag],
+  );
+
+  const armDockVoiceHold = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (open) return;
+      const pointerId = e.pointerId;
+      const isTouch = e.pointerType === 'touch';
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const lt = dockLastTouchRef.current;
+      const touchId =
+        isTouch && lt && performance.now() - lt.time < 120 && Math.hypot(lt.x - startX, lt.y - startY) < 40
+          ? lt.id
+          : null;
+
+      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        if (!dragRef.current || dragRef.current.moved) return;
+        dragRef.current.moved = true;
+        dragRef.current.longPressed = true;
+        handlePressedRef.current = false;
+        suppressDragClickUntilRef.current = performance.now() + 500;
+        if (continuousVoiceInput) {
+          haptic(14);
+          endVoiceInput(false);
+          showToast('已停止持续语音输入');
+        } else if (onStartVoiceInputHold && speechRecognitionSupported) {
+          haptic(16);
+          onStartVoiceInputHold({
+            clientX: startX,
+            clientY: startY,
+            isTouch,
+            touchId,
+            pointerId,
+          });
+        } else {
+          showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）');
+        }
+      }, 380);
+    },
+    [open, continuousVoiceInput, endVoiceInput, haptic, onStartVoiceInputHold, speechRecognitionSupported, showToast],
   );
 
   const handleTileClick = useCallback(
@@ -1268,7 +1386,11 @@ export const QuickTextSheet: React.FC<{
         selectedCat={selectedCat}
         ink={ink}
         initialOpacity={settledCatOpacity}
+        hiddenKey={catReorder.overlay?.key ?? null}
         tabsRef={catTabsRef}
+        registerItem={catReorder.registerItem}
+        onStartReorder={handleStartCatReorder}
+        shouldSuppressClick={catReorder.shouldSuppressClick}
         onSelectCategory={handleSelectCategory}
       />
     </div>
@@ -1389,6 +1511,108 @@ export const QuickTextSheet: React.FC<{
     </span>
   );
 
+  const renderReorderOverlays = () => (
+    <>
+      {quickReorder.overlay &&
+        (() => {
+          const ov = quickReorder.overlay;
+          const idx = resolvedPhraseMeta.findIndex((m) => m.phrase.id === ov.key);
+          const meta = resolvedPhraseMeta[idx];
+          if (!meta) return null;
+          return createPortal(
+            <div
+              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''}`}
+              style={{
+                width: ov.width,
+                height: ov.height,
+                transform: `translate3d(${ov.x}px, ${ov.y}px, 0) scale(${!ink && !ov.settling ? 1.02 : 1})`,
+              }}
+            >
+              <div
+                className="phrase-tile"
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: resolveConnectedTileCorners(
+                    Math.max(0, idx),
+                    resolvedPhraseMeta.length,
+                    gridCols,
+                    singleRow,
+                    null,
+                    ink,
+                    cornerOuter,
+                    cornerInner,
+                  ),
+                  background: meta.customBg,
+                  color: meta.customFg,
+                }}
+              >
+                <div
+                  className="phrase-tile-title"
+                  style={{ WebkitLineClamp: meta.showTwoLines ? 1 : 2 }}
+                >
+                  {meta.titleTrim || meta.textTrim}
+                </div>
+                {meta.showTwoLines && <div className="phrase-tile-sub">{meta.textTrim}</div>}
+                {meta.badgeIcon && (
+                  <span
+                    style={{
+                      position: 'absolute',
+                      right: 8,
+                      bottom: 6,
+                      opacity: 0.65,
+                      display: 'inline-flex',
+                    }}
+                  >
+                    <SymbolIcon name={meta.badgeIcon} size={15} />
+                  </span>
+                )}
+              </div>
+            </div>,
+            document.body,
+          );
+        })()}
+
+      {catReorder.overlay &&
+        (() => {
+          const ov = catReorder.overlay;
+          const idx = persisted.categories.findIndex((c) => c.name === ov.key);
+          const cat = persisted.categories[idx];
+          if (!cat) return null;
+          const active = cat.name === selectedCat;
+          return createPortal(
+            <div
+              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''}`}
+              style={{
+                width: ov.width,
+                height: ov.height,
+                transform: `translate3d(${ov.x}px, ${ov.y}px, 0) scale(${!ink && !ov.settling ? 1.04 : 1})`,
+              }}
+            >
+              <div
+                className={`cat-tab-btn ${active ? 'is-active' : ''}`}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  borderRadius: ov.settling
+                    ? resolveTabCorners(Math.max(0, idx), persisted.categories.length, active, null, ink)
+                    : 16,
+                  background: active
+                    ? 'var(--md-sys-color-primary-container)'
+                    : 'var(--md-sys-color-surface-container-lowest)',
+                  borderColor: 'transparent',
+                }}
+              >
+                <SymbolIcon name={cat.icon || 'chat'} size={16} variant="symbol" filled={active} />
+                <span>{cat.name}</span>
+              </div>
+            </div>,
+            document.body,
+          );
+        })()}
+    </>
+  );
+
   const sideBtnSize = Math.round(48 - 16 * settledProgress);
   const chromeHeight = Math.round(64 - 16 * settledProgress);
 
@@ -1437,11 +1661,32 @@ export const QuickTextSheet: React.FC<{
 
             <div
               className="quick-drag-zone"
+              data-testid="dock-main"
               role="button"
               tabIndex={0}
-              aria-label={open ? t('quick.collapse', undefined, '收起快捷文本') : t('quick.dock', undefined, '快捷文本')}
+              aria-label={
+                open
+                  ? t('quick.collapse', undefined, '收起快捷文本')
+                  : continuousVoiceInput
+                    ? t('quick.dock_stop', undefined, '长按停止识别')
+                    : speechRecognitionSupported
+                      ? t('quick.dock_voice', undefined, '快捷文本 / 长按语音输入')
+                      : t('quick.dock', undefined, '快捷文本')
+              }
               data-haptic-tap="true"
               style={{ cursor: open ? 'col-resize' : 'pointer' }}
+              onTouchStart={(e) => {
+                const t0 = e.changedTouches[0];
+                if (t0) {
+                  dockLastTouchRef.current = {
+                    id: t0.identifier,
+                    x: t0.clientX,
+                    y: t0.clientY,
+                    time: performance.now(),
+                  };
+                }
+              }}
+              onContextMenu={(e) => e.preventDefault()}
               onPointerDown={(e) => {
                 // Only capture immediately for mouse; on iOS/Android touch, calling setPointerCapture on
                 // pointerdown retargets click away from the child `<label><input switch>` haptic overlay!
@@ -1469,6 +1714,7 @@ export const QuickTextSheet: React.FC<{
                   moved: false,
                   longPressed: false,
                 };
+                armDockVoiceHold(e);
               }}
               onPointerMove={(e) => {
                 const dr = dragRef.current;
@@ -1480,18 +1726,22 @@ export const QuickTextSheet: React.FC<{
                 dr.lastCoord = e.clientX;
                 dr.lastTime = now;
                 const dx = dr.startCoord - e.clientX;
-                if (!dr.moved && Math.abs(dx) > 6) {
+                if (!dr.moved && Math.abs(dx) > 8) {
                   dr.moved = true;
                   suppressDragClickUntilRef.current = performance.now() + 450;
                   isDraggingRef.current = true;
                   setDraggingClasses(true);
+                  if (longPressTimerRef.current) {
+                    clearTimeout(longPressTimerRef.current);
+                    longPressTimerRef.current = null;
+                  }
                   try {
                     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                   } catch {
                     // ignore
                   }
                 }
-                if (!dr.moved) return;
+                if (!dr.moved || dr.longPressed) return;
                 const rawW = dr.startExtent + dx;
                 const dampedW = landscapeGeo.damp(rawW);
                 const nearestStop = landscapeGeo.anchors.reduce((b, a) =>
@@ -1509,6 +1759,10 @@ export const QuickTextSheet: React.FC<{
                 handlePressedRef.current = false;
                 const latestPending = pendingExtentRef.current;
                 cancelLiveExtentRaf();
+                if (longPressTimerRef.current) {
+                  clearTimeout(longPressTimerRef.current);
+                  longPressTimerRef.current = null;
+                }
                 dragRef.current = null;
                 isDraggingRef.current = false;
                 setDraggingClasses(false);
@@ -1525,6 +1779,12 @@ export const QuickTextSheet: React.FC<{
                   return;
                 }
                 suppressDragClickUntilRef.current = performance.now() + 350;
+                if (dr.longPressed) {
+                  liveExtentRef.current = null;
+                  resetDragPhases();
+                  applyExtentToDom(settledLandscapeW, false);
+                  return;
+                }
                 const cur = latestPending ?? liveExtentRef.current ?? settledLandscapeW;
                 liveExtentRef.current = null;
                 resetDragPhases();
@@ -1541,6 +1801,10 @@ export const QuickTextSheet: React.FC<{
               onPointerCancel={() => {
                 handlePressedRef.current = false;
                 cancelLiveExtentRaf();
+                if (longPressTimerRef.current) {
+                  clearTimeout(longPressTimerRef.current);
+                  longPressTimerRef.current = null;
+                }
                 dragRef.current = null;
                 isDraggingRef.current = false;
                 liveExtentRef.current = null;
@@ -1581,9 +1845,11 @@ export const QuickTextSheet: React.FC<{
                     pointerEvents: 'none',
                   }}
                 >
-                  <SymbolIcon name="text_snippet" size={22} />
+                  <SymbolIcon name={continuousVoiceInput ? 'graphic_eq' : 'text_snippet'} size={22} />
                   <span style={{ writingMode: 'vertical-rl', letterSpacing: 2, fontSize: 13 }}>
-                    {t('quick.dock', undefined, '快捷文本')}
+                    {continuousVoiceInput
+                      ? t('quick.dock_stop', undefined, '长按停止识别')
+                      : t('quick.dock', undefined, '快捷文本')}
                   </span>
                 </div>
               </div>
@@ -1607,6 +1873,7 @@ export const QuickTextSheet: React.FC<{
 
           {hasLandscapeContent && renderPhrasesAndTabs()}
         </div>
+        {renderReorderOverlays()}
         {renderContextMenu()}
       </>
     );
@@ -1655,11 +1922,32 @@ export const QuickTextSheet: React.FC<{
           {/* Center morphing primary pill / stepped drag handle */}
           <div
             className="quick-drag-zone"
+            data-testid="dock-main"
             role="button"
             tabIndex={0}
-            aria-label={open ? t('quick.collapse', undefined, '收起快捷文本') : t('quick.dock', undefined, '快捷文本')}
+            aria-label={
+              open
+                ? t('quick.collapse', undefined, '收起快捷文本')
+                : continuousVoiceInput
+                  ? t('quick.dock_stop', undefined, '长按停止识别')
+                  : speechRecognitionSupported
+                    ? t('quick.dock_voice', undefined, '快捷文本 / 长按语音输入')
+                    : t('quick.dock', undefined, '快捷文本')
+            }
             data-haptic-tap="true"
             style={{ cursor: open ? 'row-resize' : 'pointer' }}
+            onTouchStart={(e) => {
+              const t0 = e.changedTouches[0];
+              if (t0) {
+                dockLastTouchRef.current = {
+                  id: t0.identifier,
+                  x: t0.clientX,
+                  y: t0.clientY,
+                  time: performance.now(),
+                };
+              }
+            }}
+            onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               // Only capture immediately for mouse; on iOS/Android touch, calling setPointerCapture on
               // pointerdown retargets click away from the child `<label><input switch>` haptic overlay!
@@ -1685,17 +1973,7 @@ export const QuickTextSheet: React.FC<{
                 moved: false,
                 longPressed: false,
               };
-              if (!open) {
-                longPressTimerRef.current = window.setTimeout(() => {
-                  if (dragRef.current && !dragRef.current.moved) {
-                    dragRef.current.moved = true;
-                    dragRef.current.longPressed = true;
-                    suppressDragClickUntilRef.current = performance.now() + 500;
-                    toggleListening('subtitle');
-                    showToast(listening ? '已停止语音输入' : '语音直输字幕已开始');
-                  }
-                }, 550);
-              }
+              armDockVoiceHold(e);
             }}
             onPointerMove={(e) => {
               const dr = dragRef.current;
@@ -1825,12 +2103,21 @@ export const QuickTextSheet: React.FC<{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
+                  maxWidth: '100%',
+                  padding: '0 10px',
                   whiteSpace: 'nowrap',
+                  overflow: 'hidden',
                   pointerEvents: 'none',
                 }}
               >
-                <SymbolIcon name="text_snippet" size={22} />
-                <span>{t('quick.dock', undefined, '快捷文本')}</span>
+                <SymbolIcon name={continuousVoiceInput ? 'graphic_eq' : 'text_snippet'} size={21} />
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 13.5 }}>
+                  {continuousVoiceInput
+                    ? t('quick.dock_stop', undefined, '长按停止识别')
+                    : speechRecognitionSupported
+                      ? t('quick.dock_voice', undefined, '快捷文本 / 长按语音输入')
+                      : t('quick.dock', undefined, '快捷文本')}
+                </span>
               </div>
             </div>
           </div>
@@ -1857,51 +2144,7 @@ export const QuickTextSheet: React.FC<{
         {hasPortraitContent && renderPhrasesAndTabs()}
       </div>
 
-      {quickReorder.overlay &&
-        (() => {
-          const ov = quickReorder.overlay;
-          const idx = resolvedPhraseMeta.findIndex((m) => m.phrase.id === ov.key);
-          const meta = resolvedPhraseMeta[idx];
-          if (!meta) return null;
-          return (
-            <div
-              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''} ${ov.landed ? 'is-landed' : ''}`}
-              style={{
-                width: ov.width,
-                height: ov.height,
-                transform: `translate3d(${ov.x}px, ${ov.y}px, 0) scale(${!ink && !ov.settling ? 1.02 : 1})`,
-              }}
-            >
-              <div
-                className="phrase-tile"
-                style={{
-                  width: '100%',
-                  height: '100%',
-                  borderRadius: resolveConnectedTileCorners(
-                    Math.max(0, idx),
-                    resolvedPhraseMeta.length,
-                    gridCols,
-                    singleRow,
-                    null,
-                    ink,
-                    cornerOuter,
-                    cornerInner,
-                  ),
-                  background: meta.customBg,
-                  color: meta.customFg,
-                }}
-              >
-                <div
-                  className="phrase-tile-title"
-                  style={{ WebkitLineClamp: meta.showTwoLines ? 1 : 2 }}
-                >
-                  {meta.titleTrim || meta.textTrim}
-                </div>
-                {meta.showTwoLines && <div className="phrase-tile-sub">{meta.textTrim}</div>}
-              </div>
-            </div>
-          );
-        })()}
+      {renderReorderOverlays()}
       {renderContextMenu()}
     </>
   );

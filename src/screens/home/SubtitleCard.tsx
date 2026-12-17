@@ -95,6 +95,7 @@ export const SubtitleCard: React.FC<{
     speakText,
     stopSpeaking,
     listening,
+    voiceInputActive,
     captionsVisible,
     setCaptionsVisible,
     toggleListening,
@@ -719,17 +720,18 @@ export const SubtitleCard: React.FC<{
                   },
                   {
                     id: 'editor-listen',
-                    label: listening
-                      ? t('listening.stop', undefined, '停止聆听')
-                      : captionsVisible
-                      ? t('listening.close', undefined, '关闭聆听')
-                      : t('listening.start', undefined, '开始聆听'),
-                    icon: listening ? 'graphic_eq' : 'hearing',
-                    active: listening,
+                    label:
+                      listening && !voiceInputActive
+                        ? t('listening.stop', undefined, '停止聆听')
+                        : captionsVisible
+                          ? t('listening.close', undefined, '关闭聆听')
+                          : t('listening.start', undefined, '开始聆听'),
+                    icon: listening && !voiceInputActive ? 'graphic_eq' : 'hearing',
+                    active: listening && !voiceInputActive,
                     onClick: () => {
-                      // Match native AppViewModel.kt toggleCaptionPanel(): when listening or captions
-                      // are already visible, stop & dismiss the panel instead of restarting recognition.
-                      if (listening || captionsVisible) {
+                      // Match native AppViewModel.kt toggleCaptionPanel(): when caption listening
+                      // or captions panel is already open, stop & dismiss instead of restarting.
+                      if ((listening && !voiceInputActive) || captionsVisible) {
                         stopListening();
                         setCaptionsVisible(false);
                         return;

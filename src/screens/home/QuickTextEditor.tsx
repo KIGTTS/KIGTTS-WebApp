@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp, saveMediaBlob } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import type { CardColorMode, CategoryItem, QuickCardType, QuickPhrase } from '../../types/app';
@@ -601,7 +602,8 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                   ref={phraseReorder.registerItem(phrase.id)}
                   role="button"
                   tabIndex={0}
-                  onPointerDown={(e) => phraseReorder.startLongPressDrag(phrase.id, e, 340)}
+                  onPointerDown={(e) => phraseReorder.startLongPressDrag(phrase.id, e, 320)}
+                  onContextMenu={(e) => e.preventDefault()}
                   onClick={() => {
                     if (phraseReorder.shouldSuppressClick()) return;
                     openEditPhrase(phrase);
@@ -623,7 +625,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                     ),
                     background: customBg,
                     color: customFg,
-                    opacity: hiddenSlot ? 0 : 1,
+                    visibility: hiddenSlot ? 'hidden' : 'visible',
                     pointerEvents: hiddenSlot ? 'none' : undefined,
                   }}
                 >
@@ -685,7 +687,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
         </div>
 
         {/* Bottom Category Tabs Bar in Editing Mode (CategoryTabs.kt:92-106) */}
-        <div ref={tabsRef} className="cat-tabs-bar">
+        <div ref={tabsRef} className="cat-tabs-bar" data-no-home-swipe="true">
           {persisted.categories.map((cat, idx) => {
             const selected = cat.name === activeCat;
             const hiddenTab = catReorder.isHiddenSlot(cat.name);
@@ -697,9 +699,11 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 className={`cat-tab-btn ${selected ? 'is-active' : ''}`}
                 style={{
                   borderRadius: editorTabCorners(idx, persisted.categories.length, selected, true),
-                  opacity: hiddenTab ? 0 : 1,
+                  visibility: hiddenTab ? 'hidden' : 'visible',
+                  pointerEvents: hiddenTab ? 'none' : undefined,
                 }}
-                onPointerDown={(e) => catReorder.startLongPressDrag(cat.name, e, 300)}
+                onPointerDown={(e) => catReorder.startLongPressDrag(cat.name, e, 280)}
+                onContextMenu={(e) => e.preventDefault()}
                 onClick={() => {
                   if (catReorder.shouldSuppressClick()) return;
                   if (selected) openEditCategory(cat);
@@ -738,7 +742,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
         </div>
       </div>
 
-      {/* Floating Lifted Phrase Card Overlay (PhraseDragOverlay.kt) */}
+      {/* Floating Lifted Phrase Card Overlay (PhraseDragOverlay.kt, portaled to body for exact 0px drop parity) */}
       {phraseReorder.overlay &&
         (() => {
           const ov = phraseReorder.overlay;
@@ -756,9 +760,9 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           const showTwoLines =
             titleTrim.length > 0 && textTrim.length > 0 && titleTrim !== textTrim;
           const scale = !ink && !ov.settling ? 1.02 : 1;
-          return (
+          return createPortal(
             <div
-              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''} ${ov.landed ? 'is-landed' : ''}`}
+              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''}`}
               style={{
                 width: ov.width,
                 height: ov.height,
@@ -806,11 +810,12 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                   <SymbolIcon name="close" size={16} />
                 </span>
               </div>
-            </div>
+            </div>,
+            document.body,
           );
         })()}
 
-      {/* Floating Lifted Category Tab Overlay */}
+      {/* Floating Lifted Category Tab Overlay (portaled to body for exact 0px drop parity) */}
       {catReorder.overlay &&
         (() => {
           const ov = catReorder.overlay;
@@ -818,9 +823,9 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           const cat = persisted.categories[idx];
           if (!cat) return null;
           const selected = cat.name === activeCat;
-          return (
+          return createPortal(
             <div
-              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''} ${ov.landed ? 'is-landed' : ''}`}
+              className={`reorder-floating-overlay ${ov.settling ? 'is-settling' : ''}`}
               style={{
                 width: ov.width,
                 height: ov.height,
@@ -832,7 +837,9 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 style={{
                   width: '100%',
                   height: '100%',
-                  borderRadius: 16,
+                  borderRadius: ov.settling
+                    ? editorTabCorners(Math.max(0, idx), persisted.categories.length, selected, true)
+                    : 16,
                   background: selected
                     ? 'var(--md-sys-color-primary-container)'
                     : 'var(--md-sys-color-surface-container-lowest)',
@@ -843,7 +850,8 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 <span>{cat.name}</span>
                 <SymbolIcon name={selected ? 'edit' : 'drag_indicator'} size={15} />
               </div>
-            </div>
+            </div>,
+            document.body,
           );
         })()}
 

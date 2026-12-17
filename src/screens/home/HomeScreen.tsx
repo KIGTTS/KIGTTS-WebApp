@@ -21,6 +21,7 @@ import { SubtitleCard } from './SubtitleCard';
 import { ListeningPanel, ListeningQuickSettingsDialog } from './ListeningPanel';
 import { QuickTextSheet } from './QuickTextSheet';
 import { QuickTextEditor } from './QuickTextEditor';
+import { VoiceInputOverlay, type VoiceHoldAnchor } from './VoiceInputOverlay';
 import { HOME_PANEL_SIZES, LANDSCAPE_PANEL_SIZES } from './panelGeometry';
 
 export const HomeScreen: React.FC = () => {
@@ -31,6 +32,8 @@ export const HomeScreen: React.FC = () => {
     subtitleFullscreen,
     setSubtitleFullscreen,
     captionsVisible,
+    voiceInputActive,
+    startVoiceInput,
     ledDarkOverride,
     backgroundUrl,
     showToast,
@@ -84,6 +87,16 @@ export const HomeScreen: React.FC = () => {
   const [captionWidth, setCaptionWidth] = useState(160);
   const [listenSettingsOpen, setListenSettingsOpen] = useState(false);
   const [installGuideOpen, setInstallGuideOpen] = useState(false);
+  const [voiceHoldAnchor, setVoiceHoldAnchor] = useState<VoiceHoldAnchor | null>(null);
+  const handleStartVoiceInputHold = useCallback(
+    (anchor: VoiceHoldAnchor) => {
+      if (startVoiceInput()) {
+        setVoiceHoldAnchor(anchor);
+      }
+    },
+    [startVoiceInput],
+  );
+  const clearVoiceHoldAnchor = useCallback(() => setVoiceHoldAnchor(null), []);
   const systemCameraInputRef = useRef<HTMLInputElement | null>(null);
   const [androidAppBannerDismissed, setAndroidAppBannerDismissed] = useState(() =>
     isAndroidAppBannerDismissed(),
@@ -225,6 +238,7 @@ export const HomeScreen: React.FC = () => {
       !editing &&
       !quickTextEditing &&
       !subtitleFullscreen &&
+      !voiceInputActive &&
       !listenSettingsOpen &&
       !installGuideOpen,
     landscape,
@@ -453,7 +467,11 @@ export const HomeScreen: React.FC = () => {
 
     const onPointerMove = (e: PointerEvent) => {
       if (!session || e.pointerId !== session.pointerId) return;
-      if (activePointers.size > 1 || (e.pointerType === 'mouse' && e.buttons === 0)) {
+      if (
+        document.documentElement.dataset.kigttsReordering === 'true' ||
+        activePointers.size > 1 ||
+        (e.pointerType === 'mouse' && e.buttons === 0)
+      ) {
         const wasLocked = session.locked;
         session = null;
         if (wasLocked) resetVisuals(true);
@@ -878,6 +896,7 @@ export const HomeScreen: React.FC = () => {
               hasBackdrop={hasBackdrop}
               onEditQuickTexts={openQuickTextEditor}
               onCameraAction={handleHomeCameraAction}
+              onStartVoiceInputHold={handleStartVoiceInputHold}
             />
           )}
           </div>
@@ -891,6 +910,7 @@ export const HomeScreen: React.FC = () => {
         {systemCameraInputAndDialog}
         {swipeHints}
         {quickEditorOverlay}
+        <VoiceInputOverlay holdAnchor={voiceHoldAnchor} onClearHoldAnchor={clearVoiceHoldAnchor} />
       </div>
     );
   }
@@ -971,6 +991,7 @@ export const HomeScreen: React.FC = () => {
           hasBackdrop={hasBackdrop}
           onEditQuickTexts={openQuickTextEditor}
           onCameraAction={handleHomeCameraAction}
+          onStartVoiceInputHold={handleStartVoiceInputHold}
         />
       )}
 
@@ -982,6 +1003,7 @@ export const HomeScreen: React.FC = () => {
       {systemCameraInputAndDialog}
       {swipeHints}
       {quickEditorOverlay}
+      <VoiceInputOverlay holdAnchor={voiceHoldAnchor} onClearHoldAnchor={clearVoiceHoldAnchor} />
     </div>
   );
 };
