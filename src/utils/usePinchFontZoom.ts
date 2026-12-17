@@ -230,10 +230,17 @@ export function usePinchFontZoom<T extends HTMLElement>({
     // a child <textarea> is actively focused on iOS Safari & Android Chrome/Edge.
     // Listen for touchend/touchcancel on window so isPinchingRef never gets stuck if either
     // finger started or lifted slightly outside the container bounds.
+    const onWindowBlur = () => {
+      if (isPinchingRef.current) {
+        finishPinchAllLifted();
+      }
+    };
+
     el.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
     el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
     window.addEventListener('touchend', endPinch, { passive: true, capture: true });
     window.addEventListener('touchcancel', endPinch, { passive: true, capture: true });
+    window.addEventListener('blur', onWindowBlur);
     el.addEventListener('gesturestart', onGesture, { passive: false, capture: true });
     el.addEventListener('gesturechange', onGesture, { passive: false, capture: true });
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -248,6 +255,7 @@ export function usePinchFontZoom<T extends HTMLElement>({
       el.removeEventListener('touchmove', onTouchMove, true);
       window.removeEventListener('touchend', endPinch, true);
       window.removeEventListener('touchcancel', endPinch, true);
+      window.removeEventListener('blur', onWindowBlur);
       el.removeEventListener('gesturestart', onGesture, true);
       el.removeEventListener('gesturechange', onGesture, true);
       el.removeEventListener('wheel', onWheel);

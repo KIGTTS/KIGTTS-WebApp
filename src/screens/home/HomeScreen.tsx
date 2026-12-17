@@ -95,6 +95,7 @@ export const HomeScreen: React.FC = () => {
   const homeRootRef = useRef<HTMLDivElement | null>(null);
   const swipeHintLeftRef = useRef<HTMLDivElement | null>(null);
   const swipeHintRightRef = useRef<HTMLDivElement | null>(null);
+  const clearSwipePointersRef = useRef<(() => void) | null>(null);
   const swipeStateRef = useRef({
     enabled: true,
     landscape: false,
@@ -141,7 +142,12 @@ export const HomeScreen: React.FC = () => {
       if (e.key === 'Escape') {
         if (quickTextEditing) setQuickTextEditing(false);
         else if (subtitleFullscreen) setSubtitleFullscreen(false);
-        else if (editing) setEditing(false);
+        else if (editing) {
+          if (document.activeElement instanceof HTMLElement) {
+            document.activeElement.blur();
+          }
+          setEditing(false);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
@@ -240,7 +246,7 @@ export const HomeScreen: React.FC = () => {
     const BEZEL_GUARD = 24;
     const EXCLUDED_SWIPE_SELECTOR = [
       'input',
-      'textarea',
+      'textarea:not(.is-standby)',
       'select',
       '[contenteditable="true"]',
       '[role="slider"]',
@@ -388,6 +394,16 @@ export const HomeScreen: React.FC = () => {
     };
 
     const onPointerDown = (e: PointerEvent) => {
+      // By W3C Pointer Events spec, a new `isPrimary` pointerdown cannot coexist with an older
+      // primary pointer — clear any stale IDs dropped during keyboard focus/unmount transitions!
+      if (e.isPrimary) {
+        activePointers.clear();
+        if (session) {
+          const wasLocked = session.locked;
+          session = null;
+          if (wasLocked) resetVisuals(true);
+        }
+      }
       activePointers.add(e.pointerId);
       if (activePointers.size > 1) {
         if (session) {
@@ -560,27 +576,65 @@ export const HomeScreen: React.FC = () => {
       }
     };
 
+    const clearAllPointers = () => {
+      activePointers.clear();
+      if (session) {
+        const wasLocked = session.locked;
+        session = null;
+        if (wasLocked) resetVisuals(false);
+      }
+    };
+    clearSwipePointersRef.current = clearAllPointers;
+
+    const onTouchEndSync = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        activePointers.clear();
+      }
+    };
+
+    const onVisibilityOrBlur = () => {
+      if (document.visibilityState === 'hidden' || !document.hasFocus()) {
+        clearAllPointers();
+      }
+    };
+
     rootEl.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
-    window.addEventListener('pointerup', onPointerUp, { passive: true });
-    window.addEventListener('pointercancel', onPointerCancel, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true, capture: true });
+    window.addEventListener('pointercancel', onPointerCancel, { passive: true, capture: true });
+    window.addEventListener('touchend', onTouchEndSync, { passive: true, capture: true });
+    window.addEventListener('touchcancel', onTouchEndSync, { passive: true, capture: true });
     window.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
     window.addEventListener('kigtts:drag-scroll-start', onDragScrollStart);
     window.addEventListener('kigtts:pinch-start', onPinchStart);
+    window.addEventListener('kigtts:keyboard-closed', clearAllPointers);
+    window.addEventListener('blur', clearAllPointers);
+    document.addEventListener('visibilitychange', onVisibilityOrBlur);
 
     return () => {
+      clearSwipePointersRef.current = null;
       clearResetTimer();
       clearClickSuppress();
       resetVisuals(false);
       rootEl.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('pointerup', onPointerUp, true);
+      window.removeEventListener('pointercancel', onPointerCancel, true);
+      window.removeEventListener('touchend', onTouchEndSync, true);
+      window.removeEventListener('touchcancel', onTouchEndSync, true);
       window.removeEventListener('touchmove', onTouchMoveGuard);
       window.removeEventListener('kigtts:drag-scroll-start', onDragScrollStart);
       window.removeEventListener('kigtts:pinch-start', onPinchStart);
+      window.removeEventListener('kigtts:keyboard-closed', clearAllPointers);
+      window.removeEventListener('blur', clearAllPointers);
+      document.removeEventListener('visibilitychange', onVisibilityOrBlur);
     };
   }, [landscape]);
+
+  // Always reset stale pointer/swipe state whenever entering or exiting subtitle editing / fullscreen
+  useEffect(() => {
+    clearSwipePointersRef.current?.();
+  }, [editing, quickTextEditing, subtitleFullscreen, pageActive]);
 
   const openListenSettings = useCallback(() => setListenSettingsOpen(true), []);
   const openQuickTextEditor = useCallback(() => setQuickTextEditing(true), []);

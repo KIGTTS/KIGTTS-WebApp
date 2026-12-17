@@ -170,6 +170,14 @@ export const SubtitleCard: React.FC<{
       kbOpenedInSessionRef.current = false;
       composingRef.current = false;
       setCompositionText(null);
+      const ta = textareaRef.current;
+      if (ta) {
+        ta.classList.remove('is-editing');
+        ta.classList.add('is-standby');
+        if (document.activeElement === ta) {
+          ta.blur();
+        }
+      }
       return;
     }
     const checkKb = () => {
@@ -275,7 +283,7 @@ export const SubtitleCard: React.FC<{
     if (editing) cancelLongPress();
   }, [editing]);
 
-  // Keep activePointersRef clean even if a pointer ends outside .subtitle-body-wrap
+  // Keep activePointersRef clean even if a pointer ends outside .subtitle-body-wrap or target unmounts
   useEffect(() => {
     const clearPointer = (e: PointerEvent) => {
       activePointersRef.current.delete(e.pointerId);
@@ -283,11 +291,26 @@ export const SubtitleCard: React.FC<{
         cancelLongPress();
       }
     };
-    window.addEventListener('pointerup', clearPointer, { passive: true });
-    window.addEventListener('pointercancel', clearPointer, { passive: true });
+    const syncTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 0) {
+        activePointersRef.current.clear();
+      }
+    };
+    const clearAll = () => {
+      activePointersRef.current.clear();
+      cancelLongPress();
+    };
+    window.addEventListener('pointerup', clearPointer, { passive: true, capture: true });
+    window.addEventListener('pointercancel', clearPointer, { passive: true, capture: true });
+    window.addEventListener('touchend', syncTouchEnd, { passive: true, capture: true });
+    window.addEventListener('touchcancel', syncTouchEnd, { passive: true, capture: true });
+    window.addEventListener('blur', clearAll);
     return () => {
-      window.removeEventListener('pointerup', clearPointer);
-      window.removeEventListener('pointercancel', clearPointer);
+      window.removeEventListener('pointerup', clearPointer, true);
+      window.removeEventListener('pointercancel', clearPointer, true);
+      window.removeEventListener('touchend', syncTouchEnd, true);
+      window.removeEventListener('touchcancel', syncTouchEnd, true);
+      window.removeEventListener('blur', clearAll);
     };
   }, []);
 
@@ -1007,7 +1030,7 @@ export const SubtitleCard: React.FC<{
           }
         }}
         onPointerDown={(e) => {
-          if (e.isPrimary && activePointersRef.current.size > 0 && e.pointerType === 'mouse') {
+          if (e.isPrimary) {
             activePointersRef.current.clear();
           }
           activePointersRef.current.add(e.pointerId);
