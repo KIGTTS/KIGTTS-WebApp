@@ -1368,9 +1368,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     };
   }, []);
 
-  // Combined CSS fallback filter (only used when WebGL is unavailable)
+  // Combined CSS fallback filter (only used when WebGL is unavailable; always disabled in SCAN mode)
   const combinedCssFilter = useMemo(() => {
-    if (webglActive) return 'none';
+    if (mode === 'SCAN' || webglActive) return 'none';
     const parts: string[] = [];
     if (filter !== 'ORIGINAL' && filterStrength > 0 && activeFilterDef.cssPreview !== 'none') {
       parts.push(activeFilterDef.cssPreview);
@@ -1389,7 +1389,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       parts.push(`saturate(${(1 + effects.bloom * 0.18).toFixed(2)})`);
     }
     return parts.length > 0 ? parts.join(' ') : 'none';
-  }, [webglActive, filter, filterStrength, activeFilterDef.cssPreview, proBrightness, proContrast, proWb, effects.bloom]);
+  }, [mode, webglActive, filter, filterStrength, activeFilterDef.cssPreview, proBrightness, proContrast, proWb, effects.bloom]);
 
   const capturePhotoNow = useCallback(async () => {
     const video = videoRef.current;
@@ -1974,20 +1974,24 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       icon: 'straighten',
       onClick: () => setShowLevel((v) => !v),
     },
-    {
-      id: 'filters',
-      title: t('camera.filters', undefined, '滤镜'),
-      value:
-        activeEffectCount > 0
-          ? `${activeFilterLabel} · ${activeEffectCount}特效`
-          : activeFilterLabel,
-      icon: 'photo_filter',
-      onClick: () => {
-        setSettingsOpen(false);
-        setActiveParam(null);
-        setFiltersOpen(true);
-      },
-    },
+    ...(mode !== 'SCAN'
+      ? [
+          {
+            id: 'filters',
+            title: t('camera.filters', undefined, '滤镜'),
+            value:
+              activeEffectCount > 0
+                ? `${activeFilterLabel} · ${activeEffectCount}特效`
+                : activeFilterLabel,
+            icon: 'photo_filter',
+            onClick: () => {
+              setSettingsOpen(false);
+              setActiveParam(null);
+              setFiltersOpen(true);
+            },
+          },
+        ]
+      : []),
     {
       id: 'shutter-sound',
       title: '快门声音',
@@ -2169,8 +2173,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           }}
         />
 
-        {/* Stacked CSS fallback overlays (only shown when WebGL live preview is not active) */}
-        {!cameraError && !webglActive && effects.vignette > 0.001 && (
+        {/* Stacked CSS fallback overlays (only shown when WebGL live preview is not active; always off in SCAN mode) */}
+        {!cameraError && mode !== 'SCAN' && !webglActive && effects.vignette > 0.001 && (
           <div
             data-testid="camera-fallback-vignette"
             style={{
@@ -2181,7 +2185,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             }}
           />
         )}
-        {!cameraError && !webglActive && effects.grain > 0.001 && liveGrain && (
+        {!cameraError && mode !== 'SCAN' && !webglActive && effects.grain > 0.001 && liveGrain && (
           <>
             <div
               data-testid="camera-organic-grain-fine"
@@ -2212,7 +2216,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             />
           </>
         )}
-        {!cameraError && !webglActive && effects.aberration > 0.001 && (
+        {!cameraError && mode !== 'SCAN' && !webglActive && effects.aberration > 0.001 && (
           <div
             data-testid="camera-fallback-aberration"
             style={{
@@ -2223,7 +2227,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             }}
           />
         )}
-        {!cameraError && !webglActive && effects.bloom > 0.001 && (
+        {!cameraError && mode !== 'SCAN' && !webglActive && effects.bloom > 0.001 && (
           <div
             data-testid="camera-fallback-bloom"
             style={{
