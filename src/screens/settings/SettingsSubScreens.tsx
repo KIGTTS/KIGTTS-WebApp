@@ -951,13 +951,28 @@ export const CameraSettingsScreen: React.FC = () => {
         <SettingItem title="默认滤镜" icon="auto_fix_high" position="MIDDLE">
           <select
             className="m3e-select"
-            value={cam.defaultFilter}
-            onChange={(e) =>
-              updatePersisted((p) => ({ ...p, camera: { ...p.camera, defaultFilter: e.target.value as PhotoFilterId } }))
-            }
+            value={cam.defaultFilter === 'CUSTOM' && cam.customLutId ? `CUSTOM:${cam.customLutId}` : cam.defaultFilter}
+            onChange={(e) => {
+              const raw = e.target.value;
+              if (raw.startsWith('CUSTOM:')) {
+                const lutId = raw.slice('CUSTOM:'.length);
+                updatePersisted((p) => ({
+                  ...p,
+                  camera: { ...p.camera, defaultFilter: 'CUSTOM', customLutId: lutId },
+                }));
+              } else {
+                updatePersisted((p) => ({
+                  ...p,
+                  camera: { ...p.camera, defaultFilter: raw as PhotoFilterId, customLutId: null },
+                }));
+              }
+            }}
           >
             {PHOTO_FILTERS.map((f) => (
               <option key={f.id} value={f.id}>{f.fallbackName}</option>
+            ))}
+            {persisted.customLuts.map((lut) => (
+              <option key={lut.id} value={`CUSTOM:${lut.id}`}>{`LUT · ${lut.title}`}</option>
             ))}
           </select>
         </SettingItem>

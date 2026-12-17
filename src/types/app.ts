@@ -76,7 +76,7 @@ export interface CategoryItem {
   icon: string; // Material symbol name
 }
 
-export type MediaKind = 'IMAGE' | 'VIDEO' | 'AUDIO' | 'HTML';
+export type MediaKind = 'IMAGE' | 'VIDEO' | 'AUDIO' | 'HTML' | 'LUT';
 
 export interface MediaRecord {
   id: string;
@@ -198,7 +198,27 @@ export type PhotoFilterId =
   | 'VINTAGE'
   | 'FILM_SOFT'
   | 'FILM_VIVID'
-  | 'FILM_FADE';
+  | 'FILM_FADE'
+  | 'BLACK_GOLD'
+  | 'INK'
+  | 'MONSOON'
+  | 'KYOTO'
+  | 'OLD_ALLEY'
+  | 'CUSTOM';
+
+export interface PhotoEffectLevels {
+  vignette: number;
+  grain: number;
+  aberration: number;
+  bloom: number;
+}
+
+export interface CustomLutRecord {
+  id: string;
+  title: string;
+  mediaId: string;
+  createdAt: number;
+}
 
 export type PolaroidFormat = 'MINI' | 'SQUARE' | 'WIDE';
 export type PolaroidFrameKey = 'classic' | 'night' | 'slim' | 'soft';
@@ -213,6 +233,9 @@ export interface CameraSettings {
   aspect: CameraAspect;
   watermark: WatermarkStyle;
   defaultFilter: PhotoFilterId;
+  filterStrength?: number;
+  customLutId?: string | null;
+  effects?: PhotoEffectLevels;
   timerSeconds: 0 | 3 | 5 | 10;
   /** Prefer directly opening the device System Camera on Home camera tap (long-press opens KIGTTS Camera) */
   preferSystemCamera: boolean;
@@ -243,6 +266,8 @@ export interface AlbumPhoto {
   polaroidFrame: PolaroidFrameKey;
   filter: PhotoFilterId;
   filterStrength: number;
+  customLutId?: string | null;
+  effects?: PhotoEffectLevels;
   watermark: WatermarkStyle;
   stickers: PlacedSticker[];
 }

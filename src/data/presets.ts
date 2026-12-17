@@ -1,4 +1,5 @@
 import type { PhotoFilterId, PolaroidFormat, PolaroidFrameKey } from '../types/app';
+import { applyCubeLutToImageData, getPresetCubeLut, type CubeLut } from '../utils/cubeLut';
 
 export interface PresetDefinition {
   id: string;
@@ -61,21 +62,24 @@ export const PHRASE_CUSTOM_COLORS = [
   '#455A64',
 ];
 
-// Exact 5x4 color matrices from KIGTTS 1.0.2 PhotoFilters.kt
+// Exact 13 built-in filters from KIGTTS (`PhotoFilters.kt` + `CameraLookPresets.kt`)
 export interface PhotoFilterDef {
   id: PhotoFilterId;
   i18nKey: string;
   fallbackName: string;
   matrix: number[]; // 20 elements matching Android ColorMatrix
   cssPreview: string;
+  usesLut?: boolean;
 }
+
+const IDENTITY_MATRIX = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
 
 export const PHOTO_FILTERS: PhotoFilterDef[] = [
   {
     id: 'ORIGINAL',
     i18nKey: 'camera.filter.original',
-    fallbackName: '原图',
-    matrix: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+    fallbackName: '原画',
+    matrix: IDENTITY_MATRIX,
     cssPreview: 'none',
   },
   {
@@ -109,7 +113,7 @@ export const PHOTO_FILTERS: PhotoFilterDef[] = [
   {
     id: 'FILM_SOFT',
     i18nKey: 'camera.filter.film_soft',
-    fallbackName: '柔和胶片',
+    fallbackName: '柔彩胶片',
     matrix: [0.91, 0.06, 0.03, 0, 8, 0.02, 0.93, 0.03, 0, 6, 0.04, 0.05, 0.86, 0, 8, 0, 0, 0, 1, 0],
     cssPreview: 'contrast(0.92) brightness(1.06) sepia(0.12)',
   },
@@ -123,11 +127,70 @@ export const PHOTO_FILTERS: PhotoFilterDef[] = [
   {
     id: 'FILM_FADE',
     i18nKey: 'camera.filter.film_fade',
-    fallbackName: '褪色胶片',
+    fallbackName: '淡彩胶片',
     matrix: [0.86, 0.08, 0.04, 0, 14, 0.04, 0.86, 0.05, 0, 10, 0.05, 0.07, 0.81, 0, 14, 0, 0, 0, 1, 0],
     cssPreview: 'contrast(0.84) brightness(1.08) sepia(0.2)',
   },
+  {
+    id: 'BLACK_GOLD',
+    i18nKey: 'camera.filter.black_gold',
+    fallbackName: '黑金',
+    matrix: IDENTITY_MATRIX,
+    cssPreview: 'contrast(1.2) saturate(0.45) sepia(0.35) brightness(0.92)',
+    usesLut: true,
+  },
+  {
+    id: 'INK',
+    i18nKey: 'camera.filter.ink',
+    fallbackName: '写意',
+    matrix: IDENTITY_MATRIX,
+    cssPreview: 'grayscale(0.85) contrast(1.16) brightness(1.03)',
+    usesLut: true,
+  },
+  {
+    id: 'MONSOON',
+    i18nKey: 'camera.filter.monsoon',
+    fallbackName: '季风',
+    matrix: IDENTITY_MATRIX,
+    cssPreview: 'saturate(0.76) contrast(0.96) hue-rotate(-10deg) brightness(0.98)',
+    usesLut: true,
+  },
+  {
+    id: 'KYOTO',
+    i18nKey: 'camera.filter.kyoto',
+    fallbackName: '京都',
+    matrix: IDENTITY_MATRIX,
+    cssPreview: 'saturate(0.78) contrast(0.94) sepia(0.14) brightness(1.03)',
+    usesLut: true,
+  },
+  {
+    id: 'OLD_ALLEY',
+    i18nKey: 'camera.filter.old_alley',
+    fallbackName: '旧巷',
+    matrix: IDENTITY_MATRIX,
+    cssPreview: 'saturate(0.62) contrast(0.88) sepia(0.24) brightness(0.98)',
+    usesLut: true,
+  },
 ];
+
+export function getFilterCoefficients(filterId: PhotoFilterId, strength = 1): number[] {
+  const s = Number.isFinite(strength) ? Math.max(0, Math.min(1, strength)) : 1;
+  if (filterId === 'ORIGINAL' || filterId === 'CUSTOM' || s <= 0.0001) {
+    return IDENTITY_MATRIX;
+  }
+  const def = PHOTO_FILTERS.find((f) => f.id === filterId);
+  if (!def || def.usesLut) return IDENTITY_MATRIX;
+  if (s >= 0.9999) return def.matrix;
+  return def.matrix.map((v, i) => IDENTITY_MATRIX[i] + (v - IDENTITY_MATRIX[i]) * s);
+}
+
+export function resolveFilterLut(
+  filterId: PhotoFilterId,
+  customLut?: CubeLut | null,
+): CubeLut | null {
+  if (filterId === 'CUSTOM') return customLut ?? null;
+  return getPresetCubeLut(filterId);
+}
 
 export function applyColorMatrixToCanvas(
   ctx: CanvasRenderingContext2D,
@@ -135,13 +198,20 @@ export function applyColorMatrixToCanvas(
   height: number,
   filterId: PhotoFilterId,
   strength = 1,
+  customLut?: CubeLut | null,
 ) {
   if (filterId === 'ORIGINAL' || strength <= 0.001) return;
+  const s = Math.max(0, Math.min(1, strength));
+  const lut = resolveFilterLut(filterId, customLut);
+  if (lut) {
+    const img = ctx.getImageData(0, 0, width, height);
+    applyCubeLutToImageData(img, lut, s);
+    ctx.putImageData(img, 0, 0);
+    return;
+  }
   const def = PHOTO_FILTERS.find((f) => f.id === filterId);
   if (!def) return;
-  const orig = PHOTO_FILTERS[0].matrix;
-  const s = Math.max(0, Math.min(1, strength));
-  const m = def.matrix.map((v, i) => orig[i] + (v - orig[i]) * s);
+  const m = getFilterCoefficients(filterId, s);
   const img = ctx.getImageData(0, 0, width, height);
   const d = img.data;
   for (let i = 0; i < d.length; i += 4) {

@@ -2,11 +2,97 @@
 // Ports native `FilmGrain.kt` & `PhotoEffectsBitmap.kt` with multi-scale organic halide clumping
 // and midtone luminance weighting so grain looks photographic rather than uniform grid noise.
 
-import type { PolaroidFormat, PolaroidFrameKey, WatermarkStyle } from '../types/app';
+import type {
+  PhotoEffectLevels,
+  PolaroidFormat,
+  PolaroidFrameKey,
+  WatermarkStyle,
+} from '../types/app';
 import { POLAROID_FORMATS, POLAROID_FRAMES } from '../data/presets';
 import { drawLogoWordmarkOnCanvas } from '../components/BrandMark';
 
 export type PhotoEffectId = 'NONE' | 'VIGNETTE' | 'GRAIN' | 'ABERRATION' | 'BLOOM';
+export type ActivePhotoEffectId = Exclude<PhotoEffectId, 'NONE'>;
+
+export const DEFAULT_PHOTO_EFFECTS: PhotoEffectLevels = {
+  vignette: 0,
+  grain: 0,
+  aberration: 0,
+  bloom: 0,
+};
+
+function safeLevel(v: unknown): number {
+  const n = typeof v === 'number' ? v : 0;
+  return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
+}
+
+export function normalizePhotoEffects(raw?: Partial<PhotoEffectLevels> | null): PhotoEffectLevels {
+  if (!raw) return { ...DEFAULT_PHOTO_EFFECTS };
+  return {
+    vignette: safeLevel(raw.vignette),
+    grain: safeLevel(raw.grain),
+    aberration: safeLevel(raw.aberration),
+    bloom: safeLevel(raw.bloom),
+  };
+}
+
+export function hasActivePhotoEffects(effects?: Partial<PhotoEffectLevels> | null): boolean {
+  if (!effects) return false;
+  return (
+    safeLevel(effects.vignette) > 0.001 ||
+    safeLevel(effects.grain) > 0.001 ||
+    safeLevel(effects.aberration) > 0.001 ||
+    safeLevel(effects.bloom) > 0.001
+  );
+}
+
+export function countActivePhotoEffects(effects?: Partial<PhotoEffectLevels> | null): number {
+  if (!effects) return 0;
+  let c = 0;
+  if (safeLevel(effects.vignette) > 0.001) c++;
+  if (safeLevel(effects.grain) > 0.001) c++;
+  if (safeLevel(effects.aberration) > 0.001) c++;
+  if (safeLevel(effects.bloom) > 0.001) c++;
+  return c;
+}
+
+export function getPhotoEffectAmount(
+  effects: PhotoEffectLevels,
+  effect: PhotoEffectId,
+): number {
+  switch (effect) {
+    case 'VIGNETTE':
+      return effects.vignette;
+    case 'GRAIN':
+      return effects.grain;
+    case 'ABERRATION':
+      return effects.aberration;
+    case 'BLOOM':
+      return effects.bloom;
+    default:
+      return 0;
+  }
+}
+
+export function setPhotoEffectAmount(
+  effects: PhotoEffectLevels,
+  effect: PhotoEffectId,
+  amount: number,
+): PhotoEffectLevels {
+  const v = safeLevel(amount);
+  switch (effect) {
+    case 'VIGNETTE':
+      return { ...effects, vignette: v };
+    case 'GRAIN':
+      return { ...effects, grain: v };
+    case 'ABERRATION':
+      return { ...effects, aberration: v };
+    case 'BLOOM':
+      return { ...effects, bloom: v };
+    default:
+      return { ...DEFAULT_PHOTO_EFFECTS };
+  }
+}
 
 /** Native KIGTTS `FilmGrain.kt` two-round modular prime hash in [-0.5, 0.5] (zero lattice). */
 export function filmGrainHash(x: number, y: number): number {
@@ -131,9 +217,218 @@ export function getLiveFilmGrainTextures(): LiveFilmGrainTextures {
   return cachedLiveGrain;
 }
 
+// Exact native KIGTTS `PhotoBloom.kt` + `PhotoBloomBitmap.kt` constants & CPU dual-Gaussian bloom field
+const BLOOM_LOW = 0.55;
+const BLOOM_HIGH = 0.87;
+const BLOOM_NEAR = 0.72;
+const BLOOM_FAR = 0.78;
+const BLOOM_GAUSSIAN = [0.227027, 0.194595, 0.121622, 0.054054, 0.016216];
+
+export function computeBloomSize(width: number, height: number): [number, number] {
+  const scale = Math.min(1, 156 / Math.min(width, height), 384 / Math.max(width, height));
+  return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
+}
+
+function bloomHighlightWeight(r: number, g: number, b: number): number {
+  const luma = r * 0.2126 + g * 0.7152 + b * 0.0722;
+  const peak = Math.max(r, g, b);
+  const t = Math.max(0, Math.min(1, (luma * 0.65 + peak * 0.35 - BLOOM_LOW) / (BLOOM_HIGH - BLOOM_LOW)));
+  return t * t * (3 - 2 * t);
+}
+
+interface BloomField {
+  width: number;
+  height: number;
+  rgb: Float32Array;
+}
+
+function sampleBloomField(field: BloomField, x: number, y: number, ch: number): number {
+  const xx = Math.max(0, Math.min(field.width - 1, x));
+  const yy = Math.max(0, Math.min(field.height - 1, y));
+  const x0 = Math.floor(xx);
+  const y0 = Math.floor(yy);
+  const x1 = Math.min(x0 + 1, field.width - 1);
+  const y1 = Math.min(y0 + 1, field.height - 1);
+  const fx = xx - x0;
+  const fy = yy - y0;
+  const w = field.width;
+  const rgb = field.rgb;
+  const a = rgb[(y0 * w + x0) * 3 + ch];
+  const b = rgb[(y0 * w + x1) * 3 + ch];
+  const c = rgb[(y1 * w + x0) * 3 + ch];
+  const d = rgb[(y1 * w + x1) * 3 + ch];
+  const top = a + (b - a) * fx;
+  return top + (c + (d - c) * fx - top) * fy;
+}
+
+function blurBloomAxis(src: BloomField, width: number, height: number, horizontal: boolean): BloomField {
+  const out = new Float32Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      for (let ch = 0; ch < 3; ch++) {
+        const read = (off: number) => {
+          const xx = ((x + 0.5 + (horizontal ? off : 0)) * src.width) / width - 0.5;
+          const yy = ((y + 0.5 + (horizontal ? 0 : off)) * src.height) / height - 0.5;
+          return sampleBloomField(src, xx, yy, ch);
+        };
+        let sum = read(0) * BLOOM_GAUSSIAN[0];
+        for (let r = 1; r < BLOOM_GAUSSIAN.length; r++) {
+          sum += (read(r) + read(-r)) * BLOOM_GAUSSIAN[r];
+        }
+        out[(y * width + x) * 3 + ch] = sum;
+      }
+    }
+  }
+  return { width, height, rgb: out };
+}
+
+function buildBloomFieldFromRgba(src: Uint8ClampedArray, width: number, height: number): BloomField {
+  const [bw, bh] = computeBloomSize(width, height);
+  const bright = new Float32Array(bw * bh * 3);
+  const inv255 = 1 / 255;
+
+  for (let y = 0; y < bh; y++) {
+    for (const dy of [0.25, 0.75]) {
+      const sy = Math.min(height - 1, Math.floor(((y + dy) * height) / bh));
+      const rowBase = sy * width * 4;
+      for (let x = 0; x < bw; x++) {
+        const dst = (y * bw + x) * 3;
+        for (const dx of [0.25, 0.75]) {
+          const sx = Math.min(width - 1, Math.floor(((x + dx) * width) / bw));
+          const p = rowBase + sx * 4;
+          const r = src[p] * inv255;
+          const g = src[p + 1] * inv255;
+          const b = src[p + 2] * inv255;
+          const amt = bloomHighlightWeight(r, g, b) * 0.25;
+          bright[dst] += r * amt;
+          bright[dst + 1] += g * amt;
+          bright[dst + 2] += b * amt;
+        }
+      }
+    }
+  }
+
+  const near = blurBloomAxis(blurBloomAxis({ width: bw, height: bh, rgb: bright }, bw, bh, true), bw, bh, false);
+  const fw = Math.max(1, Math.floor(bw / 2));
+  const fh = Math.max(1, Math.floor(bh / 2));
+  const far = blurBloomAxis(blurBloomAxis(near, fw, fh, true), fw, fh, false);
+
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      for (let ch = 0; ch < 3; ch++) {
+        const off = (y * bw + x) * 3 + ch;
+        const broad = sampleBloomField(far, ((x + 0.5) * fw) / bw - 0.5, ((y + 0.5) * fh) / bh - 0.5, ch);
+        near.rgb[off] = Math.max(0, Math.min(1, near.rgb[off] * BLOOM_NEAR + broad * BLOOM_FAR));
+      }
+    }
+  }
+  return near;
+}
+
 /**
- * Applies native KIGTTS photo effects (`VIGNETTE`, organic `GRAIN`, `ABERRATION`, `BLOOM`)
- * onto a 2D canvas context (used for both captured photos and reference filter/effect thumbnails).
+ * Applies the full stack of native KIGTTS photo effects (`aberration`, dual-Gaussian `bloom`,
+ * smoothstep radial `vignette`, and organic non-uniform 35mm `grain`) onto a 2D canvas context
+ * in a single combined pass matching `PhotoEffectsBitmap.kt` & `PhotoEffectsShader.kt`.
+ */
+export function applyPhotoEffectsStackToCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  rawEffects: Partial<PhotoEffectLevels> | null | undefined,
+): void {
+  const effects = normalizePhotoEffects(rawEffects);
+  if (!hasActivePhotoEffects(effects)) return;
+
+  const img = ctx.getImageData(0, 0, width, height);
+  const data = img.data;
+  const needSrcCopy = effects.aberration > 0.001;
+  const src = needSrcCopy ? new Uint8ClampedArray(data) : data;
+  const bloomField = effects.bloom > 0.001 ? buildBloomFieldFromRgba(src, width, height) : null;
+  const inv255 = 1 / 255;
+  const coordScale = Math.min(1.6, Math.max(0.55, 1100 / Math.max(width, height)));
+
+  const sampleBilinear = (fx: number, fy: number, ch: number): number => {
+    const xx = Math.max(0, Math.min(width - 1, fx));
+    const yy = Math.max(0, Math.min(height - 1, fy));
+    const x0 = Math.floor(xx);
+    const y0 = Math.floor(yy);
+    const x1 = x0 + 1 < width ? x0 + 1 : x0;
+    const y1 = y0 + 1 < height ? y0 + 1 : y0;
+    const tx = xx - x0;
+    const ty = yy - y0;
+    const a = src[(y0 * width + x0) * 4 + ch] * inv255;
+    const b = src[(y0 * width + x1) * 4 + ch] * inv255;
+    const c = src[(y1 * width + x0) * 4 + ch] * inv255;
+    const d = src[(y1 * width + x1) * 4 + ch] * inv255;
+    const top = a + (b - a) * tx;
+    return top + (c + (d - c) * tx - top) * ty;
+  };
+
+  for (let y = 0; y < height; y++) {
+    const uvY = (y + 0.5) / height;
+    const dy = uvY - 0.5;
+    const gy = y * coordScale;
+    for (let x = 0; x < width; x++) {
+      const uvX = (x + 0.5) / width;
+      const dx = uvX - 0.5;
+      const edge = (dx * dx + dy * dy) * 2;
+      const i = (y * width + x) * 4;
+
+      let r = src[i] * inv255;
+      let g = src[i + 1] * inv255;
+      let b = src[i + 2] * inv255;
+
+      // 1. Radial chromatic aberration (exact PhotoEffectsShader/PhotoEffectsBitmap)
+      if (effects.aberration > 0.001) {
+        const shiftX = dx * 0.018 * edge * effects.aberration * width;
+        const shiftY = dy * 0.018 * edge * effects.aberration * height;
+        r = sampleBilinear(x + shiftX, y + shiftY, 0);
+        b = sampleBilinear(x - shiftX, y - shiftY, 2);
+      }
+
+      // 2. Dual-Gaussian SDR highlight bloom (exact PhotoBloom screen composite)
+      if (bloomField) {
+        const bx = uvX * bloomField.width - 0.5;
+        const by = uvY * bloomField.height - 0.5;
+        r += (1 - r) * sampleBloomField(bloomField, bx, by, 0) * effects.bloom;
+        g += (1 - g) * sampleBloomField(bloomField, bx, by, 1) * effects.bloom;
+        b += (1 - b) * sampleBloomField(bloomField, bx, by, 2) * effects.bloom;
+      }
+
+      // 3. Smoothstep radial vignette (exact PhotoEffectsShader: 1 - 0.72 * vignette * smoothstep(0.15, 0.85, edge))
+      if (effects.vignette > 0.001) {
+        const t = Math.max(0, Math.min(1, (edge - 0.15) / 0.7));
+        const smooth = t * t * (3 - 2 * t);
+        const vig = 1 - 0.72 * effects.vignette * smooth;
+        r *= vig;
+        g *= vig;
+        b *= vig;
+      }
+
+      // 4. Organic non-uniform 35mm film grain (midtone luminance weighted)
+      if (effects.grain > 0.001) {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const midWeight = 0.34 + 0.66 * Math.max(0, 4 * lum * (1 - lum));
+        const gx = x * coordScale;
+        const amp = effects.grain * 0.16 * midWeight;
+        const baseN = organicFilmGrain(gx, gy) * amp;
+        const cr = filmGrainHash(Math.floor(gx) + 41, Math.floor(gy) + 13) * amp * 0.18;
+        const cb = filmGrainHash(Math.floor(gx) + 97, Math.floor(gy) + 67) * amp * 0.2;
+        r += baseN + cr;
+        g += baseN;
+        b += baseN + cb;
+      }
+
+      data[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
+      data[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+      data[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/**
+ * Convenience single-effect wrapper (used by reference look thumbnails).
  */
 export function applyPhotoEffectsToCanvas(
   ctx: CanvasRenderingContext2D,
@@ -142,101 +437,13 @@ export function applyPhotoEffectsToCanvas(
   effect: PhotoEffectId,
   strength: number,
 ): void {
-  const s = Math.max(0, Math.min(1, strength));
-  if (effect === 'NONE' || s <= 0.001) return;
-
-  if (effect === 'VIGNETTE') {
-    const grad = ctx.createRadialGradient(
-      width / 2,
-      height / 2,
-      Math.min(width, height) * 0.26,
-      width / 2,
-      height / 2,
-      Math.hypot(width, height) * 0.55,
-    );
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(0.6, `rgba(0,0,0,${(s * 0.18).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(0,0,0,${(s * 0.72).toFixed(3)})`);
-    ctx.save();
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
-    return;
-  }
-
-  if (effect === 'BLOOM') {
-    const blurScale = Math.max(0.12, Math.min(0.25, 160 / Math.max(width, height)));
-    const bw = Math.max(8, Math.round(width * blurScale));
-    const bh = Math.max(8, Math.round(height * blurScale));
-    const tmp = document.createElement('canvas');
-    tmp.width = bw;
-    tmp.height = bh;
-    const tctx = tmp.getContext('2d');
-    if (tctx) {
-      tctx.filter = `brightness(${(1 + s * 0.22).toFixed(2)}) contrast(${(1.12 + s * 0.25).toFixed(2)}) blur(${Math.max(2, Math.round(bw * 0.045))}px)`;
-      tctx.drawImage(ctx.canvas, 0, 0, bw, bh);
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.globalAlpha = s * 0.42;
-      ctx.drawImage(tmp, 0, 0, width, height);
-      ctx.restore();
-    }
-    return;
-  }
-
-  const img = ctx.getImageData(0, 0, width, height);
-  const data = img.data;
-
-  if (effect === 'GRAIN') {
-    // Normalize grain coordinate scale so 128px thumbnails and 2000px photos have matched tactile scale
-    const coordScale = Math.min(1.6, Math.max(0.55, 1100 / Math.max(width, height)));
-    const amp = s * 46;
-    for (let y = 0; y < height; y++) {
-      const gy = y * coordScale;
-      for (let x = 0; x < width; x++) {
-        const i = (y * width + x) * 4;
-        const r = data[i];
-        const g = data[i + 1];
-        const b = data[i + 2];
-        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-        // Photographic midtone-weighted grain response (rolls off gently in deep shadows & highlights)
-        const midWeight = 0.34 + 0.66 * Math.max(0, 4 * lum * (1 - lum));
-        const gx = x * coordScale;
-        const baseN = organicFilmGrain(gx, gy) * amp * midWeight;
-        // Subtle color-film dye micro-variance
-        const cr = filmGrainHash(Math.floor(gx) + 41, Math.floor(gy) + 13) * amp * 0.18 * midWeight;
-        const cb = filmGrainHash(Math.floor(gx) + 97, Math.floor(gy) + 67) * amp * 0.2 * midWeight;
-        data[i] = Math.max(0, Math.min(255, Math.round(r + baseN + cr)));
-        data[i + 1] = Math.max(0, Math.min(255, Math.round(g + baseN)));
-        data[i + 2] = Math.max(0, Math.min(255, Math.round(b + baseN + cb)));
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-    return;
-  }
-
-  if (effect === 'ABERRATION') {
-    const src = new Uint8ClampedArray(data);
-    for (let y = 0; y < height; y++) {
-      const uvY = (y + 0.5) / height;
-      const dy = uvY - 0.5;
-      for (let x = 0; x < width; x++) {
-        const uvX = (x + 0.5) / width;
-        const dx = uvX - 0.5;
-        const edge = (dx * dx + dy * dy) * 2;
-        const shiftX = dx * 0.018 * edge * s * width;
-        const shiftY = dy * 0.018 * edge * s * height;
-        const rx = Math.max(0, Math.min(width - 1, Math.round(x + shiftX)));
-        const ry = Math.max(0, Math.min(height - 1, Math.round(y + shiftY)));
-        const bx = Math.max(0, Math.min(width - 1, Math.round(x - shiftX)));
-        const by = Math.max(0, Math.min(height - 1, Math.round(y - shiftY)));
-        const i = (y * width + x) * 4;
-        data[i] = src[(ry * width + rx) * 4];
-        data[i + 2] = src[(by * width + bx) * 4 + 2];
-      }
-    }
-    ctx.putImageData(img, 0, 0);
-  }
+  if (effect === 'NONE' || strength <= 0.001) return;
+  applyPhotoEffectsStackToCanvas(
+    ctx,
+    width,
+    height,
+    setPhotoEffectAmount(DEFAULT_PHOTO_EFFECTS, effect, strength),
+  );
 }
 
 function formatDateTimeParts(ts: number): { date: string; time: string; full: string } {

@@ -1,9 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, getMediaObjectUrl, saveMediaBlob } from '../../state/AppContext';
+import { useI18n } from '../../i18n/i18n';
+import { deleteMediaRecord } from '../../storage/db';
 import type {
   AlbumPhoto,
   CameraAspect,
   CameraMode,
+  CustomLutRecord,
+  PhotoEffectLevels,
   PhotoFilterId,
   WatermarkStyle,
 } from '../../types/app';
@@ -17,12 +21,31 @@ import { SymbolIcon } from '../../components/BrandMark';
 import { WatermarkPickerContent, watermarkStyleLabel } from '../../components/WatermarkPickerContent';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
-import { useCameraLookThumbnails } from '../../utils/cameraLookThumbnails';
 import {
-  applyPhotoEffectsToCanvas,
+  evictCustomLutCache,
+  primeCustomLutCache,
+  renderCustomLutThumbnail,
+  useCameraLookThumbnails,
+  useCustomLutLibrary,
+} from '../../utils/cameraLookThumbnails';
+import { parseCubeLut } from '../../utils/cubeLut';
+import {
+  CameraWebGlLookRenderer,
+  renderSourceWithWebGlLookToContext,
+  type CameraLookRenderParams,
+} from '../../utils/cameraWebglLook';
+import {
+  applyPhotoEffectsStackToCanvas,
+  countActivePhotoEffects,
+  DEFAULT_PHOTO_EFFECTS,
   getLiveFilmGrainTextures,
+  getPhotoEffectAmount,
+  hasActivePhotoEffects,
+  normalizePhotoEffects,
   renderFinalCaptureBlob,
+  setPhotoEffectAmount,
   triggerLocalFileDownload,
+  type ActivePhotoEffectId,
   type PhotoEffectId,
 } from '../../utils/photoEffects';
 
@@ -50,13 +73,14 @@ const GRID_OPTIONS: { id: GridMode; label: string }[] = [
   { id: 'THIRDS', label: '三分线' },
   { id: 'SQUARE', label: '方格' },
 ];
-const PHOTO_EFFECTS: { id: PhotoEffectId; label: string }[] = [
-  { id: 'NONE', label: '无' },
-  { id: 'VIGNETTE', label: '暗角' },
-  { id: 'GRAIN', label: '颗粒' },
-  { id: 'ABERRATION', label: '色差' },
-  { id: 'BLOOM', label: '柔光' },
+const PHOTO_EFFECTS: { id: PhotoEffectId; i18nKey: string; fallbackLabel: string }[] = [
+  { id: 'NONE', i18nKey: 'camera.effect.none', fallbackLabel: '无特效' },
+  { id: 'VIGNETTE', i18nKey: 'camera.effect.vignette', fallbackLabel: '暗角' },
+  { id: 'GRAIN', i18nKey: 'camera.effect.grain', fallbackLabel: '噪点' },
+  { id: 'ABERRATION', i18nKey: 'camera.effect.aberration', fallbackLabel: '边缘色散' },
+  { id: 'BLOOM', i18nKey: 'camera.effect.bloom', fallbackLabel: '辉光' },
 ];
+const ACTIVE_EFFECT_ORDER: readonly ActivePhotoEffectId[] = ['VIGNETTE', 'GRAIN', 'ABERRATION', 'BLOOM'];
 
 const ZOOM_STOPS = [1, 2, 5];
 
@@ -371,18 +395,20 @@ const CameraTickRuler: React.FC<{
   );
 };
 
-// Vertical strength slider for Landscape Filter/Sticker drawer
+// Vertical strength slider for Landscape Filter/Effect drawer (M3E bar handle)
 const VerticalStrengthSlider: React.FC<{
   min: number;
   max: number;
   step: number;
   value: number;
+  disabled?: boolean;
   onChange: (v: number) => void;
-}> = ({ min, max, step, value, onChange }) => {
+}> = ({ min, max, step, value, disabled = false, onChange }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const ratio = max > min ? (value - min) / (max - min) : 0;
 
   const updateFromY = (clientY: number) => {
+    if (disabled) return;
     const el = trackRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -395,11 +421,12 @@ const VerticalStrengthSlider: React.FC<{
     <div
       ref={trackRef}
       onPointerDown={(e) => {
+        if (disabled) return;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         updateFromY(e.clientY);
       }}
       onPointerMove={(e) => {
-        if (e.buttons === 0) return;
+        if (disabled || e.buttons === 0) return;
         updateFromY(e.clientY);
       }}
       style={{
@@ -409,13 +436,14 @@ const VerticalStrengthSlider: React.FC<{
         position: 'relative',
         display: 'flex',
         justifyContent: 'center',
-        cursor: 'ns-resize',
+        cursor: disabled ? 'default' : 'ns-resize',
+        opacity: disabled ? 0.36 : 1,
         touchAction: 'none',
       }}
     >
       <div
         style={{
-          width: 4,
+          width: 10,
           height: '100%',
           borderRadius: 999,
           background: 'var(--md-sys-color-surface-container-highest)',
@@ -441,11 +469,11 @@ const VerticalStrengthSlider: React.FC<{
           left: '50%',
           bottom: `${ratio * 100}%`,
           transform: 'translate(-50%, 50%)',
-          width: 16,
-          height: 16,
-          borderRadius: '50%',
+          width: 24,
+          height: 4,
+          borderRadius: 2,
           background: 'var(--md-sys-color-primary)',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+          boxShadow: '0 0 0 2.5px var(--md-sys-color-surface-container)',
         }}
       />
     </div>
@@ -454,6 +482,7 @@ const VerticalStrengthSlider: React.FC<{
 
 export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMode }) => {
   const { persisted, updatePersisted, navigate, navigateBack, showToast, haptic } = useApp();
+  const { t } = useI18n();
   const pageActive = usePageActive();
 
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -485,10 +514,27 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [mode, setMode] = useState<CameraMode>(initialMode || 'PHOTO');
   const [facing, setFacing] = useState<'environment' | 'user'>('user');
   const [aspect, setAspect] = useState<NativeAspect>(() => normalizeAspect(persisted.camera.aspect));
-  const [filter, setFilter] = useState<PhotoFilterId>(persisted.camera.defaultFilter);
-  const [filterStrength, setFilterStrength] = useState(1);
-  const [effect, setEffect] = useState<PhotoEffectId>('NONE');
-  const [effectStrength, setEffectStrength] = useState(0.6);
+  const [filter, setFilter] = useState<PhotoFilterId>(() => {
+    const def = persisted.camera.defaultFilter;
+    if (def === 'CUSTOM' && !persisted.camera.customLutId) return 'ORIGINAL';
+    return def;
+  });
+  const [filterStrength, setFilterStrength] = useState<number>(() =>
+    typeof persisted.camera.filterStrength === 'number'
+      ? Math.max(0, Math.min(1, persisted.camera.filterStrength))
+      : 1,
+  );
+  const [customLutId, setCustomLutId] = useState<string | null>(() => persisted.camera.customLutId ?? null);
+  const [effects, setEffects] = useState<PhotoEffectLevels>(() =>
+    normalizePhotoEffects(persisted.camera.effects),
+  );
+  const [selectedEffect, setSelectedEffect] = useState<PhotoEffectId>(() => {
+    const initial = normalizePhotoEffects(persisted.camera.effects);
+    for (const id of ACTIVE_EFFECT_ORDER) {
+      if (getPhotoEffectAmount(initial, id) > 0.001) return id;
+    }
+    return 'NONE';
+  });
   const [watermark, setWatermark] = useState<WatermarkStyle>(persisted.camera.watermark);
   const [gridMode, setGridMode] = useState<GridMode>(persisted.camera.showGrid ? 'THIRDS' : 'OFF');
   const [showLevel, setShowLevel] = useState(true);
@@ -571,18 +617,180 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [floatWake, setFloatWake] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const webglRendererRef = useRef<CameraWebGlLookRenderer | null>(null);
+  const [webglFailed, setWebglFailed] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const shutterAudioRef = useRef<HTMLAudioElement | null>(null);
   const mainShutterRef = useRef<HTMLButtonElement | null>(null);
   const importPhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const importLutInputRef = useRef<HTMLInputElement | null>(null);
   const scanImageInputRef = useRef<HTMLInputElement | null>(null);
 
   const lookThumbs = useCameraLookThumbnails();
+  const customLutMap = useCustomLutLibrary(persisted.customLuts);
+  const activeCustomLutEntry = filter === 'CUSTOM' && customLutId ? customLutMap[customLutId] ?? null : null;
+  const activeCustomLut = activeCustomLutEntry?.lut ?? null;
+  const anyEffectActive = hasActivePhotoEffects(effects);
+  const activeEffectCount = countActivePhotoEffects(effects);
   const liveGrain = useMemo(
-    () => (effect === 'GRAIN' ? getLiveFilmGrainTextures() : null),
-    [effect],
+    () => (effects.grain > 0.001 ? getLiveFilmGrainTextures() : null),
+    [effects.grain],
+  );
+
+  // Persist camera filter + strength + stackable effects so choices survive screen transitions
+  const persistCameraLook = useCallback(
+    (next: {
+      filter?: PhotoFilterId;
+      filterStrength?: number;
+      customLutId?: string | null;
+      effects?: PhotoEffectLevels;
+    }) => {
+      updatePersisted((p) => ({
+        ...p,
+        camera: {
+          ...p.camera,
+          ...(next.filter !== undefined ? { defaultFilter: next.filter } : {}),
+          ...(next.filterStrength !== undefined ? { filterStrength: next.filterStrength } : {}),
+          ...(next.customLutId !== undefined ? { customLutId: next.customLutId } : {}),
+          ...(next.effects !== undefined ? { effects: next.effects } : {}),
+        },
+      }));
+    },
+    [updatePersisted],
+  );
+
+  const handleSelectFilter = useCallback(
+    (nextFilter: PhotoFilterId, nextCustomLutId: string | null = null) => {
+      const nextStrength =
+        nextFilter !== 'ORIGINAL' && filterStrength <= 0.01 ? 1 : filterStrength;
+      setFilter(nextFilter);
+      setCustomLutId(nextCustomLutId);
+      if (nextStrength !== filterStrength) setFilterStrength(nextStrength);
+      persistCameraLook({
+        filter: nextFilter,
+        customLutId: nextCustomLutId,
+        filterStrength: nextStrength,
+      });
+      haptic(8);
+    },
+    [filterStrength, persistCameraLook, haptic],
+  );
+
+  const handleFilterStrengthChange = useCallback(
+    (v: number) => {
+      setFilterStrength(v);
+      persistCameraLook({ filterStrength: v });
+    },
+    [persistCameraLook],
+  );
+
+  // Exact native `CameraEffectPicker.kt` stackable multi-effect toggle/focus behavior
+  const handleSelectEffectTile = useCallback(
+    (id: PhotoEffectId) => {
+      haptic(8);
+      if (id === 'NONE') {
+        const cleared = { ...DEFAULT_PHOTO_EFFECTS };
+        setEffects(cleared);
+        setSelectedEffect('NONE');
+        persistCameraLook({ effects: cleared });
+        return;
+      }
+      const currentAmt = getPhotoEffectAmount(effects, id);
+      if (currentAmt <= 0.001) {
+        const next = setPhotoEffectAmount(effects, id, 0.6);
+        setEffects(next);
+        setSelectedEffect(id);
+        persistCameraLook({ effects: next });
+      } else if (selectedEffect !== id) {
+        setSelectedEffect(id);
+      } else {
+        const next = setPhotoEffectAmount(effects, id, 0);
+        setEffects(next);
+        const fallbackActive =
+          ACTIVE_EFFECT_ORDER.find((k) => getPhotoEffectAmount(next, k) > 0.001) ?? 'NONE';
+        setSelectedEffect(fallbackActive);
+        persistCameraLook({ effects: next });
+      }
+    },
+    [effects, selectedEffect, persistCameraLook, haptic],
+  );
+
+  const handleEffectStrengthChange = useCallback(
+    (v: number) => {
+      if (selectedEffect === 'NONE') return;
+      const next = setPhotoEffectAmount(effects, selectedEffect, v);
+      setEffects(next);
+      persistCameraLook({ effects: next });
+    },
+    [effects, selectedEffect, persistCameraLook],
+  );
+
+  const handleImportCubeLut = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const fallbackTitle = file.name.replace(/\.cube$/i, '').trim() || '自定义 LUT';
+        const lut = parseCubeLut(text, fallbackTitle);
+        const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+        const media = await saveMediaBlob(blob, 'LUT', file.name);
+        const record: CustomLutRecord = {
+          id: `lut_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: lut.title,
+          mediaId: media.id,
+          createdAt: Date.now(),
+        };
+        const thumbUrl = await renderCustomLutThumbnail(lut);
+        primeCustomLutCache(record, lut, thumbUrl);
+        updatePersisted((prev) => ({
+          ...prev,
+          customLuts: [record, ...prev.customLuts],
+          camera: {
+            ...prev.camera,
+            defaultFilter: 'CUSTOM',
+            customLutId: record.id,
+            filterStrength: 1,
+          },
+        }));
+        setFilter('CUSTOM');
+        setCustomLutId(record.id);
+        setFilterStrength(1);
+        haptic(12);
+        showToast(`已导入 LUT：${lut.title}`);
+      } catch (err) {
+        showToast(err instanceof Error ? `LUT 导入失败：${err.message}` : '无法解析 .cube LUT 文件');
+      }
+    },
+    [updatePersisted, haptic, showToast],
+  );
+
+  const handleDeleteCustomLut = useCallback(
+    async (record: CustomLutRecord) => {
+      evictCustomLutCache(record.id);
+      deleteMediaRecord(record.mediaId).catch(() => {});
+      const wasActive = filter === 'CUSTOM' && customLutId === record.id;
+      updatePersisted((prev) => ({
+        ...prev,
+        customLuts: prev.customLuts.filter((x) => x.id !== record.id),
+        ...(wasActive
+          ? {
+              camera: {
+                ...prev.camera,
+                defaultFilter: 'ORIGINAL',
+                customLutId: null,
+              },
+            }
+          : {}),
+      }));
+      if (wasActive) {
+        setFilter('ORIGINAL');
+        setCustomLutId(null);
+      }
+      showToast(`已移除 LUT：${record.title}`);
+    },
+    [filter, customLutId, updatePersisted, showToast],
   );
 
   useEffect(() => {
@@ -1038,16 +1246,137 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     };
   }, [viewport.w, viewport.h, vertical, fullFrame, effectiveAspectRatio, mode]);
 
-  // Combined CSS preview filter (filter + EV + WB + Pro)
+  // Active filter label & Pro color adjustments
   const activeFilterDef = PHOTO_FILTERS.find((f) => f.id === filter) ?? PHOTO_FILTERS[0];
+  const activeFilterLabel =
+    filter === 'CUSTOM'
+      ? activeCustomLutEntry?.record.title ||
+        persisted.customLuts.find((l) => l.id === customLutId)?.title ||
+        t('camera.filter.custom', undefined, '自定义 LUT')
+      : t(activeFilterDef.i18nKey, undefined, activeFilterDef.fallbackName);
+
+  const proBrightness = Math.max(
+    0.4,
+    Math.min(1.85, Math.pow(2, effectiveEv * 0.32) + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0)),
+  );
+  const proContrast = Math.max(0.7, Math.min(1.35, 1 + proShutter * 0.18));
+  const proColorAdjusted =
+    Math.abs(proBrightness - 1) > 0.01 ||
+    Math.abs(proContrast - 1) > 0.01 ||
+    Math.abs(proWb - 5500) > 50;
+
+  // Run real-time WebGL1 GPU shader pipeline whenever a filter, stacked effect, or Pro color adjustment is active
+  const webglNeeded =
+    streamReady &&
+    !cameraError &&
+    mode !== 'SCAN' &&
+    ((filter !== 'ORIGINAL' && filterStrength > 0.001) || anyEffectActive || proColorAdjusted);
+  const webglActive = webglNeeded && !webglFailed;
+
+  const liveLookParamsRef = useRef<{
+    params: CameraLookRenderParams;
+    outW: number;
+    outH: number;
+  }>({
+    params: {
+      filter: 'ORIGINAL',
+      filterStrength: 1,
+      customLut: null,
+      effects: DEFAULT_PHOTO_EFFECTS,
+      mirrorX: false,
+      zoom: 1,
+      brightness: 1,
+      contrast: 1,
+      wbKelvin: 5500,
+    },
+    outW: 720,
+    outH: 960,
+  });
+
+  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+  const targetGlW = Math.max(2, Math.min(1280, Math.round(layout.photo.width * dpr)));
+  const targetGlH = Math.max(2, Math.min(1280, Math.round(layout.photo.height * dpr)));
+  liveLookParamsRef.current = {
+    params: {
+      filter,
+      filterStrength,
+      customLut: activeCustomLut,
+      effects,
+      mirrorX: facing === 'user' && persisted.camera.mirrorFront,
+      zoom,
+      brightness: proBrightness,
+      contrast: proContrast,
+      wbKelvin: proWb,
+    },
+    outW: targetGlW,
+    outH: targetGlH,
+  };
+
+  useEffect(() => {
+    if (!webglActive) return;
+    const canvas = webglCanvasRef.current;
+    if (!canvas) return;
+
+    let renderer = webglRendererRef.current;
+    if (!renderer || renderer.isContextLost()) {
+      renderer?.dispose();
+      try {
+        renderer = new CameraWebGlLookRenderer(canvas, false);
+        webglRendererRef.current = renderer;
+      } catch {
+        webglRendererRef.current = null;
+        setWebglFailed(true);
+        return;
+      }
+    }
+
+    let alive = true;
+    let rafId = 0;
+    let frameTick = 0;
+
+    const tick = () => {
+      if (!alive) return;
+      const video = videoRef.current;
+      const activeRenderer = webglRendererRef.current;
+      if (!activeRenderer || activeRenderer.isContextLost()) {
+        setWebglFailed(true);
+        return;
+      }
+      if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+        frameTick = (frameTick + 1) % 60;
+        const { params, outW, outH } = liveLookParamsRef.current;
+        activeRenderer.render(video, video.videoWidth, video.videoHeight, outW, outH, {
+          ...params,
+          // Gentle ~15fps cinema grain shimmer when grain is active
+          grainSeed: Math.floor(frameTick / 4),
+        });
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(rafId);
+    };
+  }, [webglActive]);
+
+  useEffect(() => {
+    return () => {
+      webglRendererRef.current?.dispose();
+      webglRendererRef.current = null;
+    };
+  }, []);
+
+  // Combined CSS fallback filter (only used when WebGL is unavailable)
   const combinedCssFilter = useMemo(() => {
+    if (webglActive) return 'none';
     const parts: string[] = [];
     if (filter !== 'ORIGINAL' && filterStrength > 0 && activeFilterDef.cssPreview !== 'none') {
       parts.push(activeFilterDef.cssPreview);
     }
-    const bright = Math.pow(2, effectiveEv * 0.32) + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
-    if (Math.abs(bright - 1) > 0.01) parts.push(`brightness(${Math.max(0.4, Math.min(1.85, bright)).toFixed(2)})`);
-    const contrast = 1 + proShutter * 0.18 + (effect === 'BLOOM' ? -0.06 * effectStrength : 0);
+    if (Math.abs(proBrightness - 1) > 0.01) parts.push(`brightness(${proBrightness.toFixed(2)})`);
+    const contrast = proContrast + (effects.bloom > 0 ? -0.06 * effects.bloom : 0);
     if (Math.abs(contrast - 1) > 0.01) parts.push(`contrast(${Math.max(0.7, Math.min(1.35, contrast)).toFixed(2)})`);
     if (proWb > 5600) {
       const warm = ((proWb - 5500) / 2000) * 0.35;
@@ -1056,11 +1385,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       const cool = ((5500 - proWb) / 2700) * 18;
       parts.push(`hue-rotate(${(-cool).toFixed(1)}deg)`);
     }
-    if (effect === 'BLOOM' && effectStrength > 0) {
-      parts.push(`saturate(${(1 + effectStrength * 0.18).toFixed(2)})`);
+    if (effects.bloom > 0) {
+      parts.push(`saturate(${(1 + effects.bloom * 0.18).toFixed(2)})`);
     }
     return parts.length > 0 ? parts.join(' ') : 'none';
-  }, [filter, filterStrength, activeFilterDef.cssPreview, effectiveEv, proIso, proShutter, proWb, effect, effectStrength]);
+  }, [webglActive, filter, filterStrength, activeFilterDef.cssPreview, proBrightness, proContrast, proWb, effects.bloom]);
 
   const capturePhotoNow = useCallback(async () => {
     const video = videoRef.current;
@@ -1091,24 +1420,39 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.save();
-    if (facing === 'user' && persisted.camera.mirrorFront) {
-      ctx.translate(outW, 0);
-      ctx.scale(-1, 1);
-    }
-    const bright = Math.pow(2, effectiveEv * 0.32) + (proIso > 0 ? ((proIso - 400) / 1600) * 0.18 : 0);
-    if (Math.abs(bright - 1) > 0.01) {
-      ctx.filter = `brightness(${Math.max(0.4, Math.min(1.85, bright)).toFixed(2)})`;
-    }
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
-    ctx.restore();
+    const mirrorX = facing === 'user' && persisted.camera.mirrorFront;
+    const renderedByWebGl = renderSourceWithWebGlLookToContext(video, vw, vh, ctx, outW, outH, {
+      filter,
+      filterStrength,
+      customLut: activeCustomLut,
+      effects,
+      mirrorX,
+      zoom,
+      brightness: proBrightness,
+      contrast: proContrast,
+      wbKelvin: proWb,
+      grainSeed: 0,
+    });
 
-    if (filter !== 'ORIGINAL' && filterStrength > 0) {
-      applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength);
-    }
+    if (!renderedByWebGl) {
+      ctx.save();
+      if (mirrorX) {
+        ctx.translate(outW, 0);
+        ctx.scale(-1, 1);
+      }
+      if (Math.abs(proBrightness - 1) > 0.01) {
+        ctx.filter = `brightness(${proBrightness.toFixed(2)})`;
+      }
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
+      ctx.restore();
 
-    if (effect !== 'NONE' && effectStrength > 0) {
-      applyPhotoEffectsToCanvas(ctx, outW, outH, effect, effectStrength);
+      // Exact native pipeline order: stackable effects FIRST -> ColorMatrix / 3D LUT SECOND
+      if (hasActivePhotoEffects(effects)) {
+        applyPhotoEffectsStackToCanvas(ctx, outW, outH, effects);
+      }
+      if (filter !== 'ORIGINAL' && filterStrength > 0) {
+        applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength, activeCustomLut);
+      }
     }
 
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.93));
@@ -1126,6 +1470,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       polaroidFrame: 'classic',
       filter: 'ORIGINAL',
       filterStrength: 1,
+      customLutId: null,
+      effects: { ...DEFAULT_PHOTO_EFFECTS },
       watermark,
       stickers: [],
     };
@@ -1154,12 +1500,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     facing,
     persisted.camera.mirrorFront,
     persisted.camera.autoSaveToDevice,
-    effectiveEv,
-    proIso,
+    proBrightness,
+    proContrast,
+    proWb,
     filter,
     filterStrength,
-    effect,
-    effectStrength,
+    activeCustomLut,
+    effects,
     watermark,
     updatePersisted,
     showToast,
@@ -1177,7 +1524,16 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     }
     chunksRef.current = [];
     try {
-      const rec = new MediaRecorder(streamRef.current);
+      let recordStream: MediaStream = streamRef.current;
+      const glCanvas = webglCanvasRef.current;
+      if (webglActive && glCanvas && typeof glCanvas.captureStream === 'function') {
+        const videoTracks = glCanvas.captureStream(30).getVideoTracks();
+        const audioTracks = streamRef.current.getAudioTracks();
+        if (videoTracks.length > 0) {
+          recordStream = new MediaStream([...videoTracks, ...audioTracks]);
+        }
+      }
+      const rec = new MediaRecorder(recordStream);
       rec.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
@@ -1207,7 +1563,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     } catch {
       showToast('无法启动录像');
     }
-  }, [recording, showToast, updatePersisted, haptic]);
+  }, [recording, webglActive, showToast, updatePersisted, haptic]);
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerId !== null) {
@@ -1277,6 +1633,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       polaroidFrame: 'classic',
       filter,
       filterStrength,
+      customLutId,
+      effects: { ...effects },
       watermark,
       stickers: [],
     };
@@ -1618,8 +1976,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'filters',
-      title: '滤镜',
-      value: activeFilterDef.fallbackName,
+      title: t('camera.filters', undefined, '滤镜'),
+      value:
+        activeEffectCount > 0
+          ? `${activeFilterLabel} · ${activeEffectCount}特效`
+          : activeFilterLabel,
       icon: 'photo_filter',
       onClick: () => {
         setSettingsOpen(false);
@@ -1732,6 +2093,17 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         }}
       />
       <input
+        ref={importLutInputRef}
+        type="file"
+        accept=".cube,.txt,text/plain"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) handleImportCubeLut(f);
+        }}
+      />
+      <input
         ref={scanImageInputRef}
         type="file"
         accept=".png,.jpg,.jpeg,.webp,.mhtml,.mht,image/*"
@@ -1782,17 +2154,34 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           }}
         />
 
-        {!cameraError && effect === 'VIGNETTE' && effectStrength > 0 && (
+        {/* Real-time WebGL1 GPU Look Preview (exact ColorMatrix + 3D CubeLUT + stackable Aberration/Bloom/Vignette/Grain) */}
+        <canvas
+          ref={webglCanvasRef}
+          data-testid="camera-webgl-preview"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            display: webglActive ? 'block' : 'none',
+            pointerEvents: 'none',
+            zIndex: 1,
+          }}
+        />
+
+        {/* Stacked CSS fallback overlays (only shown when WebGL live preview is not active) */}
+        {!cameraError && !webglActive && effects.vignette > 0.001 && (
           <div
+            data-testid="camera-fallback-vignette"
             style={{
               position: 'absolute',
               inset: 0,
               pointerEvents: 'none',
-              background: `radial-gradient(circle, transparent 42%, rgba(0,0,0,${(effectStrength * 0.65).toFixed(2)}) 100%)`,
+              background: `radial-gradient(circle, transparent 42%, rgba(0,0,0,${(effects.vignette * 0.65).toFixed(2)}) 100%)`,
             }}
           />
         )}
-        {!cameraError && effect === 'GRAIN' && effectStrength > 0 && liveGrain && (
+        {!cameraError && !webglActive && effects.grain > 0.001 && liveGrain && (
           <>
             <div
               data-testid="camera-organic-grain-fine"
@@ -1800,7 +2189,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 position: 'absolute',
                 inset: 0,
                 pointerEvents: 'none',
-                opacity: Math.min(0.68, effectStrength * 0.62),
+                opacity: Math.min(0.68, effects.grain * 0.62),
                 mixBlendMode: 'overlay',
                 backgroundImage: `url("${liveGrain.fineUrl}")`,
                 backgroundSize: `${liveGrain.fineSize}px ${liveGrain.fineSize}px`,
@@ -1813,7 +2202,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 position: 'absolute',
                 inset: 0,
                 pointerEvents: 'none',
-                opacity: Math.min(0.42, effectStrength * 0.36),
+                opacity: Math.min(0.42, effects.grain * 0.36),
                 mixBlendMode: 'soft-light',
                 backgroundImage: `url("${liveGrain.coarseUrl}")`,
                 backgroundSize: `${liveGrain.coarseSize}px ${liveGrain.coarseSize}px`,
@@ -1823,14 +2212,26 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             />
           </>
         )}
-        {!cameraError && effect === 'BLOOM' && effectStrength > 0 && (
+        {!cameraError && !webglActive && effects.aberration > 0.001 && (
           <div
+            data-testid="camera-fallback-aberration"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              boxShadow: `inset ${(effects.aberration * 6).toFixed(1)}px 0 ${(effects.aberration * 18).toFixed(1)}px rgba(255,48,72,${(effects.aberration * 0.24).toFixed(2)}), inset ${(-effects.aberration * 6).toFixed(1)}px 0 ${(effects.aberration * 18).toFixed(1)}px rgba(48,140,255,${(effects.aberration * 0.24).toFixed(2)})`,
+            }}
+          />
+        )}
+        {!cameraError && !webglActive && effects.bloom > 0.001 && (
+          <div
+            data-testid="camera-fallback-bloom"
             style={{
               position: 'absolute',
               inset: 0,
               pointerEvents: 'none',
               mixBlendMode: 'screen',
-              background: `radial-gradient(circle at 50% 45%, rgba(255,248,236,${(effectStrength * 0.24).toFixed(2)}) 0%, rgba(255,245,230,${(effectStrength * 0.08).toFixed(2)}) 65%, transparent 100%)`,
+              background: `radial-gradient(circle at 50% 45%, rgba(255,248,236,${(effects.bloom * 0.24).toFixed(2)}) 0%, rgba(255,245,230,${(effects.bloom * 0.08).toFixed(2)}) 65%, transparent 100%)`,
             }}
           />
         )}
@@ -2190,407 +2591,630 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(0,0,0,0.6)', pointerEvents: 'none' }} />
         )}
 
-        {/* Inside-Viewfinder Picker: Filters & Effects (`CameraViewfinderPicker.kt` + `CameraFilterPicker.kt`)
+        {/* Inside-Viewfinder Picker: Filters & Stackable Effects (`CameraViewfinderPicker.kt` + `CameraFilterPicker.kt` + `CameraEffectPicker.kt`)
             Portrait: bottom horizontal drawer | Landscape: right-edge vertical drawer */}
-        {filtersOpen && mode !== 'SCAN' && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            data-testid="camera-filters"
-            style={
-              vertical
-                ? {
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    right: 0,
-                    width: 144,
-                    background: 'var(--md-sys-color-surface-container)',
-                    color: 'var(--md-sys-color-on-surface)',
-                    padding: 8,
-                    display: 'flex',
-                    flexDirection: 'row',
-                    gap: 8,
-                    zIndex: 12,
-                  }
-                : {
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    background: 'var(--md-sys-color-surface-container)',
-                    color: 'var(--md-sys-color-on-surface)',
-                    padding: '8px 10px 10px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    zIndex: 12,
-                  }
-            }
-          >
-            {vertical ? (
-              <>
-                <div
-                  style={{
-                    width: 40,
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
+        {filtersOpen && mode !== 'SCAN' && (() => {
+          const activeEffectAmt =
+            selectedEffect === 'NONE' ? 0 : getPhotoEffectAmount(effects, selectedEffect);
+          const sliderDisabled =
+            filterTab === 'FILTERS' ? filter === 'ORIGINAL' : selectedEffect === 'NONE';
+          const sliderValue = filterTab === 'FILTERS' ? filterStrength : activeEffectAmt;
+          const activeEffectMeta = PHOTO_EFFECTS.find((e) => e.id === selectedEffect);
+          const activeEffectLabel = activeEffectMeta
+            ? t(activeEffectMeta.i18nKey, undefined, activeEffectMeta.fallbackLabel)
+            : '';
+
+          const renderFilterTiles = () => (
+            <>
+              {PHOTO_FILTERS.map((f) => {
+                const selected = filter === f.id;
+                const label = t(f.i18nKey, undefined, f.fallbackName);
+                return (
                   <button
+                    key={f.id}
                     type="button"
-                    className="plain-icon-btn"
-                    style={{ width: 38, height: 38 }}
-                    title="收起滤镜"
-                    onClick={() => setFiltersOpen(false)}
+                    data-testid={`camera-filter-${f.id}`}
+                    onClick={() => handleSelectFilter(f.id, null)}
+                    style={{
+                      position: 'relative',
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      border: selected
+                        ? '3px solid var(--md-sys-color-primary)'
+                        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                      padding: 0,
+                    }}
                   >
-                    <SymbolIcon name="chevron_right" size={22} />
+                    <img
+                      src={lookThumbs.filters[f.id]}
+                      alt={label}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 34,
+                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        padding: '0 7px 5px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#fff',
+                          fontSize: 11.5,
+                          fontWeight: selected ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                          lineHeight: 1.2,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {label}
+                      </span>
+                    </div>
                   </button>
+                );
+              })}
 
-                  <VerticalStrengthSlider
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={filterTab === 'FILTERS' ? filterStrength : effectStrength}
-                    onChange={(v) =>
-                      filterTab === 'FILTERS' ? setFilterStrength(v) : setEffectStrength(v)
+              {persisted.customLuts.map((lutRec) => {
+                const selected = filter === 'CUSTOM' && customLutId === lutRec.id;
+                const loaded = customLutMap[lutRec.id];
+                return (
+                  <div
+                    key={lutRec.id}
+                    style={{
+                      position: 'relative',
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      data-testid={`camera-filter-custom-${lutRec.id}`}
+                      onClick={() => handleSelectFilter('CUSTOM', lutRec.id)}
+                      style={{
+                        position: 'relative',
+                        width: 80,
+                        height: 80,
+                        borderRadius: 12,
+                        overflow: 'hidden',
+                        border: selected
+                          ? '3px solid var(--md-sys-color-primary)'
+                          : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                        padding: 0,
+                      }}
+                    >
+                      <img
+                        src={loaded?.thumbnailUrl ?? lookThumbs.referenceUrl}
+                        alt={lutRec.title}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 34,
+                          background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                          display: 'flex',
+                          alignItems: 'flex-end',
+                          padding: '0 7px 5px',
+                        }}
+                      >
+                        <span
+                          style={{
+                            color: '#fff',
+                            fontSize: 11,
+                            fontWeight: selected ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                            lineHeight: 1.2,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {lutRec.title}
+                        </span>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除 ${lutRec.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteCustomLut(lutRec);
+                      }}
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        right: 4,
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: 'rgba(0,0,0,0.62)',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 0,
+                        zIndex: 2,
+                      }}
+                    >
+                      <SymbolIcon name="close" size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+
+              {/* Native `+ 导入 LUT` card */}
+              <button
+                type="button"
+                data-testid="camera-import-lut"
+                onClick={() => importLutInputRef.current?.click()}
+                style={{
+                  width: 80,
+                  height: 80,
+                  flexShrink: 0,
+                  borderRadius: 12,
+                  border: '1.5px dashed color-mix(in srgb, var(--md-sys-color-primary) 55%, var(--md-sys-color-outline))',
+                  background: 'var(--md-sys-color-surface-container-high)',
+                  color: 'var(--md-sys-color-on-surface)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 4,
+                  padding: 6,
+                }}
+              >
+                <SymbolIcon name="add" size={22} style={{ color: 'var(--md-sys-color-primary)' }} />
+                <span style={{ fontSize: 11, fontWeight: 'var(--kigtts-weight-medium)', lineHeight: 1.15 }}>
+                  {t('camera.import_lut', undefined, '导入 LUT')}
+                </span>
+              </button>
+            </>
+          );
+
+          const renderEffectTiles = () => (
+            <>
+              {PHOTO_EFFECTS.map((ef) => {
+                const label = t(ef.i18nKey, undefined, ef.fallbackLabel);
+                const amount = ef.id === 'NONE' ? 0 : getPhotoEffectAmount(effects, ef.id);
+                const isOn = ef.id === 'NONE' ? !anyEffectActive : amount > 0.001;
+                const isFocused =
+                  ef.id === 'NONE'
+                    ? !anyEffectActive
+                    : selectedEffect === ef.id && amount > 0.001;
+                return (
+                  <button
+                    key={ef.id}
+                    type="button"
+                    data-testid={`camera-effect-${ef.id}`}
+                    data-active={isOn ? 'true' : 'false'}
+                    data-focused={isFocused ? 'true' : 'false'}
+                    onClick={() => handleSelectEffectTile(ef.id)}
+                    style={{
+                      position: 'relative',
+                      width: 80,
+                      height: 80,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      border: isFocused
+                        ? '3px solid var(--md-sys-color-primary)'
+                        : isOn
+                        ? '2px solid color-mix(in srgb, var(--md-sys-color-primary) 65%, white)'
+                        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                      padding: 0,
+                    }}
+                  >
+                    <img
+                      src={lookThumbs.effects[ef.id]}
+                      alt={label}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    {ef.id !== 'NONE' && amount > 0.001 && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 5,
+                          right: 5,
+                          padding: '1px 5px',
+                          borderRadius: 999,
+                          background: isFocused
+                            ? 'var(--md-sys-color-primary)'
+                            : 'rgba(0,0,0,0.68)',
+                          color: isFocused ? 'var(--md-sys-color-on-primary)' : '#fff',
+                          fontSize: 10,
+                          fontWeight: 'var(--kigtts-weight-bold)',
+                          lineHeight: 1.35,
+                        }}
+                      >
+                        {Math.round(amount * 100)}%
+                      </span>
+                    )}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        padding: '3px 7px 5px',
+                        background: 'rgba(0,0,0,0.68)',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#fff',
+                          fontSize: 11.5,
+                          fontWeight: isOn ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {ef.id !== 'NONE' && isOn ? `• ${label}` : label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </>
+          );
+
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              data-testid="camera-filters"
+              style={
+                vertical
+                  ? {
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: 144,
+                      background: 'var(--md-sys-color-surface-container)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      padding: 8,
+                      display: 'flex',
+                      flexDirection: 'row',
+                      gap: 8,
+                      zIndex: 12,
                     }
-                  />
+                  : {
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      background: 'var(--md-sys-color-surface-container)',
+                      color: 'var(--md-sys-color-on-surface)',
+                      padding: '8px 10px 10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      zIndex: 12,
+                    }
+              }
+            >
+              {vertical ? (
+                <>
+                  <div
+                    style={{
+                      width: 40,
+                      height: '100%',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="plain-icon-btn"
+                      style={{ width: 38, height: 38 }}
+                      title="收起滤镜"
+                      onClick={() => setFiltersOpen(false)}
+                    >
+                      <SymbolIcon name="chevron_right" size={22} />
+                    </button>
 
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <button
-                      type="button"
-                      title="滤镜"
-                      onClick={() => setFilterTab('FILTERS')}
-                      style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: '16px 16px 6px 6px',
-                        background:
-                          filterTab === 'FILTERS'
-                            ? 'var(--md-sys-color-primary)'
-                            : 'var(--md-sys-color-surface-container-highest)',
-                        color:
-                          filterTab === 'FILTERS'
-                            ? 'var(--md-sys-color-on-primary)'
-                            : 'var(--md-sys-color-on-surface)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <SymbolIcon name="photo_filter" size={17} />
-                    </button>
-                    <button
-                      type="button"
-                      title="特效"
-                      onClick={() => setFilterTab('EFFECTS')}
-                      style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: '6px 6px 16px 16px',
-                        background:
-                          filterTab === 'EFFECTS'
-                            ? 'var(--md-sys-color-primary)'
-                            : 'var(--md-sys-color-surface-container-highest)',
-                        color:
-                          filterTab === 'EFFECTS'
-                            ? 'var(--md-sys-color-on-primary)'
-                            : 'var(--md-sys-color-on-surface)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <SymbolIcon name="auto_awesome" size={17} />
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    width: 80,
-                    height: '100%',
-                    overflowY: 'auto',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    scrollbarWidth: 'none',
-                  }}
-                >
-                  {filterTab === 'FILTERS'
-                    ? PHOTO_FILTERS.map((f) => {
-                        const selected = filter === f.id;
-                        return (
-                          <button
-                            key={f.id}
-                            type="button"
-                            onClick={() => setFilter(f.id)}
-                            style={{
-                              position: 'relative',
-                              width: 80,
-                              height: 80,
-                              flexShrink: 0,
-                              borderRadius: 12,
-                              overflow: 'hidden',
-                              border: selected
-                                ? '3px solid var(--md-sys-color-primary)'
-                                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                              padding: 0,
-                            }}
-                          >
-                            <img
-                              src={lookThumbs.filters[f.id]}
-                              alt={f.fallbackName}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
-                            <div
-                              style={{
-                                position: 'absolute',
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                height: 34,
-                                background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
-                                display: 'flex',
-                                alignItems: 'flex-end',
-                                padding: '0 7px 5px',
-                              }}
-                            >
-                              <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
-                                {f.fallbackName}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })
-                    : PHOTO_EFFECTS.map((ef) => {
-                        const selected = effect === ef.id;
-                        return (
-                          <button
-                            key={ef.id}
-                            type="button"
-                            onClick={() => setEffect(ef.id)}
-                            style={{
-                              position: 'relative',
-                              width: 80,
-                              height: 80,
-                              flexShrink: 0,
-                              borderRadius: 12,
-                              overflow: 'hidden',
-                              border: selected
-                                ? '3px solid var(--md-sys-color-primary)'
-                                : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                              padding: 0,
-                            }}
-                          >
-                            <img
-                              src={lookThumbs.effects[ef.id]}
-                              alt={ef.label}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                            />
-                            <div
-                              style={{
-                                position: 'absolute',
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                padding: '3px 7px 5px',
-                                background: 'rgba(0,0,0,0.68)',
-                                textAlign: 'left',
-                              }}
-                            >
-                              <span style={{ color: '#fff', fontSize: 11.5 }}>
-                                {selected && ef.id !== 'NONE' ? `• ${ef.label}` : ef.label}
-                              </span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                </div>
-              </>
-            ) : (
-              <>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 40 }}>
-                  <div style={{ display: 'inline-flex', gap: 3 }}>
-                    <button
-                      type="button"
-                      title="滤镜"
-                      onClick={() => setFilterTab('FILTERS')}
-                      style={{
-                        width: 34,
-                        height: 32,
-                        borderRadius: '16px 6px 6px 16px',
-                        background:
-                          filterTab === 'FILTERS'
-                            ? 'var(--md-sys-color-primary)'
-                            : 'var(--md-sys-color-surface-container-highest)',
-                        color:
-                          filterTab === 'FILTERS'
-                            ? 'var(--md-sys-color-on-primary)'
-                            : 'var(--md-sys-color-on-surface)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <SymbolIcon name="photo_filter" size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      title="特效"
-                      onClick={() => setFilterTab('EFFECTS')}
-                      style={{
-                        width: 34,
-                        height: 32,
-                        borderRadius: '6px 16px 16px 6px',
-                        background:
-                          filterTab === 'EFFECTS'
-                            ? 'var(--md-sys-color-primary)'
-                            : 'var(--md-sys-color-surface-container-highest)',
-                        color:
-                          filterTab === 'EFFECTS'
-                            ? 'var(--md-sys-color-on-primary)'
-                            : 'var(--md-sys-color-on-surface)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <SymbolIcon name="auto_awesome" size={18} />
-                    </button>
-                  </div>
-
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <DetentSlider
+                    <VerticalStrengthSlider
                       min={0}
                       max={1}
                       step={0.05}
-                      defaultValue={filterTab === 'FILTERS' ? 1 : 0.6}
-                      value={filterTab === 'FILTERS' ? filterStrength : effectStrength}
+                      disabled={sliderDisabled}
+                      value={sliderValue}
                       onChange={(v) =>
-                        filterTab === 'FILTERS' ? setFilterStrength(v) : setEffectStrength(v)
+                        filterTab === 'FILTERS'
+                          ? handleFilterStrengthChange(v)
+                          : handleEffectStrengthChange(v)
                       }
                     />
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      <button
+                        type="button"
+                        data-testid="camera-tab-filters"
+                        title={t('camera.filters', undefined, '滤镜')}
+                        onClick={() => setFilterTab('FILTERS')}
+                        style={{
+                          position: 'relative',
+                          width: 32,
+                          height: 32,
+                          borderRadius: '16px 16px 6px 6px',
+                          background:
+                            filterTab === 'FILTERS'
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-surface-container-highest)',
+                          color:
+                            filterTab === 'FILTERS'
+                              ? 'var(--md-sys-color-on-primary)'
+                              : 'var(--md-sys-color-on-surface)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <SymbolIcon name="photo_filter" size={17} />
+                        {filter !== 'ORIGINAL' && filterTab !== 'FILTERS' && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 3,
+                              right: 3,
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: 'var(--md-sys-color-primary)',
+                            }}
+                          />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="camera-tab-effects"
+                        title={t('camera.effects', undefined, '特效')}
+                        onClick={() => setFilterTab('EFFECTS')}
+                        style={{
+                          position: 'relative',
+                          width: 32,
+                          height: 32,
+                          borderRadius: '6px 6px 16px 16px',
+                          background:
+                            filterTab === 'EFFECTS'
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-surface-container-highest)',
+                          color:
+                            filterTab === 'EFFECTS'
+                              ? 'var(--md-sys-color-on-primary)'
+                              : 'var(--md-sys-color-on-surface)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <SymbolIcon name="auto_awesome" size={17} />
+                        {activeEffectCount > 0 && (
+                          <span
+                            data-testid="camera-effects-badge"
+                            style={{
+                              position: 'absolute',
+                              top: -3,
+                              right: -4,
+                              minWidth: 15,
+                              height: 15,
+                              padding: '0 3px',
+                              borderRadius: 999,
+                              background:
+                                filterTab === 'EFFECTS'
+                                  ? 'var(--md-sys-color-tertiary)'
+                                  : 'var(--md-sys-color-primary)',
+                              color:
+                                filterTab === 'EFFECTS'
+                                  ? 'var(--md-sys-color-on-tertiary)'
+                                  : 'var(--md-sys-color-on-primary)',
+                              fontSize: 9.5,
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {activeEffectCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="plain-icon-btn"
-                    style={{ width: 38, height: 38 }}
-                    title="收起滤镜"
-                    onClick={() => setFiltersOpen(false)}
+                  <div
+                    style={{
+                      width: 80,
+                      height: '100%',
+                      overflowY: 'auto',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      scrollbarWidth: 'none',
+                    }}
                   >
-                    <SymbolIcon name="expand_more" size={22} />
-                  </button>
-                </div>
+                    {filterTab === 'FILTERS' ? renderFilterTiles() : renderEffectTiles()}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, height: 40 }}>
+                    <div style={{ display: 'inline-flex', gap: 3 }}>
+                      <button
+                        type="button"
+                        data-testid="camera-tab-filters"
+                        title={t('camera.filters', undefined, '滤镜')}
+                        onClick={() => setFilterTab('FILTERS')}
+                        style={{
+                          position: 'relative',
+                          width: 34,
+                          height: 32,
+                          borderRadius: '16px 6px 6px 16px',
+                          background:
+                            filterTab === 'FILTERS'
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-surface-container-highest)',
+                          color:
+                            filterTab === 'FILTERS'
+                              ? 'var(--md-sys-color-on-primary)'
+                              : 'var(--md-sys-color-on-surface)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <SymbolIcon name="photo_filter" size={18} />
+                        {filter !== 'ORIGINAL' && filterTab !== 'FILTERS' && (
+                          <span
+                            style={{
+                              position: 'absolute',
+                              top: 4,
+                              right: 4,
+                              width: 6,
+                              height: 6,
+                              borderRadius: '50%',
+                              background: 'var(--md-sys-color-primary)',
+                            }}
+                          />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="camera-tab-effects"
+                        title={t('camera.effects', undefined, '特效')}
+                        onClick={() => setFilterTab('EFFECTS')}
+                        style={{
+                          position: 'relative',
+                          width: 34,
+                          height: 32,
+                          borderRadius: '6px 16px 16px 6px',
+                          background:
+                            filterTab === 'EFFECTS'
+                              ? 'var(--md-sys-color-primary)'
+                              : 'var(--md-sys-color-surface-container-highest)',
+                          color:
+                            filterTab === 'EFFECTS'
+                              ? 'var(--md-sys-color-on-primary)'
+                              : 'var(--md-sys-color-on-surface)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <SymbolIcon name="auto_awesome" size={18} />
+                        {activeEffectCount > 0 && (
+                          <span
+                            data-testid="camera-effects-badge"
+                            style={{
+                              position: 'absolute',
+                              top: -4,
+                              right: -4,
+                              minWidth: 16,
+                              height: 16,
+                              padding: '0 4px',
+                              borderRadius: 999,
+                              background:
+                                filterTab === 'EFFECTS'
+                                  ? 'var(--md-sys-color-tertiary)'
+                                  : 'var(--md-sys-color-primary)',
+                              color:
+                                filterTab === 'EFFECTS'
+                                  ? 'var(--md-sys-color-on-tertiary)'
+                                  : 'var(--md-sys-color-on-primary)',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            {activeEffectCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
 
-                {filterTab === 'FILTERS' ? (
-                  <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-                    {PHOTO_FILTERS.map((f) => {
-                      const selected = filter === f.id;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          onClick={() => setFilter(f.id)}
-                          style={{
-                            position: 'relative',
-                            width: 80,
-                            height: 80,
-                            flexShrink: 0,
-                            borderRadius: 12,
-                            overflow: 'hidden',
-                            border: selected
-                              ? '3px solid var(--md-sys-color-primary)'
-                              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                            padding: 0,
-                          }}
-                        >
-                          <img
-                            src={lookThumbs.filters[f.id]}
-                            alt={f.fallbackName}
-                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                          />
-                          <div
-                            style={{
-                              position: 'absolute',
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              height: 34,
-                              background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
-                              display: 'flex',
-                              alignItems: 'flex-end',
-                              padding: '0 7px 5px',
-                            }}
-                          >
-                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)', lineHeight: 1.2 }}>
-                              {f.fallbackName}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+                    <div
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        opacity: sliderDisabled ? 0.45 : 1,
+                        pointerEvents: sliderDisabled ? 'none' : 'auto',
+                      }}
+                    >
+                      <DetentSlider
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        defaultValue={filterTab === 'FILTERS' ? 1 : 0.6}
+                        value={sliderValue}
+                        ariaLabel={
+                          filterTab === 'FILTERS'
+                            ? `${activeFilterLabel}强度`
+                            : `${activeEffectLabel || '特效'}强度`
+                        }
+                        onChange={(v) =>
+                          filterTab === 'FILTERS'
+                            ? handleFilterStrengthChange(v)
+                            : handleEffectStrengthChange(v)
+                        }
+                      />
+                      <span
+                        data-testid="camera-look-strength-label"
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 'var(--kigtts-weight-semibold)',
+                          color: 'var(--md-sys-color-on-surface-variant)',
+                          whiteSpace: 'nowrap',
+                          minWidth: 34,
+                          textAlign: 'right',
+                        }}
+                      >
+                        {sliderDisabled ? '—' : `${Math.round(sliderValue * 100)}%`}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="plain-icon-btn"
+                      style={{ width: 38, height: 38 }}
+                      title="收起滤镜"
+                      onClick={() => setFiltersOpen(false)}
+                    >
+                      <SymbolIcon name="expand_more" size={22} />
+                    </button>
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-                    {PHOTO_EFFECTS.map((ef) => {
-                      const selected = effect === ef.id;
-                      return (
-                        <button
-                          key={ef.id}
-                          type="button"
-                          onClick={() => setEffect(ef.id)}
-                          style={{
-                            position: 'relative',
-                            width: 80,
-                            height: 80,
-                            flexShrink: 0,
-                            borderRadius: 12,
-                            overflow: 'hidden',
-                            border: selected
-                              ? '3px solid var(--md-sys-color-primary)'
-                              : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
-                            padding: 0,
-                          }}
-                        >
-                          <img
-                            src={lookThumbs.effects[ef.id]}
-                            alt={ef.label}
-                            style={{
-                              width: '100%',
-                              height: '100%',
-                              objectFit: 'cover',
-                              display: 'block',
-                            }}
-                          />
-                          <div
-                            style={{
-                              position: 'absolute',
-                              left: 0,
-                              right: 0,
-                              bottom: 0,
-                              padding: '3px 7px 5px',
-                              background: 'rgba(0,0,0,0.68)',
-                              textAlign: 'left',
-                            }}
-                          >
-                            <span style={{ color: '#fff', fontSize: 11.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
-                              {selected && ef.id !== 'NONE' ? `• ${ef.label}` : ef.label}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+
+                  <div
+                    data-testid={
+                      filterTab === 'FILTERS' ? 'camera-filter-strip' : 'camera-effect-strip'
+                    }
+                    style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2, scrollbarWidth: 'none' }}
+                  >
+                    {filterTab === 'FILTERS' ? renderFilterTiles() : renderEffectTiles()}
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
+                </>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* 2. Floating Top-Left Back Button (`CameraCornerToolbar.kt`) */}
@@ -2635,8 +3259,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         {mode !== 'SCAN' && (
           <button
             type="button"
-            className={`cam-capsule-btn ${filtersOpen || filter !== 'ORIGINAL' || effect !== 'NONE' ? 'is-active' : ''}`}
-            title="滤镜"
+            className={`cam-capsule-btn ${filtersOpen || filter !== 'ORIGINAL' || anyEffectActive ? 'is-active' : ''}`}
+            title={t('camera.filters', undefined, '滤镜')}
             data-testid="camera-filter-toggle"
             onClick={() => {
               setActiveParam(null);

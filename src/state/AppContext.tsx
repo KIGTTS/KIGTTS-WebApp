@@ -4,6 +4,7 @@ import type {
   CameraSettings,
   CategoryItem,
   CustomFontRecord,
+  CustomLutRecord,
   Destination,
   FeedbackSettings,
   LedSettings,
@@ -120,6 +121,14 @@ export const DEFAULT_CAMERA: CameraSettings = {
   aspect: '3:4',
   watermark: 'NONE',
   defaultFilter: 'ORIGINAL',
+  filterStrength: 1,
+  customLutId: null,
+  effects: {
+    vignette: 0,
+    grain: 0,
+    aberration: 0,
+    bloom: 0,
+  },
   timerSeconds: 0,
   preferSystemCamera: false,
   cameraChoicePrompted: false,
@@ -160,6 +169,7 @@ export interface PersistedState {
   sketchGallery: SketchArtwork[];
   albumPhotos: AlbumPhoto[];
   customFonts: CustomFontRecord[];
+  customLuts: CustomLutRecord[];
 }
 
 function loadPersisted(): PersistedState {
@@ -189,6 +199,7 @@ function loadPersisted(): PersistedState {
     sketchGallery: [],
     albumPhotos: [],
     customFonts: [],
+    customLuts: [],
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -229,7 +240,15 @@ function loadPersisted(): PersistedState {
           ...(parsed.quickActions?.gestureBindings ?? {}),
         },
       },
-      camera: { ...DEFAULT_CAMERA, ...(parsed.camera ?? {}) },
+      camera: {
+        ...DEFAULT_CAMERA,
+        ...(parsed.camera ?? {}),
+        effects: {
+          ...DEFAULT_CAMERA.effects!,
+          ...(parsed.camera?.effects ?? {}),
+        },
+      },
+      customLuts: Array.isArray(parsed.customLuts) ? parsed.customLuts : [],
     };
   } catch {
     return fallback;

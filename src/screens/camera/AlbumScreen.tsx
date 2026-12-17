@@ -3,8 +3,9 @@ import { useApp, getMediaObjectUrl, saveMediaBlob } from '../../state/AppContext
 import { useI18n } from '../../i18n/i18n';
 import type {
   AlbumPhoto,
+  CustomLutRecord,
+  PhotoEffectLevels,
   PhotoFilterId,
-  WatermarkStyle,
 } from '../../types/app';
 import {
   applyColorMatrixToCanvas,
@@ -15,11 +16,165 @@ import {
 import { DetentSlider, ModalDialog, PageScaffold, SegmentedChoice } from '../../components/M3Controls';
 import { drawLogoWordmarkOnCanvas, LogoWordmark, SymbolIcon } from '../../components/BrandMark';
 import { WatermarkPickerContent } from '../../components/WatermarkPickerContent';
-import { useCameraLookThumbnails } from '../../utils/cameraLookThumbnails';
+import {
+  useCameraLookThumbnails,
+  useCustomLutLibrary,
+  type LoadedCustomLut,
+} from '../../utils/cameraLookThumbnails';
+import type { CubeLut } from '../../utils/cubeLut';
+import { renderSourceWithWebGlLookToContext } from '../../utils/cameraWebglLook';
+import {
+  applyPhotoEffectsStackToCanvas,
+  countActivePhotoEffects,
+  DEFAULT_PHOTO_EFFECTS,
+  getPhotoEffectAmount,
+  hasActivePhotoEffects,
+  normalizePhotoEffects,
+  setPhotoEffectAmount,
+  type ActivePhotoEffectId,
+  type PhotoEffectId,
+} from '../../utils/photoEffects';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 
-type EditorTab = 'FRAME' | 'FILTER' | 'CAPTION';
+type EditorTab = 'FRAME' | 'FILTER' | 'EFFECTS' | 'CAPTION';
+
+const ALBUM_EFFECTS: { id: PhotoEffectId; i18nKey: string; fallbackLabel: string }[] = [
+  { id: 'NONE', i18nKey: 'camera.effect.none', fallbackLabel: '无特效' },
+  { id: 'VIGNETTE', i18nKey: 'camera.effect.vignette', fallbackLabel: '暗角' },
+  { id: 'GRAIN', i18nKey: 'camera.effect.grain', fallbackLabel: '噪点' },
+  { id: 'ABERRATION', i18nKey: 'camera.effect.aberration', fallbackLabel: '边缘色散' },
+  { id: 'BLOOM', i18nKey: 'camera.effect.bloom', fallbackLabel: '辉光' },
+];
+const ALBUM_ACTIVE_EFFECT_ORDER: readonly ActivePhotoEffectId[] = ['VIGNETTE', 'GRAIN', 'ABERRATION', 'BLOOM'];
+
+function effectsEqual(a?: Partial<PhotoEffectLevels>, b?: Partial<PhotoEffectLevels>): boolean {
+  const na = normalizePhotoEffects(a);
+  const nb = normalizePhotoEffects(b);
+  return (
+    Math.abs(na.vignette - nb.vignette) < 0.005 &&
+    Math.abs(na.grain - nb.grain) < 0.005 &&
+    Math.abs(na.aberration - nb.aberration) < 0.005 &&
+    Math.abs(na.bloom - nb.bloom) < 0.005
+  );
+}
+
+/** GPU-accelerated photo renderer for Album Preview & Editor (supports all 13 filters, 3D LUTs, and stacked effects). */
+const LookRenderedImage: React.FC<{
+  src: string;
+  filter: PhotoFilterId;
+  filterStrength: number;
+  customLut: CubeLut | null;
+  effects?: Partial<PhotoEffectLevels>;
+  objectFit: 'cover' | 'contain';
+  maxHeight?: string;
+}> = ({ src, filter, filterStrength, customLut, effects, objectFit, maxHeight }) => {
+  const eff = normalizePhotoEffects(effects);
+  const needsPipeline =
+    (filter !== 'ORIGINAL' && filterStrength > 0.001) || hasActivePhotoEffects(eff);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [imgLoadedTick, setImgLoadedTick] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      if (!alive) return;
+      imgRef.current = img;
+      setImgLoadedTick((n) => n + 1);
+    };
+    img.src = src;
+    return () => {
+      alive = false;
+    };
+  }, [src]);
+
+  useEffect(() => {
+    if (!needsPipeline) return;
+    const img = imgRef.current;
+    const canvas = canvasRef.current;
+    if (!img || !canvas || img.naturalWidth === 0 || img.naturalHeight === 0) return;
+
+    const maxEdge = 960;
+    const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+    const outW = Math.max(1, Math.round(img.naturalWidth * scale));
+    const outH = Math.max(1, Math.round(img.naturalHeight * scale));
+    if (canvas.width !== outW || canvas.height !== outH) {
+      canvas.width = outW;
+      canvas.height = outH;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const rendered = renderSourceWithWebGlLookToContext(
+      img,
+      img.naturalWidth,
+      img.naturalHeight,
+      ctx,
+      outW,
+      outH,
+      {
+        filter,
+        filterStrength,
+        customLut,
+        effects: eff,
+      },
+    );
+    if (!rendered) {
+      ctx.clearRect(0, 0, outW, outH);
+      ctx.drawImage(img, 0, 0, outW, outH);
+      if (hasActivePhotoEffects(eff)) {
+        applyPhotoEffectsStackToCanvas(ctx, outW, outH, eff);
+      }
+      if (filter !== 'ORIGINAL' && filterStrength > 0.001) {
+        applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength, customLut);
+      }
+    }
+  }, [
+    needsPipeline,
+    imgLoadedTick,
+    filter,
+    filterStrength,
+    customLut,
+    eff.vignette,
+    eff.grain,
+    eff.aberration,
+    eff.bloom,
+  ]);
+
+  if (!needsPipeline) {
+    return (
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        style={{
+          display: 'block',
+          width: '100%',
+          height: objectFit === 'cover' ? '100%' : undefined,
+          maxHeight,
+          objectFit,
+        }}
+      />
+    );
+  }
+
+  return (
+    <canvas
+      ref={canvasRef}
+      data-testid="album-look-canvas"
+      style={{
+        display: 'block',
+        width: '100%',
+        height: objectFit === 'cover' ? '100%' : 'auto',
+        maxHeight,
+        objectFit,
+      }}
+    />
+  );
+};
 
 function formatPhotoTimestamp(ts: number): string {
   const d = new Date(ts);
@@ -45,13 +200,16 @@ function formatCheckInTime(ts: number): { time: string; date: string } {
 const RenderedPhotoCard: React.FC<{
   photo: AlbumPhoto;
   src?: string;
+  customLutMap: Record<string, LoadedCustomLut>;
   maxHeight: string;
   immersive?: boolean;
-}> = ({ photo, src, maxHeight, immersive = false }) => {
-  const filterDef = PHOTO_FILTERS.find((f) => f.id === photo.filter) ?? PHOTO_FILTERS[0];
+}> = ({ photo, src, customLutMap, maxHeight, immersive = false }) => {
   const frameDef = POLAROID_FRAMES.find((f) => f.id === photo.polaroidFrame) ?? POLAROID_FRAMES[0];
   const strength = Math.max(0, Math.min(1, photo.filterStrength ?? 1));
-  const showFilter = photo.filter !== 'ORIGINAL' && strength > 0.01 && filterDef.cssPreview !== 'none';
+  const customLut =
+    photo.filter === 'CUSTOM' && photo.customLutId
+      ? customLutMap[photo.customLutId]?.lut ?? null
+      : null;
   const { time, date } = formatCheckInTime(photo.createdAt);
 
   if (photo.kind === 'VIDEO') {
@@ -100,32 +258,14 @@ const RenderedPhotoCard: React.FC<{
           }}
         >
           {src && (
-            <>
-              <img
-                src={src}
-                alt=""
-                draggable={false}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-              />
-              {showFilter && (
-                <img
-                  src={src}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    filter: filterDef.cssPreview,
-                    opacity: strength,
-                    pointerEvents: 'none',
-                  }}
-                />
-              )}
-            </>
+            <LookRenderedImage
+              src={src}
+              filter={photo.filter}
+              filterStrength={strength}
+              customLut={customLut}
+              effects={photo.effects}
+              objectFit="cover"
+            />
           )}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
@@ -158,37 +298,15 @@ const RenderedPhotoCard: React.FC<{
     >
       <div style={{ position: 'relative' }}>
         {src && (
-          <>
-            <img
-              src={src}
-              alt=""
-              draggable={false}
-              style={{
-                display: 'block',
-                width: '100%',
-                maxHeight,
-                objectFit: 'contain',
-              }}
-            />
-            {showFilter && (
-              <img
-                src={src}
-                alt=""
-                aria-hidden="true"
-                draggable={false}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  filter: filterDef.cssPreview,
-                  opacity: strength,
-                  pointerEvents: 'none',
-                }}
-              />
-            )}
-          </>
+          <LookRenderedImage
+            src={src}
+            filter={photo.filter}
+            filterStrength={strength}
+            customLut={customLut}
+            effects={photo.effects}
+            objectFit="contain"
+            maxHeight={maxHeight}
+          />
         )}
 
         {/* Check-in Overlay Watermark: bottom-left time/date/caption + bottom-right clean KIGTTS LogoWordmark */}
@@ -283,6 +401,7 @@ const AlbumPreviewOverlay: React.FC<{
   photos: AlbumPhoto[];
   currentId: string;
   urls: Record<string, string>;
+  customLutMap: Record<string, LoadedCustomLut>;
   onSelectId: (id: string) => void;
   onClose: () => void;
   onOpenEditor: (photo: AlbumPhoto) => void;
@@ -293,6 +412,7 @@ const AlbumPreviewOverlay: React.FC<{
   photos,
   currentId,
   urls,
+  customLutMap,
   onSelectId,
   onClose,
   onOpenEditor,
@@ -496,7 +616,13 @@ const AlbumPreviewOverlay: React.FC<{
             maxHeight: '100%',
           }}
         >
-          <RenderedPhotoCard photo={photo} src={urls[photo.id]} maxHeight="68dvh" immersive />
+          <RenderedPhotoCard
+            photo={photo}
+            src={urls[photo.id]}
+            customLutMap={customLutMap}
+            maxHeight="68dvh"
+            immersive
+          />
         </div>
 
         {/* Side Prev / Next navigation arrows when browsing multiple photos */}
@@ -634,17 +760,36 @@ const AlbumPreviewOverlay: React.FC<{
 const AlbumPhotoEditor: React.FC<{
   photo: AlbumPhoto;
   src?: string;
+  customLuts: CustomLutRecord[];
+  customLutMap: Record<string, LoadedCustomLut>;
   onCancel: () => void;
   onSave: (patch: Partial<AlbumPhoto>) => void;
   onExportDraft: (draft: AlbumPhoto) => void;
-}> = ({ photo, src, onCancel, onSave, onExportDraft }) => {
-  const [draft, setDraft] = useState<AlbumPhoto>(() => ({ ...photo, stickers: [] }));
+}> = ({ photo, src, customLuts, customLutMap, onCancel, onSave, onExportDraft }) => {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState<AlbumPhoto>(() => ({
+    ...photo,
+    effects: normalizePhotoEffects(photo.effects),
+    stickers: [],
+  }));
   const [tab, setTab] = useState<EditorTab>('FRAME');
+  const [selectedEffect, setSelectedEffect] = useState<PhotoEffectId>(() => {
+    const initial = normalizePhotoEffects(photo.effects);
+    return ALBUM_ACTIVE_EFFECT_ORDER.find((id) => getPhotoEffectAmount(initial, id) > 0.001) ?? 'NONE';
+  });
   const lookThumbs = useCameraLookThumbnails();
 
   useEffect(() => {
-    setDraft({ ...photo, stickers: [] });
+    const norm = normalizePhotoEffects(photo.effects);
+    setDraft({ ...photo, effects: norm, stickers: [] });
+    setSelectedEffect(
+      ALBUM_ACTIVE_EFFECT_ORDER.find((id) => getPhotoEffectAmount(norm, id) > 0.001) ?? 'NONE',
+    );
   }, [photo.id]);
+
+  const draftEffects = useMemo(() => normalizePhotoEffects(draft.effects), [draft.effects]);
+  const anyEffectActive = hasActivePhotoEffects(draftEffects);
+  const activeEffectCount = countActivePhotoEffects(draftEffects);
 
   const isDirty = useMemo(
     () =>
@@ -653,11 +798,34 @@ const AlbumPhotoEditor: React.FC<{
       draft.polaroidFrame !== photo.polaroidFrame ||
       draft.watermark !== photo.watermark ||
       draft.filter !== photo.filter ||
+      (draft.customLutId ?? null) !== (photo.customLutId ?? null) ||
+      !effectsEqual(draft.effects, photo.effects) ||
       Math.abs((draft.filterStrength ?? 1) - (photo.filterStrength ?? 1)) > 0.01,
     [draft, photo],
   );
 
   const patchDraft = (patch: Partial<AlbumPhoto>) => setDraft((prev) => ({ ...prev, ...patch }));
+
+  const handleSelectEffectTile = (id: PhotoEffectId) => {
+    if (id === 'NONE') {
+      patchDraft({ effects: { ...DEFAULT_PHOTO_EFFECTS } });
+      setSelectedEffect('NONE');
+      return;
+    }
+    const amt = getPhotoEffectAmount(draftEffects, id);
+    if (amt <= 0.001) {
+      patchDraft({ effects: setPhotoEffectAmount(draftEffects, id, 0.6) });
+      setSelectedEffect(id);
+    } else if (selectedEffect !== id) {
+      setSelectedEffect(id);
+    } else {
+      const next = setPhotoEffectAmount(draftEffects, id, 0);
+      patchDraft({ effects: next });
+      setSelectedEffect(
+        ALBUM_ACTIVE_EFFECT_ORDER.find((k) => getPhotoEffectAmount(next, k) > 0.001) ?? 'NONE',
+      );
+    }
+  };
 
   const handleSave = () => {
     onSave({
@@ -667,6 +835,8 @@ const AlbumPhotoEditor: React.FC<{
       watermark: draft.watermark,
       filter: draft.filter,
       filterStrength: draft.filterStrength,
+      customLutId: draft.customLutId ?? null,
+      effects: draftEffects,
       stickers: [],
     });
   };
@@ -683,7 +853,9 @@ const AlbumPhotoEditor: React.FC<{
               type="button"
               className="plain-icon-btn"
               title="还原修改"
-              onClick={() => setDraft({ ...photo, stickers: [] })}
+              onClick={() =>
+                setDraft({ ...photo, effects: normalizePhotoEffects(photo.effects), stickers: [] })
+              }
             >
               <SymbolIcon name="restart_alt" size={21} />
             </button>
@@ -721,7 +893,12 @@ const AlbumPhotoEditor: React.FC<{
             background: 'var(--md-sys-color-surface-container-low)',
           }}
         >
-          <RenderedPhotoCard photo={draft} src={src} maxHeight="40dvh" />
+          <RenderedPhotoCard
+            photo={draft}
+            src={src}
+            customLutMap={customLutMap}
+            maxHeight="40dvh"
+          />
         </div>
 
         {/* Editor Section Tabs */}
@@ -730,8 +907,15 @@ const AlbumPhotoEditor: React.FC<{
           onChange={setTab}
           options={[
             { value: 'FRAME', label: '边框水印' },
-            { value: 'FILTER', label: '滤镜' },
-            { value: 'CAPTION', label: '文字备注' },
+            { value: 'FILTER', label: t('camera.filters', undefined, '滤镜') },
+            {
+              value: 'EFFECTS',
+              label:
+                activeEffectCount > 0
+                  ? `${t('camera.effects', undefined, '特效')} (${activeEffectCount})`
+                  : t('camera.effects', undefined, '特效'),
+            },
+            { value: 'CAPTION', label: '备注' },
           ]}
         />
 
@@ -753,11 +937,12 @@ const AlbumPhotoEditor: React.FC<{
             <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
               {PHOTO_FILTERS.map((f) => {
                 const active = draft.filter === f.id;
+                const label = t(f.i18nKey, undefined, f.fallbackName);
                 return (
                   <button
                     key={f.id}
                     type="button"
-                    onClick={() => patchDraft({ filter: f.id as PhotoFilterId })}
+                    onClick={() => patchDraft({ filter: f.id as PhotoFilterId, customLutId: null })}
                     style={{
                       position: 'relative',
                       width: 78,
@@ -773,7 +958,7 @@ const AlbumPhotoEditor: React.FC<{
                   >
                     <img
                       src={lookThumbs.filters[f.id]}
-                      alt={f.fallbackName}
+                      alt={label}
                       style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                     />
                     <div
@@ -797,7 +982,64 @@ const AlbumPhotoEditor: React.FC<{
                           lineHeight: 1.2,
                         }}
                       >
-                        {f.fallbackName}
+                        {label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {customLuts.map((lutRec) => {
+                const active = draft.filter === 'CUSTOM' && draft.customLutId === lutRec.id;
+                const loaded = customLutMap[lutRec.id];
+                return (
+                  <button
+                    key={lutRec.id}
+                    type="button"
+                    onClick={() => patchDraft({ filter: 'CUSTOM', customLutId: lutRec.id })}
+                    style={{
+                      position: 'relative',
+                      width: 78,
+                      height: 78,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      padding: 0,
+                      border: active
+                        ? '3px solid var(--md-sys-color-primary)'
+                        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                    }}
+                  >
+                    <img
+                      src={loaded?.thumbnailUrl ?? lookThumbs.referenceUrl}
+                      alt={lutRec.title}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 32,
+                        background: 'linear-gradient(180deg, transparent, rgba(0,0,0,0.78))',
+                        display: 'flex',
+                        alignItems: 'flex-end',
+                        padding: '0 6px 5px',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#fff',
+                          fontSize: 11,
+                          fontWeight: active ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                          lineHeight: 1.2,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {lutRec.title}
                       </span>
                     </div>
                   </button>
@@ -808,7 +1050,7 @@ const AlbumPhotoEditor: React.FC<{
             {draft.filter !== 'ORIGINAL' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <span style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)', minWidth: 56 }}>
-                  滤镜强度
+                  {t('camera.filter_strength', undefined, '滤镜强度')}
                 </span>
                 <DetentSlider
                   min={0}
@@ -821,6 +1063,114 @@ const AlbumPhotoEditor: React.FC<{
                 />
                 <span style={{ fontSize: 12.5, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 38, textAlign: 'right' }}>
                   {Math.round((draft.filterStrength ?? 1) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'EFFECTS' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4, scrollbarWidth: 'none' }}>
+              {ALBUM_EFFECTS.map((ef) => {
+                const label = t(ef.i18nKey, undefined, ef.fallbackLabel);
+                const amount = ef.id === 'NONE' ? 0 : getPhotoEffectAmount(draftEffects, ef.id);
+                const isOn = ef.id === 'NONE' ? !anyEffectActive : amount > 0.001;
+                const isFocused =
+                  ef.id === 'NONE'
+                    ? !anyEffectActive
+                    : selectedEffect === ef.id && amount > 0.001;
+                return (
+                  <button
+                    key={ef.id}
+                    type="button"
+                    onClick={() => handleSelectEffectTile(ef.id)}
+                    style={{
+                      position: 'relative',
+                      width: 78,
+                      height: 78,
+                      flexShrink: 0,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      padding: 0,
+                      border: isFocused
+                        ? '3px solid var(--md-sys-color-primary)'
+                        : isOn
+                        ? '2px solid color-mix(in srgb, var(--md-sys-color-primary) 65%, white)'
+                        : '1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent)',
+                    }}
+                  >
+                    <img
+                      src={lookThumbs.effects[ef.id]}
+                      alt={label}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                    {ef.id !== 'NONE' && amount > 0.001 && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          top: 5,
+                          right: 5,
+                          padding: '1px 5px',
+                          borderRadius: 999,
+                          background: isFocused
+                            ? 'var(--md-sys-color-primary)'
+                            : 'rgba(0,0,0,0.68)',
+                          color: isFocused ? 'var(--md-sys-color-on-primary)' : '#fff',
+                          fontSize: 10,
+                          fontWeight: 'var(--kigtts-weight-bold)',
+                        }}
+                      >
+                        {Math.round(amount * 100)}%
+                      </span>
+                    )}
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        padding: '3px 6px 5px',
+                        background: 'rgba(0,0,0,0.68)',
+                        textAlign: 'left',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: '#fff',
+                          fontSize: 11.5,
+                          fontWeight: isOn ? 'var(--kigtts-weight-bold)' : 'var(--kigtts-weight-medium)',
+                        }}
+                      >
+                        {ef.id !== 'NONE' && isOn ? `• ${label}` : label}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedEffect !== 'NONE' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)', minWidth: 56 }}>
+                  {(() => {
+                    const m = ALBUM_EFFECTS.find((e) => e.id === selectedEffect);
+                    return m ? t(m.i18nKey, undefined, m.fallbackLabel) : '特效';
+                  })()}
+                </span>
+                <DetentSlider
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  defaultValue={0.6}
+                  value={getPhotoEffectAmount(draftEffects, selectedEffect)}
+                  ariaLabel="特效强度"
+                  onChange={(v) =>
+                    patchDraft({ effects: setPhotoEffectAmount(draftEffects, selectedEffect, v) })
+                  }
+                />
+                <span style={{ fontSize: 12.5, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 38, textAlign: 'right' }}>
+                  {Math.round(getPhotoEffectAmount(draftEffects, selectedEffect) * 100)}%
                 </span>
               </div>
             )}
@@ -857,6 +1207,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
   const { persisted, updatePersisted, navigate, navigateBack, showToast } = useApp();
   const { t } = useI18n();
   const pageActive = usePageActive();
+  const customLutMap = useCustomLutLibrary(persisted.customLuts);
 
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [previewId, setPreviewId] = useState<string | null>(initialPhotoId || null);
@@ -1014,17 +1365,41 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         const photoW = outW - padX * 2;
         const photoH = Math.round(photoW / fmt.photoAspect);
 
-        // Center-crop image into photo area
+        // Center-crop image into photo area and apply GPU/CPU look (effects -> filter/LUT)
         const off = document.createElement('canvas');
         off.width = photoW;
         off.height = photoH;
         const octx = off.getContext('2d')!;
-        const scale = Math.max(photoW / img.width, photoH / img.height);
-        const dw = img.width * scale;
-        const dh = img.height * scale;
-        octx.drawImage(img, (photoW - dw) / 2, (photoH - dh) / 2, dw, dh);
-        if (photo.filter !== 'ORIGINAL') {
-          applyColorMatrixToCanvas(octx, photoW, photoH, photo.filter, photo.filterStrength ?? 1);
+        const photoEffects = normalizePhotoEffects(photo.effects);
+        const customLut =
+          photo.filter === 'CUSTOM' && photo.customLutId
+            ? customLutMap[photo.customLutId]?.lut ?? null
+            : null;
+        const renderedOff = renderSourceWithWebGlLookToContext(
+          img,
+          img.naturalWidth || img.width,
+          img.naturalHeight || img.height,
+          octx,
+          photoW,
+          photoH,
+          {
+            filter: photo.filter,
+            filterStrength: photo.filterStrength ?? 1,
+            customLut,
+            effects: photoEffects,
+          },
+        );
+        if (!renderedOff) {
+          const scale = Math.max(photoW / img.width, photoH / img.height);
+          const dw = img.width * scale;
+          const dh = img.height * scale;
+          octx.drawImage(img, (photoW - dw) / 2, (photoH - dh) / 2, dw, dh);
+          if (hasActivePhotoEffects(photoEffects)) {
+            applyPhotoEffectsStackToCanvas(octx, photoW, photoH, photoEffects);
+          }
+          if (photo.filter !== 'ORIGINAL') {
+            applyColorMatrixToCanvas(octx, photoW, photoH, photo.filter, photo.filterStrength ?? 1, customLut);
+          }
         }
 
         ctx.save();
@@ -1080,10 +1455,39 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           ctx.fillRect(0, 0, canvas.width, canvas.height);
         }
 
-        ctx.drawImage(img, 0, 0, outW, outH);
-        if (photo.filter !== 'ORIGINAL') {
-          applyColorMatrixToCanvas(ctx, outW, outH, photo.filter, photo.filterStrength ?? 1);
+        const photoEffects = normalizePhotoEffects(photo.effects);
+        const customLut =
+          photo.filter === 'CUSTOM' && photo.customLutId
+            ? customLutMap[photo.customLutId]?.lut ?? null
+            : null;
+        const off = document.createElement('canvas');
+        off.width = outW;
+        off.height = outH;
+        const octx = off.getContext('2d')!;
+        const renderedOff = renderSourceWithWebGlLookToContext(
+          img,
+          img.naturalWidth || img.width,
+          img.naturalHeight || img.height,
+          octx,
+          outW,
+          outH,
+          {
+            filter: photo.filter,
+            filterStrength: photo.filterStrength ?? 1,
+            customLut,
+            effects: photoEffects,
+          },
+        );
+        if (!renderedOff) {
+          octx.drawImage(img, 0, 0, outW, outH);
+          if (hasActivePhotoEffects(photoEffects)) {
+            applyPhotoEffectsStackToCanvas(octx, outW, outH, photoEffects);
+          }
+          if (photo.filter !== 'ORIGINAL') {
+            applyColorMatrixToCanvas(octx, outW, outH, photo.filter, photo.filterStrength ?? 1, customLut);
+          }
         }
+        ctx.drawImage(off, 0, 0, outW, outH);
 
         if (photo.watermark === 'CHECK_IN') {
           // Subtle bottom gradient scrim for readability (matches CameraWatermarkRenderer.kt)
@@ -1148,7 +1552,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       a.click();
       showToast('已导出成片 PNG');
     },
-    [urls, showToast],
+    [urls, customLutMap, showToast],
   );
 
   // Layer 3: Dedicated Photo Editor (separate from Preview)
@@ -1160,6 +1564,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       <AlbumPhotoEditor
         photo={editingPhoto}
         src={urls[editingPhoto.id]}
+        customLuts={persisted.customLuts}
+        customLutMap={customLutMap}
         onCancel={() => setEditingId(null)}
         onSave={(patch) => {
           updatePhoto(editingPhoto.id, patch);
@@ -1178,6 +1584,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         photos={persisted.albumPhotos}
         currentId={previewId}
         urls={urls}
+        customLutMap={customLutMap}
         onSelectId={setPreviewId}
         onClose={() => setPreviewId(null)}
         onOpenEditor={(photo) => setEditingId(photo.id)}

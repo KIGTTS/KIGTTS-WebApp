@@ -234,9 +234,10 @@ export async function exportQuickCardsZip(
           } else {
             const primary = `media/${rec.id}/source.${ext}`;
             zipFiles[primary] = bytes;
+            const mediaKind = rec.kind === 'LUT' ? 'IMAGE' : rec.kind;
             mediaList.push({
               id: rec.id,
-              kind: rec.kind,
+              kind: mediaKind,
               primary,
               mime: rec.mimeType || 'application/octet-stream',
               video: null,
