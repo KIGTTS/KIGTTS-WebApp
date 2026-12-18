@@ -547,7 +547,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
 
   // Overlays & pickers
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filtersMounted, setFiltersMounted] = useState(false);
+  const [filtersVisible, setFiltersVisible] = useState(false);
   const [filterTab, setFilterTab] = useState<'FILTERS' | 'EFFECTS'>('FILTERS');
+  const instantMotion = persisted.theme.inkScreen || persisted.subtitleAppearance.reducedMotion;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<'grid' | 'watermark'>('grid');
   const [settingsMounted, setSettingsMounted] = useState(false);
@@ -800,6 +803,33 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   useEffect(() => {
     shutterAudioRef.current = new Audio('./assets/audio/shutter.ogg');
   }, []);
+
+  // Smooth mount -> enter & exit -> unmount lifecycle for Viewfinder Filter/Effect Drawer (`CameraViewfinderPicker.kt`)
+  const filtersActive = filtersOpen && mode !== 'SCAN';
+  useEffect(() => {
+    if (filtersActive) {
+      setFiltersMounted(true);
+      if (instantMotion) {
+        setFiltersVisible(true);
+        return;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setFiltersVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setFiltersVisible(false);
+    if (instantMotion || mode === 'SCAN') {
+      setFiltersMounted(false);
+      return;
+    }
+    const tid = window.setTimeout(() => setFiltersMounted(false), 230);
+    return () => window.clearTimeout(tid);
+  }, [filtersActive, instantMotion, mode]);
 
   // Smooth mount -> enter & exit -> unmount lifecycle for Camera Settings Bottom Sheet
   useEffect(() => {
@@ -2597,7 +2627,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
 
         {/* Inside-Viewfinder Picker: Filters & Stackable Effects (`CameraViewfinderPicker.kt` + `CameraFilterPicker.kt` + `CameraEffectPicker.kt`)
             Portrait: bottom horizontal drawer | Landscape: right-edge vertical drawer */}
-        {filtersOpen && mode !== 'SCAN' && (() => {
+        {filtersMounted && mode !== 'SCAN' && (() => {
           const activeEffectAmt =
             selectedEffect === 'NONE' ? 0 : getPhotoEffectAmount(effects, selectedEffect);
           const sliderDisabled =
@@ -2878,36 +2908,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             <div
               onClick={(e) => e.stopPropagation()}
               data-testid="camera-filters"
-              style={
-                vertical
-                  ? {
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      right: 0,
-                      width: 144,
-                      background: 'var(--md-sys-color-surface-container)',
-                      color: 'var(--md-sys-color-on-surface)',
-                      padding: 8,
-                      display: 'flex',
-                      flexDirection: 'row',
-                      gap: 8,
-                      zIndex: 12,
-                    }
-                  : {
-                      position: 'absolute',
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      background: 'var(--md-sys-color-surface-container)',
-                      color: 'var(--md-sys-color-on-surface)',
-                      padding: '8px 10px 10px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                      zIndex: 12,
-                    }
-              }
+              className={`cam-filters-drawer ${vertical ? 'is-vertical' : ''} ${filtersVisible ? 'is-open' : ''} ${instantMotion ? 'is-instant' : ''}`}
             >
               {vertical ? (
                 <>
@@ -3302,7 +3303,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
 
       {/* 4. Floating Parameter Rail (`CameraParameterRail.kt` + `CameraZoomControls.kt` + `CameraExposureRail.kt`)
           Portrait: [EV] [Zoom/Ruler] horizontal | Landscape: [Zoom/Vertical Ruler] [EV (bottom)] vertical */}
-      {mode !== 'SCAN' && !filtersOpen && (
+      {mode !== 'SCAN' && (
         <div
           data-testid="camera-zoom-rail"
           style={{
@@ -3317,7 +3318,16 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             justifyContent: 'center',
             gap: 10,
             zIndex: 18,
-            transition: 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease',
+            opacity: filtersOpen ? 0 : 1,
+            pointerEvents: filtersOpen ? 'none' : 'auto',
+            transform: filtersOpen
+              ? vertical
+                ? 'translate3d(10px, 0, 0)'
+                : 'translate3d(0, 10px, 0)'
+              : 'translate3d(0, 0, 0)',
+            transition: instantMotion
+              ? 'none'
+              : 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease, opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {/* In Portrait: Left = EV */}
@@ -3522,7 +3532,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       )}
 
       {/* 5. Pro Control Band (`CameraProControls.kt` — BOTH Portrait horizontal AND Landscape vertical!) */}
-      {mode === 'PRO' && !filtersOpen && (
+      {mode === 'PRO' && (
         <div
           data-testid="camera-pro-controls"
           style={{
@@ -3538,6 +3548,16 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             alignItems: 'center',
             padding: vertical ? '6px 0' : '0 6px',
             zIndex: 18,
+            opacity: filtersOpen ? 0 : 1,
+            pointerEvents: filtersOpen ? 'none' : 'auto',
+            transform: filtersOpen
+              ? vertical
+                ? 'translate3d(10px, 0, 0)'
+                : 'translate3d(0, 10px, 0)'
+              : 'translate3d(0, 0, 0)',
+            transition: instantMotion
+              ? 'none'
+              : 'opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {!vertical && (

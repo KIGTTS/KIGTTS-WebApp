@@ -2984,6 +2984,51 @@ html[data-keyboard-open='true'] .app-toast {
   transition: transform 200ms cubic-bezier(0.4, 0, 1, 1);
 }
 
+/* Native Viewfinder Filter/Effect Drawer Motion (`CameraViewfinderPicker.kt`) */
+.cam-filters-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  padding: 8px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 12;
+  opacity: 0;
+  transform: translate3d(0, 100%, 0);
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition:
+    transform 210ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 160ms ease;
+}
+
+.cam-filters-drawer.is-vertical {
+  left: auto;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 144px;
+  padding: 8px;
+  flex-direction: row;
+  transform: translate3d(100%, 0, 0);
+}
+
+.cam-filters-drawer.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  pointer-events: auto;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.cam-filters-drawer.is-instant,
+[data-reduced-motion='true'] .cam-filters-drawer,
+[data-ink-screen='true'] .cam-filters-drawer,
 [data-reduced-motion='true'] .cam-settings-scrim,
 [data-reduced-motion='true'] .cam-settings-sheet,
 [data-ink-screen='true'] .cam-settings-scrim,
