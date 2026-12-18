@@ -1260,10 +1260,23 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         ? photo.left + photo.width > dockStart + 0.5
         : photo.top + photo.height > dockPosInStage + 0.5);
 
-    // Viewfinder picker clearance so filter/sticker drawer clears the zoom rail cleanly (`CameraViewfinderPicker.kt`)
-    const pickerClearance = vertical
-      ? Math.max(8, photo.left + photo.width - zoomBand.left + 8)
-      : Math.max(8, photo.top + photo.height - zoomBand.top + 8);
+    // Viewfinder picker clearance so filter/effect drawer clears the bottom/side shutter dock cleanly
+    // across foldable, tablet, square, 16:9, and FULL-frame ratios (`CameraViewfinderPicker.kt`).
+    // Zoom & Pro rails fade out while the picker is open, so clearing `dockPosInStage` avoids both
+    // dock overlap and unnecessary dead space.
+    const pickerMinPad = vertical ? 8 : 10;
+    const dockOverlap = vertical
+      ? photo.left + photo.width - dockPosInStage
+      : photo.top + photo.height - dockPosInStage;
+    const rawPickerClearance = dockOverlap > 0.5 ? dockOverlap + 12 : pickerMinPad;
+    const headerReserve = fullFrame ? 56 : 0;
+    const maxPickerClearance = Math.max(
+      pickerMinPad,
+      (vertical ? photo.width - 144 : photo.height - 148) - headerReserve,
+    );
+    const pickerClearance = Math.round(
+      Math.max(pickerMinPad, Math.min(maxPickerClearance, rawPickerClearance)),
+    );
 
     return {
       photo,
@@ -1272,7 +1285,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       dockDepth,
       dockPos: dockPosInStage,
       overlay,
-      pickerClearance: Math.min(vertical ? photo.width * 0.45 : photo.height * 0.45, pickerClearance),
+      pickerClearance,
     };
   }, [viewport.w, viewport.h, vertical, fullFrame, effectiveAspectRatio, mode]);
 
@@ -2904,11 +2917,27 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             </>
           );
 
+          const drawerClearanceStyle: React.CSSProperties = vertical
+            ? {
+                width: fullFrame
+                  ? `calc(${136 + layout.pickerClearance}px + var(--kigtts-safe-right))`
+                  : 136 + layout.pickerClearance,
+                paddingRight: fullFrame
+                  ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-right))`
+                  : layout.pickerClearance,
+              }
+            : {
+                paddingBottom: fullFrame
+                  ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-bottom))`
+                  : layout.pickerClearance,
+              };
+
           return (
             <div
               onClick={(e) => e.stopPropagation()}
               data-testid="camera-filters"
               className={`cam-filters-drawer ${vertical ? 'is-vertical' : ''} ${filtersVisible ? 'is-open' : ''} ${instantMotion ? 'is-instant' : ''}`}
+              style={drawerClearanceStyle}
             >
               {vertical ? (
                 <>

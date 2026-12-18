@@ -2990,6 +2990,7 @@ html[data-keyboard-open='true'] .app-toast {
   left: 0;
   right: 0;
   bottom: 0;
+  box-sizing: border-box;
   background: var(--md-sys-color-surface-container);
   color: var(--md-sys-color-on-surface);
   padding: 8px 10px 10px;
@@ -3003,7 +3004,9 @@ html[data-keyboard-open='true'] .app-toast {
   will-change: transform, opacity;
   transition:
     transform 210ms cubic-bezier(0.4, 0, 1, 1),
-    opacity 160ms ease;
+    opacity 160ms ease,
+    padding 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    width 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .cam-filters-drawer.is-vertical {
@@ -3023,7 +3026,9 @@ html[data-keyboard-open='true'] .app-toast {
   pointer-events: auto;
   transition:
     transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+    opacity 180ms ease,
+    padding 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    width 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .cam-filters-drawer.is-instant,
