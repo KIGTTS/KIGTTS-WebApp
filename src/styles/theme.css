@@ -3037,8 +3037,23 @@ html[data-keyboard-open='true'] .app-toast {
 [data-reduced-motion='true'] .cam-settings-scrim,
 [data-reduced-motion='true'] .cam-settings-sheet,
 [data-ink-screen='true'] .cam-settings-scrim,
-[data-ink-screen='true'] .cam-settings-sheet {
+[data-ink-screen='true'] .cam-settings-sheet,
+.cam-zoom-dial-layer.is-instant,
+[data-reduced-motion='true'] .cam-zoom-dial-layer,
+[data-ink-screen='true'] .cam-zoom-dial-layer {
   transition: none !important;
+}
+
+/* Native Rotary Camera Zoom Dial (`CameraZoomDial.kt` + `CameraZoomControls.kt`) */
+.cam-zoom-dial-layer {
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity 180ms ease;
+}
+
+.cam-zoom-dial-layer.is-open {
+  opacity: 1;
+  transition: opacity 140ms ease;
 }
 
 .cam-settings-grid {

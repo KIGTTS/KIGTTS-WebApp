@@ -22,6 +22,16 @@ import { WatermarkPickerContent, watermarkStyleLabel } from '../../components/Wa
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
 import {
+  CAMERA_ZOOM_DIAL_BACKDROP,
+  CAMERA_ZOOM_MAX,
+  CAMERA_ZOOM_MIN,
+  CameraZoomDial,
+  cameraZoomFromPosition,
+  cameraZoomPosition,
+  cameraZoomStops,
+  formatCameraZoom,
+} from './CameraZoomDial';
+import {
   evictCustomLutCache,
   primeCustomLutCache,
   renderCustomLutThumbnail,
@@ -82,7 +92,7 @@ const PHOTO_EFFECTS: { id: PhotoEffectId; i18nKey: string; fallbackLabel: string
 ];
 const ACTIVE_EFFECT_ORDER: readonly ActivePhotoEffectId[] = ['VIGNETTE', 'GRAIN', 'ABERRATION', 'BLOOM'];
 
-const ZOOM_STOPS = [1, 2, 5];
+const ZOOM_STOPS = cameraZoomStops(CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
 
 function normalizeAspect(a: CameraAspect): NativeAspect {
   if (a === '16:9' || a === '1:1' || a === 'FULL') return a;
@@ -96,7 +106,7 @@ function aspectRatioForViewport(aspect: NativeAspect, w: number, h: number): num
 }
 
 function formatZoom(z: number): string {
-  return `${z.toFixed(1)}×`;
+  return formatCameraZoom(z);
 }
 
 function formatEv(ev: number): string {
@@ -558,8 +568,20 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [settingsDragY, setSettingsDragY] = useState(0);
   const settingsDragRef = useRef<{ startY: number; dragging: boolean } | null>(null);
 
-  // Zoom, EV & Pro parameters
+  // Zoom, rotary zoom dial (`CameraZoomControls.kt` + `CameraZoomDial.kt`), EV & Pro parameters
   const [zoom, setZoom] = useState(1.0);
+  const zoomRef = useRef(1.0);
+  zoomRef.current = zoom;
+  const [zoomDialOpen, setZoomDialOpen] = useState(false);
+  const [zoomDialDragging, setZoomDialDragging] = useState(false);
+  const [zoomDialMounted, setZoomDialMounted] = useState(false);
+  const [zoomDialVisible, setZoomDialVisible] = useState(false);
+  const zoomSuppressClickRef = useRef(0);
+  const zoomLastTickRef = useRef(0);
+  const zoomLastStopRef = useRef<number | null>(1);
+  const pinchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+  const pinchSuppressTapRef = useRef(0);
   const [ev, setEv] = useState(0);
   const [proShutter, setProShutter] = useState(0);
   const [proIso, setProIso] = useState(0);
@@ -831,6 +853,48 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     return () => window.clearTimeout(tid);
   }, [filtersActive, instantMotion, mode]);
 
+  // Rotary zoom dial 750ms auto-hide + smooth fade mount/unmount lifecycle (`CameraZoomControls.kt:55,114`)
+  const zoomDialEnabled = mode !== 'SCAN' && !filtersOpen && !settingsOpen && activeParam === null;
+  const zoomDialActive = zoomDialOpen && zoomDialEnabled;
+
+  useEffect(() => {
+    if (!zoomDialEnabled) {
+      setZoomDialDragging(false);
+      setZoomDialOpen(false);
+    }
+  }, [zoomDialEnabled]);
+
+  useEffect(() => {
+    if (!zoomDialActive || zoomDialDragging) return;
+    const tid = window.setTimeout(() => setZoomDialOpen(false), 750);
+    return () => window.clearTimeout(tid);
+  }, [zoomDialActive, zoomDialDragging, zoom]);
+
+  useEffect(() => {
+    if (zoomDialActive) {
+      setZoomDialMounted(true);
+      if (instantMotion) {
+        setZoomDialVisible(true);
+        return;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setZoomDialVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setZoomDialVisible(false);
+    if (instantMotion || mode === 'SCAN') {
+      setZoomDialMounted(false);
+      return;
+    }
+    const tid = window.setTimeout(() => setZoomDialMounted(false), 200);
+    return () => window.clearTimeout(tid);
+  }, [zoomDialActive, instantMotion, mode]);
+
   // Smooth mount -> enter & exit -> unmount lifecycle for Camera Settings Bottom Sheet
   useEffect(() => {
     if (settingsOpen) {
@@ -986,11 +1050,13 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     }
   }, [mode, activeParam]);
 
-  // Reset temporary spot-metered exposure when switching lens or shooting mode
+  // Reset temporary spot-metered exposure and dismiss rotary zoom dial when switching lens or mode
   useEffect(() => {
     setFocusTarget(null);
     setFocusMeterEv(0);
     setFocusSliderDragging(false);
+    setZoomDialDragging(false);
+    setZoomDialOpen(false);
     if (focusFadeTimerRef.current !== null) {
       window.clearTimeout(focusFadeTimerRef.current);
       focusFadeTimerRef.current = null;
@@ -1043,6 +1109,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   // Tap-to-focus + automatic spot luminance metering (hardware pointsOfInterest + local video frame luminance)
   const handleViewfinderFocusTap = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      if (performance.now() < pinchSuppressTapRef.current) return;
+      if (zoomDialOpen) {
+        setZoomDialDragging(false);
+        setZoomDialOpen(false);
+      }
       if (cameraError || filtersOpen || mode === 'SCAN') return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
@@ -1150,7 +1221,18 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         }
       }
     },
-    [cameraError, filtersOpen, mode, haptic, scheduleFocusHide, facing, persisted.camera.mirrorFront, streamReady, zoom],
+    [
+      cameraError,
+      filtersOpen,
+      mode,
+      haptic,
+      scheduleFocusHide,
+      facing,
+      persisted.camera.mirrorFront,
+      streamReady,
+      zoom,
+      zoomDialOpen,
+    ],
   );
 
   useEffect(() => {
@@ -1808,26 +1890,90 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     window.addEventListener('pointercancel', onEnd);
   };
 
-  // Zoom drag: horizontal in portrait, vertical in landscape (`CameraZoomControls.kt:72`)
-  const beginZoomDrag = (e: React.PointerEvent) => {
-    if (activeParam) return;
+  const applyZoomWithHaptics = useCallback(
+    (nextZoom: number) => {
+      const clamped = Math.max(CAMERA_ZOOM_MIN, Math.min(CAMERA_ZOOM_MAX, nextZoom));
+      const pos = cameraZoomPosition(clamped, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
+      const tickBucket = Math.round(pos * 30);
+      const nearStop = ZOOM_STOPS.find((s) => Math.abs(clamped - s) <= 0.04) ?? null;
+      if (nearStop !== null && nearStop !== zoomLastStopRef.current) {
+        zoomLastStopRef.current = nearStop;
+        zoomLastTickRef.current = tickBucket;
+        haptic(10);
+      } else {
+        if (nearStop === null) zoomLastStopRef.current = null;
+        if (tickBucket !== zoomLastTickRef.current) {
+          zoomLastTickRef.current = tickBucket;
+          haptic(5);
+        }
+      }
+      setZoom(clamped);
+    },
+    [haptic],
+  );
+
+  // Rotary Zoom Dial drag (`CameraZoomControls.kt:63-76`):
+  // Dragging horizontally (portrait, -deltaX) or vertically (landscape, +deltaY) over 260px travel,
+  // or holding the zoom pill for 240ms, opens the live rotary zoom dial and spins smoothly 1:1.
+  const beginZoomDrag = (e: React.PointerEvent, fromDial = false) => {
+    if (!zoomDialEnabled) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
     const pointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
-    const startZoom = zoom;
-    let dragged = false;
+    const startPos = cameraZoomPosition(zoomRef.current, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
+    zoomLastTickRef.current = Math.round(startPos * 30);
+    zoomLastStopRef.current = ZOOM_STOPS.find((s) => Math.abs(zoomRef.current - s) <= 0.04) ?? null;
+    const travel = 260;
+    let dragged = fromDial;
+    let holdTimer: number | null = null;
+
+    if (fromDial) {
+      setZoomDialDragging(true);
+      setZoomDialOpen(true);
+    } else {
+      holdTimer = window.setTimeout(() => {
+        holdTimer = null;
+        if (!dragged) {
+          dragged = true;
+          zoomSuppressClickRef.current = performance.now() + 260;
+          setZoomDialDragging(true);
+          setZoomDialOpen(true);
+          haptic(10);
+        }
+      }, 240);
+    }
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
-      const delta = vertical ? ev.clientY - startY : ev.clientX - startX;
-      if (!dragged && Math.abs(delta) > 8) dragged = true;
+      const distance = vertical ? ev.clientY - startY : -(ev.clientX - startX);
+      if (!dragged && Math.abs(distance) > 6) {
+        dragged = true;
+        if (holdTimer !== null) {
+          window.clearTimeout(holdTimer);
+          holdTimer = null;
+        }
+        zoomSuppressClickRef.current = performance.now() + 260;
+        setZoomDialDragging(true);
+        setZoomDialOpen(true);
+        haptic(8);
+      }
       if (dragged) {
-        const next = Math.max(1, Math.min(5, startZoom * Math.pow(2, delta / 120)));
-        setZoom(Number(next.toFixed(1)));
+        const nextPos = Math.max(0, Math.min(1, startPos + distance / travel));
+        applyZoomWithHaptics(cameraZoomFromPosition(nextPos, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX));
       }
     };
     const onEnd = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return;
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (dragged) {
+        zoomSuppressClickRef.current = performance.now() + 260;
+        setZoomDialDragging(false);
+      }
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
@@ -1836,6 +1982,74 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     window.addEventListener('pointerup', onEnd);
     window.addEventListener('pointercancel', onEnd);
   };
+
+  const handleZoomWheel = useCallback(
+    (e: React.WheelEvent) => {
+      if (!zoomDialEnabled) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rawDelta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? -e.deltaY : -e.deltaX;
+      if (rawDelta === 0) return;
+      const curPos = cameraZoomPosition(zoomRef.current, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX);
+      const nextPos = Math.max(0, Math.min(1, curPos + (rawDelta / 600)));
+      setZoomDialOpen(true);
+      setZoomDialDragging(false);
+      applyZoomWithHaptics(cameraZoomFromPosition(nextPos, CAMERA_ZOOM_MIN, CAMERA_ZOOM_MAX));
+    },
+    [zoomDialEnabled, applyZoomWithHaptics],
+  );
+
+  // Two-finger pinch-to-zoom on viewfinder (`CameraPaperPreview.kt:54-62`) synced with the rotary zoom dial
+  const handleViewfinderPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== 'touch') return;
+      const map = pinchPointersRef.current;
+      map.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (map.size === 2 && zoomDialEnabled && !cameraError) {
+        const pts = Array.from(map.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (dist > 8) {
+          pinchStartRef.current = { dist, zoom: zoomRef.current };
+          pinchSuppressTapRef.current = performance.now() + 450;
+          setFocusTarget(null);
+          setZoomDialDragging(true);
+          setZoomDialOpen(true);
+          haptic(8);
+        }
+      }
+    },
+    [zoomDialEnabled, cameraError, haptic],
+  );
+
+  const handleViewfinderPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (e.pointerType !== 'touch') return;
+      const map = pinchPointersRef.current;
+      if (!map.has(e.pointerId)) return;
+      map.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const start = pinchStartRef.current;
+      if (start && map.size >= 2) {
+        const pts = Array.from(map.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (dist > 4) {
+          pinchSuppressTapRef.current = performance.now() + 450;
+          applyZoomWithHaptics(start.zoom * (dist / start.dist));
+        }
+      }
+    },
+    [applyZoomWithHaptics],
+  );
+
+  const handleViewfinderPointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') return;
+    const map = pinchPointersRef.current;
+    map.delete(e.pointerId);
+    if (pinchStartRef.current && map.size < 2) {
+      pinchStartRef.current = null;
+      pinchSuppressTapRef.current = performance.now() + 340;
+      setZoomDialDragging(false);
+    }
+  }, []);
 
   const activeModeIdx = Math.max(0, CAMERA_MODES.findIndex((m) => m.id === mode));
   const reversedModes = useMemo(() => [...CAMERA_MODES].reverse(), []);
@@ -2167,7 +2381,12 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       {/* 1. Rounded Viewfinder Window (`CameraPaperPreview.kt`) */}
       <div
         data-testid="camera-photo-window"
+        data-allow-multitouch="true"
         onClick={handleViewfinderFocusTap}
+        onPointerDown={handleViewfinderPointerDown}
+        onPointerMove={handleViewfinderPointerMove}
+        onPointerUp={handleViewfinderPointerUp}
+        onPointerCancel={handleViewfinderPointerUp}
         style={{
           position: 'absolute',
           left: fullFrame ? 'calc(-1 * var(--kigtts-safe-left))' : Math.round(layout.photo.left),
@@ -2197,7 +2416,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             transformOrigin: 'center center',
             filter: combinedCssFilter,
             display: cameraError ? 'none' : 'block',
-            transition: 'transform 120ms ease-out',
+            transition: zoomDialDragging || instantMotion ? 'none' : 'transform 140ms ease-out',
           }}
         />
 
@@ -3347,8 +3566,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             justifyContent: 'center',
             gap: 10,
             zIndex: 18,
-            opacity: filtersOpen ? 0 : 1,
-            pointerEvents: filtersOpen ? 'none' : 'auto',
+            opacity: filtersOpen || zoomDialActive ? 0 : 1,
+            pointerEvents: filtersOpen || zoomDialActive ? 'none' : 'auto',
             transform: filtersOpen
               ? vertical
                 ? 'translate3d(10px, 0, 0)'
@@ -3356,7 +3575,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               : 'translate3d(0, 0, 0)',
             transition: instantMotion
               ? 'none'
-              : 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease, opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              : 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease, opacity 120ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {/* In Portrait: Left = EV */}
@@ -3374,7 +3593,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
 
           {/* Centered Morphing Capsule (`CameraZoomControls.kt`) */}
           <div
-            onPointerDown={beginZoomDrag}
+            data-testid="camera-zoom-capsule"
+            data-no-edge-back="true"
+            data-no-drag-scroll="true"
+            onPointerDown={(e) => beginZoomDrag(e, false)}
+            onWheel={handleZoomWheel}
             style={{
               width: vertical
                 ? 48
@@ -3519,8 +3742,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   <button
                     key={stop}
                     type="button"
+                    data-testid={`camera-zoom-stop-${stop}`}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (performance.now() < zoomSuppressClickRef.current) return;
                       setZoom(stop);
                       haptic(8);
                     }}
@@ -3538,7 +3763,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                       flexShrink: 0,
                     }}
                   >
-                    {selected ? formatZoom(zoom) : `${stop}`}
+                    <span data-testid={selected ? 'camera-zoom-value' : undefined}>
+                      {selected ? formatZoom(zoom) : `${stop}`}
+                    </span>
                   </button>
                 );
               })
@@ -3560,6 +3787,26 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         </div>
       )}
 
+      {/* 4b. Rotary Arc Zoom Dial (`CameraZoomDial.kt` + `CameraZoomDialGeometry.kt` + `CameraZoomControls.kt`) */}
+      {zoomDialMounted && mode !== 'SCAN' && (
+        <CameraZoomDial
+          value={zoom}
+          min={CAMERA_ZOOM_MIN}
+          max={CAMERA_ZOOM_MAX}
+          vertical={vertical}
+          width={vertical ? Math.min(viewport.w, Math.round(layout.dockPos)) : viewport.w}
+          height={vertical ? viewport.h : Math.min(viewport.h, Math.round(layout.dockPos))}
+          visible={zoomDialVisible}
+          instant={instantMotion}
+          onPointerDown={(e) => beginZoomDrag(e, true)}
+          onWheel={handleZoomWheel}
+          onStepZoom={(next) => {
+            setZoomDialOpen(true);
+            applyZoomWithHaptics(next);
+          }}
+        />
+      )}
+
       {/* 5. Pro Control Band (`CameraProControls.kt` — BOTH Portrait horizontal AND Landscape vertical!) */}
       {mode === 'PRO' && (
         <div
@@ -3577,8 +3824,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             alignItems: 'center',
             padding: vertical ? '6px 0' : '0 6px',
             zIndex: 18,
-            opacity: filtersOpen ? 0 : 1,
-            pointerEvents: filtersOpen ? 'none' : 'auto',
+            opacity: filtersOpen || zoomDialActive ? 0 : 1,
+            pointerEvents: filtersOpen || zoomDialActive ? 'none' : 'auto',
             transform: filtersOpen
               ? vertical
                 ? 'translate3d(10px, 0, 0)'
@@ -3586,7 +3833,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               : 'translate3d(0, 0, 0)',
             transition: instantMotion
               ? 'none'
-              : 'opacity 180ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              : 'opacity 140ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
           {!vertical && (
@@ -3664,12 +3911,34 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           pointerEvents: 'none',
           opacity: layout.overlay ? 1 : 0,
           transition: 'opacity 220ms ease',
-          background: vertical
-            ? 'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)'
-            : 'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)',
           zIndex: 14,
         }}
-      />
+      >
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: vertical
+              ? 'linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)'
+              : 'linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.68) 50%, rgba(0,0,0,0.88) 100%)',
+            opacity: zoomDialVisible ? 0 : 1,
+            transition: instantMotion
+              ? 'none'
+              : `opacity ${zoomDialVisible ? 140 : 180}ms ease`,
+          }}
+        />
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: CAMERA_ZOOM_DIAL_BACKDROP,
+            opacity: zoomDialVisible ? 1 : 0,
+            transition: instantMotion
+              ? 'none'
+              : `opacity ${zoomDialVisible ? 140 : 180}ms ease`,
+          }}
+        />
+      </div>
 
       {/* 7. Bottom / Side Dock positioned via exact `CameraCaptureBaseline.dockPositionInStage()` */}
       <div
