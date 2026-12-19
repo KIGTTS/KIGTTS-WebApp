@@ -1,0 +1,26 @@
+{
+  "primary": "yunet-human-kig-int8.onnx",
+  "local": "landmarks-routed-int8.onnx",
+  "aux": "pose-search-int8.onnx",
+  "human_logit_threshold": 1.4,
+  "kig_train_crops": 1755,
+  "lfw_subset": 100,
+  "dlib_train_faces": 18,
+  "lfw_extra_people": 120,
+  "olivetti_people": 40,
+  "readout_features": 480,
+  "restored_native_kps_parameters": [
+    "bbox_head.multi_level_kps.0.conv1.weight_quantized",
+    "bbox_head.multi_level_kps.0.conv1.bias_quantized",
+    "bbox_head.multi_level_kps.1.conv1.weight_quantized",
+    "bbox_head.multi_level_kps.1.conv1.bias_quantized",
+    "bbox_head.multi_level_kps.2.conv1.weight_quantized",
+    "bbox_head.multi_level_kps.2.conv1.bias_quantized"
+  ],
+  "training_photo_validation_or_test_used": false,
+  "model_sha256": {
+    "landmarks-routed-int8.onnx": "998bdcdf9379e88c15e61510560559766bac6b6ad3b10464af5e58d0c9d49ee1",
+    "pose-search-int8.onnx": "170e39c609e8f8cb942f092eba2015968de7ab19b069433514c4c4348d80e110",
+    "yunet-human-kig-int8.onnx": "9c5a0364e0ce880824488f89a209d9d924abc22cd5549c89c31472476483a355"
+  }
+}

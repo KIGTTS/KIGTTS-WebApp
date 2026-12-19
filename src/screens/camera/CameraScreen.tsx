@@ -7,6 +7,7 @@ import type {
   CameraAspect,
   CameraMode,
   CustomLutRecord,
+  ExpressionEffect,
   PhotoEffectLevels,
   PhotoFilterId,
   WatermarkStyle,
@@ -31,6 +32,19 @@ import {
   cameraZoomStops,
   formatCameraZoom,
 } from './CameraZoomDial';
+import {
+  CameraExpressionManagerModal,
+  CameraExpressionPickerDrawer,
+} from './CameraExpressionModals';
+import {
+  buildExpressionCatalog,
+  compileExpressionEffect,
+  drawCompiledExpression,
+  preloadBuiltinExpressionIllustrations,
+  type CompiledWebExpression,
+} from '../../utils/cameraExpressions';
+import type { TrackedFace } from '../../utils/kigarfaceTracker';
+import { KigFaceWorkerClient, StickerTrackingFilter } from '../../utils/kigarfaceClient';
 import {
   evictCustomLutCache,
   primeCustomLutCache,
@@ -560,6 +574,25 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   const [filtersMounted, setFiltersMounted] = useState(false);
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [filterTab, setFilterTab] = useState<'FILTERS' | 'EFFECTS'>('FILTERS');
+  const [stickersOpen, setStickersOpen] = useState(false);
+  const [stickersMounted, setStickersMounted] = useState(false);
+  const [stickersVisible, setStickersVisible] = useState(false);
+  const [expressionManagerOpen, setExpressionManagerOpen] = useState(false);
+  const [illustrationsReady, setIllustrationsReady] = useState(false);
+  const [expressionId, setExpressionId] = useState<string | null>(() => persisted.camera.expressionId ?? null);
+  const [faceFocus, setFaceFocus] = useState<boolean>(() => Boolean(persisted.camera.faceFocus));
+  const [compiledExpression, setCompiledExpression] = useState<CompiledWebExpression | null>(null);
+  const [trackerState, setTrackerState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const expressionCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const trackerClientRef = useRef<KigFaceWorkerClient | null>(null);
+  const trackerFilterRef = useRef<StickerTrackingFilter>(new StickerTrackingFilter());
+  const trackerSampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const latestFacesRef = useRef<{
+    faces: TrackedFace[];
+    width: number;
+    height: number;
+    arrivedAt: number;
+  }>({ faces: [], width: 0, height: 0, arrivedAt: 0 });
   const instantMotion = persisted.theme.inkScreen || persisted.subtitleAppearance.reducedMotion;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<'grid' | 'watermark'>('grid');
@@ -853,8 +886,133 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     return () => window.clearTimeout(tid);
   }, [filtersActive, instantMotion, mode]);
 
+  // Preload built-in SVG expression illustrations once when camera opens
+  useEffect(() => {
+    let alive = true;
+    preloadBuiltinExpressionIllustrations().then(() => {
+      if (alive) setIllustrationsReady(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const expressionCatalog = useMemo(
+    () =>
+      buildExpressionCatalog(
+        t,
+        persisted.customExpressions ?? [],
+        persisted.expressionOrder ?? [],
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [t, persisted.customExpressions, persisted.expressionOrder, illustrationsReady],
+  );
+
+  const activeExpressionEffect = useMemo(
+    () => (expressionId ? expressionCatalog.find((e) => e.id === expressionId) ?? null : null),
+    [expressionId, expressionCatalog],
+  );
+
+  const compiledExpressionRef = useRef<CompiledWebExpression | null>(null);
+  compiledExpressionRef.current = compiledExpression;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!activeExpressionEffect || mode === 'SCAN') {
+      setCompiledExpression(null);
+      return;
+    }
+    compileExpressionEffect(activeExpressionEffect)
+      .then((comp) => {
+        if (!cancelled) setCompiledExpression(comp);
+      })
+      .catch(() => {
+        if (!cancelled) setCompiledExpression(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeExpressionEffect, mode]);
+
+  const handleSelectExpression = useCallback(
+    (nextId: string | null) => {
+      setExpressionId(nextId);
+      updatePersisted((p) => ({ ...p, camera: { ...p.camera, expressionId: nextId } }));
+      haptic(8);
+    },
+    [updatePersisted, haptic],
+  );
+
+  const handleSaveCustomExpression = useCallback(
+    (saved: ExpressionEffect) => {
+      updatePersisted((p) => {
+        const list = (p.customExpressions ?? []).filter((e) => e.id !== saved.id);
+        return { ...p, customExpressions: [...list, saved] };
+      });
+    },
+    [updatePersisted],
+  );
+
+  const handleDeleteCustomExpression = useCallback(
+    (id: string) => {
+      updatePersisted((p) => ({
+        ...p,
+        customExpressions: (p.customExpressions ?? []).filter((e) => e.id !== id),
+        camera: p.camera.expressionId === id ? { ...p.camera, expressionId: null } : p.camera,
+      }));
+      if (expressionId === id) setExpressionId(null);
+    },
+    [updatePersisted, expressionId],
+  );
+
+  const handleImportExpressionPack = useCallback(
+    (imported: ExpressionEffect[]) => {
+      if (imported.length === 0) return;
+      const firstId = imported[0].id;
+      updatePersisted((p) => {
+        const map = new Map((p.customExpressions ?? []).map((e) => [e.id, e]));
+        for (const fx of imported) map.set(fx.id, fx);
+        return {
+          ...p,
+          customExpressions: Array.from(map.values()),
+          camera: { ...p.camera, expressionId: firstId },
+        };
+      });
+      setExpressionId(firstId);
+    },
+    [updatePersisted],
+  );
+
+  // Smooth mount -> enter & exit -> unmount lifecycle for Viewfinder Face Sticker Drawer (`CameraViewfinderPicker.kt`)
+  const stickersActive = stickersOpen && mode !== 'SCAN';
+  useEffect(() => {
+    if (stickersActive) {
+      setStickersMounted(true);
+      if (instantMotion) {
+        setStickersVisible(true);
+        return;
+      }
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setStickersVisible(true));
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        cancelAnimationFrame(raf2);
+      };
+    }
+    setStickersVisible(false);
+    if (instantMotion || mode === 'SCAN') {
+      setStickersMounted(false);
+      return;
+    }
+    const tid = window.setTimeout(() => setStickersMounted(false), 230);
+    return () => window.clearTimeout(tid);
+  }, [stickersActive, instantMotion, mode]);
+
   // Rotary zoom dial 750ms auto-hide + smooth fade mount/unmount lifecycle (`CameraZoomControls.kt:55,114`)
-  const zoomDialEnabled = mode !== 'SCAN' && !filtersOpen && !settingsOpen && activeParam === null;
+  const zoomDialEnabled =
+    mode !== 'SCAN' && !filtersOpen && !stickersOpen && !settingsOpen && activeParam === null;
   const zoomDialActive = zoomDialOpen && zoomDialEnabled;
 
   useEffect(() => {
@@ -1043,6 +1201,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   useEffect(() => {
     if (mode === 'SCAN') {
       setFiltersOpen(false);
+      setStickersOpen(false);
       setActiveParam(null);
     }
     if (mode !== 'PRO' && activeParam && activeParam !== 'EV') {
@@ -1057,6 +1216,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     setFocusSliderDragging(false);
     setZoomDialDragging(false);
     setZoomDialOpen(false);
+    trackerClientRef.current?.reset();
+    trackerFilterRef.current.reset();
+    latestFacesRef.current = { faces: [], width: 0, height: 0, arrivedAt: 0 };
     if (focusFadeTimerRef.current !== null) {
       window.clearTimeout(focusFadeTimerRef.current);
       focusFadeTimerRef.current = null;
@@ -1114,7 +1276,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setZoomDialDragging(false);
         setZoomDialOpen(false);
       }
-      if (cameraError || filtersOpen || mode === 'SCAN') return;
+      if (cameraError || filtersOpen || stickersOpen || mode === 'SCAN') return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -1224,6 +1386,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     [
       cameraError,
       filtersOpen,
+      stickersOpen,
       mode,
       haptic,
       scheduleFocusHide,
@@ -1236,8 +1399,14 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   );
 
   useEffect(() => {
-    if (!pageActive || (!settingsOpen && !filtersOpen && !activeParam)) return;
+    if (!pageActive || (!settingsOpen && !filtersOpen && !stickersOpen && !expressionManagerOpen && !activeParam)) {
+      return;
+    }
     return registerBackHandler(() => {
+      if (expressionManagerOpen) {
+        setExpressionManagerOpen(false);
+        return true;
+      }
       if (settingsOpen) {
         if (settingsPage === 'watermark') {
           setSettingsPage('grid');
@@ -1250,13 +1419,17 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setFiltersOpen(false);
         return true;
       }
+      if (stickersOpen) {
+        setStickersOpen(false);
+        return true;
+      }
       if (activeParam) {
         setActiveParam(null);
         return true;
       }
       return false;
     });
-  }, [pageActive, settingsOpen, settingsPage, filtersOpen, activeParam]);
+  }, [pageActive, settingsOpen, settingsPage, filtersOpen, stickersOpen, expressionManagerOpen, activeParam]);
 
   const playShutterFeedback = useCallback(() => {
     haptic(18);
@@ -1486,10 +1659,199 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     };
   }, [webglActive]);
 
+  // Live KIGARFACE Web Worker tracking + 60fps overlay canvas rendering (`CameraFaceAnalysis.kt` + `CameraTrackingBoxes.kt`)
+  const faceTrackingNeeded =
+    pageActive &&
+    streamReady &&
+    !cameraError &&
+    mode !== 'SCAN' &&
+    (Boolean(activeExpressionEffect) || faceFocus);
+
+  // Prewarm KIGARFACE Web Worker as soon as the user opens the sticker picker or activates tracking
+  const trackerPrewarmNeeded = pageActive && mode !== 'SCAN' && (stickersOpen || faceTrackingNeeded);
+  useEffect(() => {
+    if (!trackerPrewarmNeeded) return;
+    let alive = true;
+    if (!trackerClientRef.current) {
+      trackerClientRef.current = new KigFaceWorkerClient();
+    }
+    const client = trackerClientRef.current;
+    if (!client.isReady && !client.hasFailed) {
+      setTrackerState('loading');
+      client
+        .ensureReady()
+        .then(() => {
+          if (alive) setTrackerState('ready');
+        })
+        .catch(() => {
+          if (alive) setTrackerState('error');
+        });
+    } else if (client.isReady) {
+      setTrackerState('ready');
+    } else if (client.hasFailed) {
+      setTrackerState('error');
+    }
+    return () => {
+      alive = false;
+    };
+  }, [trackerPrewarmNeeded]);
+
+  useEffect(() => {
+    const clearOverlay = () => {
+      const c = expressionCanvasRef.current;
+      const ctx = c?.getContext('2d');
+      if (c && ctx) ctx.clearRect(0, 0, c.width, c.height);
+    };
+
+    if (!faceTrackingNeeded) {
+      latestFacesRef.current = { faces: [], width: 0, height: 0, arrivedAt: 0 };
+      trackerFilterRef.current.reset();
+      clearOverlay();
+      return;
+    }
+
+    let alive = true;
+    let rafId = 0;
+
+    if (!trackerClientRef.current) {
+      trackerClientRef.current = new KigFaceWorkerClient();
+    }
+    const client = trackerClientRef.current;
+
+    const drawOverlayFrame = () => {
+      const overlay = expressionCanvasRef.current;
+      if (!overlay) return;
+      const boxW = Math.max(1, Math.round(overlay.clientWidth));
+      const boxH = Math.max(1, Math.round(overlay.clientHeight));
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.round(boxW * dpr);
+      const targetH = Math.round(boxH * dpr);
+      if (overlay.width !== targetW || overlay.height !== targetH) {
+        overlay.width = targetW;
+        overlay.height = targetH;
+      }
+      const ctx = overlay.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, boxW, boxH);
+
+      const latest = latestFacesRef.current;
+      const now = performance.now();
+      if (latest.faces.length === 0 || latest.width <= 0 || latest.height <= 0 || now - latest.arrivedAt > 420) {
+        return;
+      }
+
+      const coverScale = Math.max(boxW / latest.width, boxH / latest.height);
+      const ox = (boxW - latest.width * coverScale) * 0.5;
+      const oy = (boxH - latest.height * coverScale) * 0.5;
+
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.scale(coverScale, coverScale);
+
+      const comp = compiledExpressionRef.current;
+      if (comp) {
+        drawCompiledExpression(ctx, comp, latest.faces, Math.max(latest.width, latest.height));
+      }
+
+      // Sleek M3E face-focus tracking corners when faceFocus is active (`CameraTrackingBoxes.kt`)
+      if (faceFocus) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.lineWidth = Math.max(1.5, 2 / coverScale);
+        ctx.lineCap = 'round';
+        for (const f of latest.faces) {
+          const fw = f.right - f.left;
+          const fh = f.bottom - f.top;
+          if (fw <= 4 || fh <= 4 || f.opacity <= 0.05) continue;
+          const arm = Math.max(8, Math.min(fw, fh) * 0.18);
+          ctx.save();
+          ctx.globalAlpha = f.opacity * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(f.left, f.top + arm);
+          ctx.lineTo(f.left, f.top);
+          ctx.lineTo(f.left + arm, f.top);
+          ctx.moveTo(f.right - arm, f.top);
+          ctx.lineTo(f.right, f.top);
+          ctx.lineTo(f.right, f.top + arm);
+          ctx.moveTo(f.right, f.bottom - arm);
+          ctx.lineTo(f.right, f.bottom);
+          ctx.lineTo(f.right - arm, f.bottom);
+          ctx.moveTo(f.left + arm, f.bottom);
+          ctx.lineTo(f.left, f.bottom);
+          ctx.lineTo(f.left, f.bottom - arm);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    };
+
+    const tick = () => {
+      if (!alive) return;
+      const video = videoRef.current;
+      if (
+        client.isReady &&
+        !client.isBusy &&
+        video &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
+      ) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const maxSide = 480;
+        const scale = Math.min(1, maxSide / Math.max(vw, vh));
+        const sw = Math.max(32, Math.round(vw * scale));
+        const sh = Math.max(32, Math.round(vh * scale));
+        if (!trackerSampleCanvasRef.current) {
+          trackerSampleCanvasRef.current = document.createElement('canvas');
+        }
+        const sc = trackerSampleCanvasRef.current;
+        if (sc.width !== sw || sc.height !== sh) {
+          sc.width = sw;
+          sc.height = sh;
+        }
+        const sctx = sc.getContext('2d', { willReadFrequently: true });
+        if (sctx) {
+          sctx.drawImage(video, 0, 0, sw, sh);
+          const imgData = sctx.getImageData(0, 0, sw, sh);
+          const comp = compiledExpressionRef.current;
+          const sampleSurface = Boolean(comp?.samplesSurface);
+          const reqNow = performance.now();
+          const pending = client.analyze(imgData.data, sw, sh, reqNow, sampleSurface, false);
+          if (pending) {
+            pending.then((res) => {
+              if (!alive) return;
+              const arrived = performance.now();
+              const smoothed = trackerFilterRef.current.update(res.faces, arrived);
+              latestFacesRef.current = {
+                faces: smoothed,
+                width: res.width || sw,
+                height: res.height || sh,
+                arrivedAt: arrived,
+              };
+            });
+          }
+        }
+      }
+      drawOverlayFrame();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(rafId);
+      clearOverlay();
+    };
+  }, [faceTrackingNeeded, faceFocus]);
+
   useEffect(() => {
     return () => {
       webglRendererRef.current?.dispose();
       webglRendererRef.current = null;
+      trackerClientRef.current?.dispose();
+      trackerClientRef.current = null;
     };
   }, []);
 
@@ -1578,6 +1940,28 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       if (filter !== 'ORIGINAL' && filterStrength > 0) {
         applyColorMatrixToCanvas(ctx, outW, outH, filter, filterStrength, activeCustomLut);
       }
+    }
+
+    // Bake active tracked face expression sticker onto the captured photo (`CameraExpressionDraw.kt`)
+    const comp = compiledExpressionRef.current;
+    const latest = latestFacesRef.current;
+    if (
+      comp &&
+      latest.faces.length > 0 &&
+      latest.width > 0 &&
+      latest.height > 0 &&
+      performance.now() - latest.arrivedAt <= 520
+    ) {
+      ctx.save();
+      if (mirrorX) {
+        ctx.translate(outW, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.scale(outW / sw, outH / sh);
+      ctx.translate(-sx, -sy);
+      ctx.scale(vw / latest.width, vh / latest.height);
+      drawCompiledExpression(ctx, comp, latest.faces, Math.max(latest.width, latest.height));
+      ctx.restore();
     }
 
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.93));
@@ -1711,6 +2095,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     if (timerSec > 0) {
       let left: number = timerSec;
       setFiltersOpen(false);
+      setStickersOpen(false);
       setCountdown(left);
       const iv = window.setInterval(() => {
         left -= 1;
@@ -1736,15 +2121,17 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         e.preventDefault();
         triggerShutter();
       } else if (e.key === 'Escape') {
-        if (settingsOpen) setSettingsOpen(false);
+        if (expressionManagerOpen) setExpressionManagerOpen(false);
+        else if (settingsOpen) setSettingsOpen(false);
         else if (filtersOpen) setFiltersOpen(false);
+        else if (stickersOpen) setStickersOpen(false);
         else if (activeParam) setActiveParam(null);
         else navigateBack();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [pageActive, triggerShutter, settingsOpen, filtersOpen, activeParam, navigateBack]);
+  }, [pageActive, triggerShutter, expressionManagerOpen, settingsOpen, filtersOpen, stickersOpen, activeParam, navigateBack]);
 
   const handleImportPhoto = async (file: File) => {
     const rec = await saveMediaBlob(file, 'IMAGE', file.name);
@@ -2184,7 +2571,26 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   );
   const aspectIconName = 'aspect_ratio';
 
-  const toolsOpen = settingsOpen || filtersOpen || activeParam !== null;
+  const toolsOpen = settingsOpen || filtersOpen || stickersOpen || expressionManagerOpen || activeParam !== null;
+
+  const pickerClearanceStyle = useMemo<React.CSSProperties>(
+    () =>
+      vertical
+        ? {
+            width: fullFrame
+              ? `calc(${136 + layout.pickerClearance}px + var(--kigtts-safe-right))`
+              : 136 + layout.pickerClearance,
+            paddingRight: fullFrame
+              ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-right))`
+              : layout.pickerClearance,
+          }
+        : {
+            paddingBottom: fullFrame
+              ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-bottom))`
+              : layout.pickerClearance,
+          },
+    [vertical, fullFrame, layout.pickerClearance],
+  );
 
   // Camera Settings Panel 3-column tiles (`CameraSettingsPanel.kt`)
   const settingTiles: {
@@ -2244,7 +2650,32 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             onClick: () => {
               setSettingsOpen(false);
               setActiveParam(null);
+              setStickersOpen(false);
               setFiltersOpen(true);
+            },
+          },
+          {
+            id: 'stickers',
+            title: t('expression.title', undefined, '面部贴纸'),
+            value: activeExpressionEffect?.name || t('option.off', undefined, '关闭'),
+            icon: 'face',
+            onClick: () => {
+              setSettingsOpen(false);
+              setActiveParam(null);
+              setFiltersOpen(false);
+              setStickersOpen(true);
+            },
+          },
+          {
+            id: 'face-focus',
+            title: t('expression.focus', undefined, '面部追踪'),
+            value: faceFocus ? '开启' : '关闭',
+            icon: 'center_focus_strong',
+            onClick: () => {
+              const next = !faceFocus;
+              setFaceFocus(next);
+              updatePersisted((p) => ({ ...p, camera: { ...p.camera, faceFocus: next } }));
+              haptic(8);
             },
           },
         ]
@@ -2432,6 +2863,24 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             display: webglActive ? 'block' : 'none',
             pointerEvents: 'none',
             zIndex: 1,
+          }}
+        />
+
+        {/* Real-time KIGARFACE Expression Sticker & Face-Focus Tracking Overlay (`CameraExpressionDraw.kt`) */}
+        <canvas
+          ref={expressionCanvasRef}
+          data-testid="camera-expression-overlay"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            display: faceTrackingNeeded ? 'block' : 'none',
+            pointerEvents: 'none',
+            transform: `${facing === 'user' && persisted.camera.mirrorFront ? 'scaleX(-1) ' : ''}scale(${zoom})`,
+            transformOrigin: 'center center',
+            transition: zoomDialDragging || instantMotion ? 'none' : 'transform 140ms ease-out',
+            zIndex: 2,
           }}
         />
 
@@ -3136,27 +3585,12 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             </>
           );
 
-          const drawerClearanceStyle: React.CSSProperties = vertical
-            ? {
-                width: fullFrame
-                  ? `calc(${136 + layout.pickerClearance}px + var(--kigtts-safe-right))`
-                  : 136 + layout.pickerClearance,
-                paddingRight: fullFrame
-                  ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-right))`
-                  : layout.pickerClearance,
-              }
-            : {
-                paddingBottom: fullFrame
-                  ? `calc(${layout.pickerClearance}px + var(--kigtts-safe-bottom))`
-                  : layout.pickerClearance,
-              };
-
           return (
             <div
               onClick={(e) => e.stopPropagation()}
               data-testid="camera-filters"
               className={`cam-filters-drawer ${vertical ? 'is-vertical' : ''} ${filtersVisible ? 'is-open' : ''} ${instantMotion ? 'is-instant' : ''}`}
-              style={drawerClearanceStyle}
+              style={pickerClearanceStyle}
             >
               {vertical ? (
                 <>
@@ -3468,6 +3902,25 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             </div>
           );
         })()}
+        {/* Inside-Viewfinder Face Sticker Picker (`CameraFaceStickerPicker.kt` + `CameraViewfinderPicker.kt`) */}
+        {stickersMounted && mode !== 'SCAN' && (
+          <CameraExpressionPickerDrawer
+            effects={expressionCatalog}
+            selectedId={expressionId}
+            vertical={vertical}
+            visible={stickersVisible}
+            instant={instantMotion}
+            clearanceStyle={pickerClearanceStyle}
+            trackerState={trackerState}
+            t={t}
+            onSelect={handleSelectExpression}
+            onClose={() => setStickersOpen(false)}
+            onOpenManager={() => {
+              setStickersOpen(false);
+              setExpressionManagerOpen(true);
+            }}
+          />
+        )}
       </div>
 
       {/* 2. Floating Top-Left Back Button (`CameraCornerToolbar.kt`) */}
@@ -3487,6 +3940,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           onClick={() => {
             if (recording) toggleVideoRecord();
             else if (filtersOpen) setFiltersOpen(false);
+            else if (stickersOpen) setStickersOpen(false);
             else if (activeParam) setActiveParam(null);
             else navigateBack();
           }}
@@ -3517,6 +3971,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             data-testid="camera-filter-toggle"
             onClick={() => {
               setActiveParam(null);
+              setStickersOpen(false);
               setFiltersOpen((v) => !v);
             }}
           >
@@ -3541,6 +3996,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           data-testid="camera-settings"
           onClick={() => {
             setFiltersOpen(false);
+            setStickersOpen(false);
             setActiveParam(null);
             setSettingsOpen(true);
           }}
@@ -3550,7 +4006,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       </div>
 
       {/* 4. Floating Parameter Rail (`CameraParameterRail.kt` + `CameraZoomControls.kt` + `CameraExposureRail.kt`)
-          Portrait: [EV] [Zoom/Ruler] horizontal | Landscape: [Zoom/Vertical Ruler] [EV (bottom)] vertical */}
+          Portrait: [EV] [Zoom/Ruler] [Face Stickers] horizontal
+          Landscape: [Face Stickers (top)] [Zoom/Vertical Ruler] [EV (bottom)] vertical */}
       {mode !== 'SCAN' && (
         <div
           data-testid="camera-zoom-rail"
@@ -3566,28 +4023,55 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             justifyContent: 'center',
             gap: 10,
             zIndex: 18,
-            opacity: filtersOpen || zoomDialActive ? 0 : 1,
-            pointerEvents: filtersOpen || zoomDialActive ? 'none' : 'auto',
-            transform: filtersOpen
-              ? vertical
-                ? 'translate3d(10px, 0, 0)'
-                : 'translate3d(0, 10px, 0)'
-              : 'translate3d(0, 0, 0)',
+            opacity: filtersOpen || stickersOpen || zoomDialActive ? 0 : 1,
+            pointerEvents: filtersOpen || stickersOpen || zoomDialActive ? 'none' : 'auto',
+            transform:
+              filtersOpen || stickersOpen
+                ? vertical
+                  ? 'translate3d(10px, 0, 0)'
+                  : 'translate3d(0, 10px, 0)'
+                : 'translate3d(0, 0, 0)',
             transition: instantMotion
               ? 'none'
               : 'left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease, opacity 120ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
         >
-          {/* In Portrait: Left = EV */}
-          {!activeParam && !vertical && mode !== 'PRO' && (
+          {/* In Portrait: Left = EV (or balancing spacer in PRO mode so zoom pill stays centered) */}
+          {!activeParam && !vertical && (
+            mode !== 'PRO' ? (
+              <button
+                type="button"
+                className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
+                title="曝光补偿"
+                data-testid="camera-global-exposure"
+                onClick={() => {
+                  setFiltersOpen(false);
+                  setStickersOpen(false);
+                  setActiveParam('EV');
+                }}
+              >
+                <SymbolIcon name="exposure" size={21} />
+              </button>
+            ) : (
+              <div style={{ width: 44, height: 44, flexShrink: 0, pointerEvents: 'none' }} aria-hidden="true" />
+            )
+          )}
+
+          {/* In Landscape: Top = Face Stickers (`CameraParameterRail.kt:39-40`) */}
+          {!activeParam && vertical && (
             <button
               type="button"
-              className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
-              title="曝光补偿"
-              data-testid="camera-global-exposure"
-              onClick={() => setActiveParam('EV')}
+              className={`cam-tonal-btn ${stickersOpen || activeExpressionEffect !== null ? 'is-active' : ''}`}
+              title={t('expression.title', undefined, '面部贴纸')}
+              data-testid="camera-face-stickers"
+              onClick={() => {
+                setFiltersOpen(false);
+                setActiveParam(null);
+                setStickersOpen((v) => !v);
+                haptic(8);
+              }}
             >
-              <SymbolIcon name="exposure" size={21} />
+              <SymbolIcon name="face" size={21} />
             </button>
           )}
 
@@ -3772,17 +4256,43 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             )}
           </div>
 
-          {/* In Landscape: Bottom = EV (`CameraExposureRail.kt`) */}
-          {!activeParam && vertical && mode !== 'PRO' && (
+          {/* In Portrait: Right = Face Stickers (`CameraParameterRail.kt:39-40`) */}
+          {!activeParam && !vertical && (
             <button
               type="button"
-              className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
-              title="曝光补偿"
-              data-testid="camera-global-exposure"
-              onClick={() => setActiveParam('EV')}
+              className={`cam-tonal-btn ${stickersOpen || activeExpressionEffect !== null ? 'is-active' : ''}`}
+              title={t('expression.title', undefined, '面部贴纸')}
+              data-testid="camera-face-stickers"
+              onClick={() => {
+                setFiltersOpen(false);
+                setActiveParam(null);
+                setStickersOpen((v) => !v);
+                haptic(8);
+              }}
             >
-              <SymbolIcon name="exposure" size={21} />
+              <SymbolIcon name="face" size={21} />
             </button>
+          )}
+
+          {/* In Landscape: Bottom = EV (or balancing spacer in PRO mode) */}
+          {!activeParam && vertical && (
+            mode !== 'PRO' ? (
+              <button
+                type="button"
+                className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
+                title="曝光补偿"
+                data-testid="camera-global-exposure"
+                onClick={() => {
+                  setFiltersOpen(false);
+                  setStickersOpen(false);
+                  setActiveParam('EV');
+                }}
+              >
+                <SymbolIcon name="exposure" size={21} />
+              </button>
+            ) : (
+              <div style={{ width: 44, height: 44, flexShrink: 0, pointerEvents: 'none' }} aria-hidden="true" />
+            )
           )}
         </div>
       )}
@@ -3824,13 +4334,14 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             alignItems: 'center',
             padding: vertical ? '6px 0' : '0 6px',
             zIndex: 18,
-            opacity: filtersOpen || zoomDialActive ? 0 : 1,
-            pointerEvents: filtersOpen || zoomDialActive ? 'none' : 'auto',
-            transform: filtersOpen
-              ? vertical
-                ? 'translate3d(10px, 0, 0)'
-                : 'translate3d(0, 10px, 0)'
-              : 'translate3d(0, 0, 0)',
+            opacity: filtersOpen || stickersOpen || zoomDialActive ? 0 : 1,
+            pointerEvents: filtersOpen || stickersOpen || zoomDialActive ? 'none' : 'auto',
+            transform:
+              filtersOpen || stickersOpen
+                ? vertical
+                  ? 'translate3d(10px, 0, 0)'
+                  : 'translate3d(0, 10px, 0)'
+                : 'translate3d(0, 0, 0)',
             transition: instantMotion
               ? 'none'
               : 'opacity 140ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -4468,6 +4979,20 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           </div>
         </div>
       )}
+
+      {/* Expression Stickers Manager & Custom Editor Modal */}
+      <CameraExpressionManagerModal
+        open={expressionManagerOpen}
+        effects={expressionCatalog}
+        selectedId={expressionId}
+        t={t}
+        onClose={() => setExpressionManagerOpen(false)}
+        onApply={handleSelectExpression}
+        onSaveEffect={handleSaveCustomExpression}
+        onDeleteEffect={handleDeleteCustomExpression}
+        onImportPack={handleImportExpressionPack}
+        showToast={showToast}
+      />
 
       {/* Scan Result Dialog */}
       <ModalDialog

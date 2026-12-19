@@ -6,6 +6,7 @@ import type {
   CustomFontRecord,
   CustomLutRecord,
   Destination,
+  ExpressionEffect,
   FeedbackSettings,
   LedSettings,
   MediaScaleMode,
@@ -129,6 +130,8 @@ export const DEFAULT_CAMERA: CameraSettings = {
     aberration: 0,
     bloom: 0,
   },
+  expressionId: null,
+  faceFocus: false,
   timerSeconds: 0,
   preferSystemCamera: false,
   cameraChoicePrompted: false,
@@ -170,6 +173,10 @@ export interface PersistedState {
   albumPhotos: AlbumPhoto[];
   customFonts: CustomFontRecord[];
   customLuts: CustomLutRecord[];
+  /** Custom or overridden camera face expression stickers (compatible with `.kigexpression` packs) */
+  customExpressions?: ExpressionEffect[];
+  /** Custom display order of camera face expression IDs */
+  expressionOrder?: string[];
 }
 
 function loadPersisted(): PersistedState {
@@ -200,6 +207,8 @@ function loadPersisted(): PersistedState {
     albumPhotos: [],
     customFonts: [],
     customLuts: [],
+    customExpressions: [],
+    expressionOrder: [],
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -249,6 +258,8 @@ function loadPersisted(): PersistedState {
         },
       },
       customLuts: Array.isArray(parsed.customLuts) ? parsed.customLuts : [],
+      customExpressions: Array.isArray(parsed.customExpressions) ? parsed.customExpressions : [],
+      expressionOrder: Array.isArray(parsed.expressionOrder) ? parsed.expressionOrder : [],
     };
   } catch {
     return fallback;

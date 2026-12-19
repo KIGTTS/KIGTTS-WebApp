@@ -1,5 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const ORT_WASM_FILES = ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm'] as const;
+
+function kigttsOrtWasmPlugin(): Plugin {
+  const distDir = path.resolve(__dirname, 'node_modules/onnxruntime-web/dist');
+  return {
+    name: 'kigtts-ort-wasm',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const cleanUrl = (req.url || '').split('?')[0];
+        const prefix = '/assets/ort/';
+        if (!cleanUrl.startsWith(prefix)) return next();
+        const fileName = cleanUrl.slice(prefix.length);
+        if (!(ORT_WASM_FILES as readonly string[]).includes(fileName)) return next();
+        const fullPath = path.join(distDir, fileName);
+        if (!fs.existsSync(fullPath)) return next();
+        res.setHeader(
+          'Content-Type',
+          fileName.endsWith('.wasm') ? 'application/wasm' : 'application/javascript; charset=utf-8',
+        );
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        fs.createReadStream(fullPath).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const fileName of ORT_WASM_FILES) {
+        const fullPath = path.join(distDir, fileName);
+        if (fs.existsSync(fullPath)) {
+          this.emitFile({
+            type: 'asset',
+            fileName: `assets/ort/${fileName}`,
+            source: fs.readFileSync(fullPath),
+          });
+        }
+      }
+    },
+  };
+}
 
 const STATIC_PRECACHE_ASSETS = [
   './',
@@ -43,7 +83,13 @@ function kigttsOfflineSwPlugin(): Plugin {
     apply: 'build',
     generateBundle(_, bundle) {
       const emitted = Object.keys(bundle)
-        .filter((name) => name !== 'sw.js' && !name.endsWith('.map'))
+        .filter(
+          (name) =>
+            name !== 'sw.js' &&
+            !name.endsWith('.map') &&
+            !name.endsWith('.wasm') &&
+            !name.startsWith('assets/ort/'),
+        )
         .map((name) => `./${name.replace(/^\.?\//, '')}`);
       const precacheList = Array.from(new Set([...STATIC_PRECACHE_ASSETS, ...emitted]));
       const version = `kigtts-web-1.0.0-${shortHash(precacheList.join('|'))}`;
@@ -147,8 +193,14 @@ self.addEventListener('fetch', (event) => {
 }
 
 export default defineConfig({
-  plugins: [react(), kigttsOfflineSwPlugin()],
+  plugins: [react(), kigttsOrtWasmPlugin(), kigttsOfflineSwPlugin()],
   base: './',
+  optimizeDeps: {
+    exclude: ['onnxruntime-web'],
+  },
+  worker: {
+    format: 'es',
+  },
   build: {
     target: 'es2022',
     sourcemap: false,

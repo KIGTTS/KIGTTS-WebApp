@@ -12,6 +12,7 @@
     "@material/material-color-utilities": "^0.3.0",
     "fflate": "^0.8.4",
     "material-icons": "^1.13.14",
+    "onnxruntime-web": "^1.31.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

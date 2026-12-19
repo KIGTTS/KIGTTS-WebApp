@@ -226,6 +226,37 @@ export type WatermarkStyle = 'NONE' | 'STANDARD' | 'CLASSIC' | 'CHECK_IN';
 export type CameraAspect = '4:3' | '3:4' | '1:1' | '16:9' | 'FULL';
 export type CameraMode = 'SCAN' | 'PRO' | 'VIDEO' | 'PHOTO';
 
+export type ExpressionAnchor =
+  | 'FACE'
+  | 'EYES'
+  | 'LEFT_EYE'
+  | 'RIGHT_EYE'
+  | 'MOUTH'
+  | 'NOSE'
+  | 'FOREHEAD';
+
+export interface ExpressionLayer {
+  svg: string;
+  anchor: ExpressionAnchor;
+  scale: number;
+  x: number;
+  y: number;
+  rotation: number;
+  opacity: number;
+  hideUnderFringe?: boolean;
+  blurBase?: boolean;
+  pivotY?: number | null;
+  bitmapWebp?: string | null;
+  flipX?: boolean;
+}
+
+export interface ExpressionEffect {
+  id: string;
+  name: string;
+  layers: ExpressionLayer[];
+  blurFace?: boolean | null;
+}
+
 export interface CameraSettings {
   shutterSound: boolean;
   showGrid: boolean;
@@ -236,6 +267,10 @@ export interface CameraSettings {
   filterStrength?: number;
   customLutId?: string | null;
   effects?: PhotoEffectLevels;
+  /** Active camera face expression sticker ID (`builtin.*`, `local.*`, `pack.*`) or null when off */
+  expressionId?: string | null;
+  /** Live KIGARFACE face tracking indicator & focus assist */
+  faceFocus?: boolean;
   timerSeconds: 0 | 3 | 5 | 10;
   /** Prefer directly opening the device System Camera on Home camera tap (long-press opens KIGTTS Camera) */
   preferSystemCamera: boolean;
