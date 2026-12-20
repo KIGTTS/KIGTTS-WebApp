@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { flushSync } from 'react-dom';
 import { useApp, getMediaObjectUrl } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import type { GestureShapeId, SubtitleAlignment } from '../../types/app';
-import { DetentSlider, ElasticButtonGroup, ModalDialog } from '../../components/M3Controls';
+import { DetentSlider, ElasticButtonGroup, ModalDialog, PopupMenu } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
 import { LedCanvas, LedStyleDialog } from './LedCanvas';
 import { clearSubtitleFitCache, measureFittingSubtitleSize } from './subtitleAutoSize';
@@ -754,152 +754,142 @@ export const SubtitleCard: React.FC<{
                 ]}
               />
 
-              {/* Dropdown Menu (EditorToolbar.kt) rendered via portal to avoid transformed ancestor containing-block drift */}
-              {menuOpen &&
-                createPortal(
+              {/* Dropdown Menu (EditorToolbar.kt) rendered via portal with enter + exit animation */}
+              <PopupMenu
+                open={menuOpen}
+                onClose={() => setMenuOpen(false)}
+                testId="subtitle-overflow-menu"
+                zIndex={900}
+                style={{
+                  top: menuPos.top,
+                  left: menuPos.left,
+                  transformOrigin: 'top left',
+                  maxHeight: '70dvh',
+                  overflowY: 'auto',
+                }}
+              >
+                {!contentOpen && (
+                  <button
+                    type="button"
+                    className="popup-menu-item"
+                    disabled={!subtitleText.trim()}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      handleAddToQuickText();
+                    }}
+                  >
+                    <SymbolIcon name="add" size={20} />
+                    <span>{t('quick.add_from_text', undefined, '添加到快捷文本')}</span>
+                  </button>
+                )}
+
+                {activeMedia?.type === 'MEDIA' && (
                   <>
-                    <div
-                      style={{ position: 'fixed', inset: 0, zIndex: 900 }}
-                      onClick={() => setMenuOpen(false)}
-                    />
-                    <div
-                      className="popup-menu"
-                      data-testid="subtitle-overflow-menu"
-                      style={{
-                        position: 'fixed',
-                        zIndex: 910,
-                        top: menuPos.top,
-                        left: menuPos.left,
-                        transformOrigin: 'top left',
-                        maxHeight: '70dvh',
-                        overflowY: 'auto',
-                      }}
-                    >
-                    {!contentOpen && (
+                    {(['FIT', 'FILL', 'ORIGINAL'] as const).map((m) => (
                       <button
-                        type="button"
-                        className="popup-menu-item"
-                        disabled={!subtitleText.trim()}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          handleAddToQuickText();
-                        }}
-                      >
-                        <SymbolIcon name="add" size={20} />
-                        <span>{t('quick.add_from_text', undefined, '添加到快捷文本')}</span>
-                      </button>
-                    )}
-
-                    {activeMedia?.type === 'MEDIA' && (
-                      <>
-                        {(['FIT', 'FILL', 'ORIGINAL'] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            className="popup-menu-item"
-                            onClick={() => {
-                              setMediaScale(m);
-                              setMenuOpen(false);
-                            }}
-                          >
-                            <SymbolIcon name={mediaScale === m ? 'check' : 'aspect_ratio'} size={20} />
-                            <span>{m === 'FIT' ? '完整显示' : m === 'FILL' ? '铺满裁剪' : '原始比例'}</span>
-                          </button>
-                        ))}
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      className="popup-menu-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setSubtitleFullscreen((f) => !f);
-                      }}
-                    >
-                      <SymbolIcon name={subtitleFullscreen ? 'fullscreen_exit' : 'fullscreen'} size={20} />
-                      <span>{subtitleFullscreen ? t('subtitle.exit_fullscreen', undefined, '退出全屏') : t('subtitle.show_fullscreen', undefined, '全屏显示字幕')}</span>
-                    </button>
-
-                    {!ink && !contentOpen && (
-                      <button
+                        key={m}
                         type="button"
                         className="popup-menu-item"
                         onClick={() => {
+                          setMediaScale(m);
                           setMenuOpen(false);
-                          setLed((prev) => ({ ...prev, enabled: !prev.enabled }));
                         }}
                       >
-                        <SymbolIcon name="blur_on" size={20} />
-                        <span>LED 灯牌模式</span>
-                        {persisted.led.enabled && (
-                          <span className="popup-menu-item-trailing">
-                            <SymbolIcon name="check" size={18} />
-                          </span>
-                        )}
+                        <SymbolIcon name={mediaScale === m ? 'check' : 'aspect_ratio'} size={20} />
+                        <span>{m === 'FIT' ? '完整显示' : m === 'FILL' ? '铺满裁剪' : '原始比例'}</span>
                       </button>
+                    ))}
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  className="popup-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSubtitleFullscreen((f) => !f);
+                  }}
+                >
+                  <SymbolIcon name={subtitleFullscreen ? 'fullscreen_exit' : 'fullscreen'} size={20} />
+                  <span>{subtitleFullscreen ? t('subtitle.exit_fullscreen', undefined, '退出全屏') : t('subtitle.show_fullscreen', undefined, '全屏显示字幕')}</span>
+                </button>
+
+                {!ink && !contentOpen && (
+                  <button
+                    type="button"
+                    className="popup-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setLed((prev) => ({ ...prev, enabled: !prev.enabled }));
+                    }}
+                  >
+                    <SymbolIcon name="blur_on" size={20} />
+                    <span>LED 灯牌模式</span>
+                    {persisted.led.enabled && (
+                      <span className="popup-menu-item-trailing">
+                        <SymbolIcon name="check" size={18} />
+                      </span>
                     )}
+                  </button>
+                )}
 
-                    {ledEnabled && (
-                      <button
-                        type="button"
-                        className="popup-menu-item"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          setLedDialog(true);
-                        }}
-                      >
-                        <SymbolIcon name="tune" size={20} />
-                        <span>LED 灯牌样式…</span>
-                      </button>
-                    )}
+                {ledEnabled && (
+                  <button
+                    type="button"
+                    className="popup-menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setLedDialog(true);
+                    }}
+                  >
+                    <SymbolIcon name="tune" size={20} />
+                    <span>LED 灯牌样式…</span>
+                  </button>
+                )}
 
-                    <button
-                      type="button"
-                      className="popup-menu-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setWeightDialog(true);
-                      }}
-                    >
-                      <SymbolIcon name="tune" size={20} />
-                      <span>{t('subtitle.adjust_weight', undefined, '调整字重')}</span>
-                      <span className="popup-menu-item-trailing">{effectiveWeight}</span>
-                    </button>
+                <button
+                  type="button"
+                  className="popup-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setWeightDialog(true);
+                  }}
+                >
+                  <SymbolIcon name="tune" size={20} />
+                  <span>{t('subtitle.adjust_weight', undefined, '调整字重')}</span>
+                  <span className="popup-menu-item-trailing">{effectiveWeight}</span>
+                </button>
 
-                    <button
-                      type="button"
-                      className="popup-menu-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setSubtitleAppearance((prev) => ({ ...prev, bold: !prev.bold }));
-                      }}
-                    >
-                      <SymbolIcon name="format_bold" size={20} />
-                      <span>{t(appearance.bold ? 'subtitle.bold_off' : 'subtitle.bold_on', undefined, '打开粗体')}</span>
-                      {appearance.bold && (
-                        <span className="popup-menu-item-trailing">
-                          <SymbolIcon name="check" size={18} />
-                        </span>
-                      )}
-                    </button>
+                <button
+                  type="button"
+                  className="popup-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setSubtitleAppearance((prev) => ({ ...prev, bold: !prev.bold }));
+                  }}
+                >
+                  <SymbolIcon name="format_bold" size={20} />
+                  <span>{t(appearance.bold ? 'subtitle.bold_off' : 'subtitle.bold_on', undefined, '打开粗体')}</span>
+                  {appearance.bold && (
+                    <span className="popup-menu-item-trailing">
+                      <SymbolIcon name="check" size={18} />
+                    </span>
+                  )}
+                </button>
 
-                    <button
-                      type="button"
-                      className="popup-menu-item"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setAlignDialog(true);
-                      }}
-                    >
-                      <SymbolIcon name="format_align_center" size={20} />
-                      <span>{t('subtitle.align', undefined, '文本对齐')}</span>
-                      <span className="popup-menu-item-trailing">{alignMeta.label}</span>
-                    </button>
-                  </div>
-                </>,
-                document.body,
-              )}
+                <button
+                  type="button"
+                  className="popup-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setAlignDialog(true);
+                  }}
+                >
+                  <SymbolIcon name="format_align_center" size={20} />
+                  <span>{t('subtitle.align', undefined, '文本对齐')}</span>
+                  <span className="popup-menu-item-trailing">{alignMeta.label}</span>
+                </button>
+              </PopupMenu>
             </div>
           )}
         </div>

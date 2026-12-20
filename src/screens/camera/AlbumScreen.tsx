@@ -20,7 +20,7 @@ import {
   POLAROID_FORMATS,
   POLAROID_FRAMES,
 } from '../../data/presets';
-import { DetentSlider, ModalDialog, PageScaffold, SegmentedChoice } from '../../components/M3Controls';
+import { DetentSlider, ModalDialog, PageScaffold, SegmentedChoice, useAnimatedPresence } from '../../components/M3Controls';
 import { drawLogoWordmarkOnCanvas, LogoWordmark, SymbolIcon } from '../../components/BrandMark';
 import { WatermarkPickerContent } from '../../components/WatermarkPickerContent';
 import {
@@ -1324,7 +1324,12 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
   const [exportBusy, setExportBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [readyExport, setReadyExport] = useState<BatchExportReadyState | null>(null);
+  const lastReadyExportRef = useRef<BatchExportReadyState | null>(null);
+  if (readyExport) lastReadyExportRef.current = readyExport;
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const selectionBarPresence = useAnimatedPresence(selectionMode, 185);
+  const lastSelectedCountRef = useRef(0);
+  if (selectionMode) lastSelectedCountRef.current = selectedIds.size;
 
   const lastSelectedIdRef = useRef<string | null>(null);
   const suppressClickUntilRef = useRef(0);
@@ -2061,13 +2066,14 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     showToast(`已删除 ${targets.length} 项`);
   }, [persisted.albumPhotos, selectedIds, updatePersisted, cleanupUnreferencedMedia, exitSelectionMode, showToast]);
 
+  const modalReadyExport = readyExport ?? lastReadyExportRef.current;
   const renderExportModal = (
     <ModalDialog
       open={Boolean(readyExport)}
       title={
-        readyExport?.singleShareFallback
+        modalReadyExport?.singleShareFallback
           ? '准备就绪'
-          : `已准备好 ${readyExport?.items.length ?? 0} 项`
+          : `已准备好 ${modalReadyExport?.items.length ?? 0} 项`
       }
       onClose={() => setReadyExport(null)}
       maxWidth={380}
@@ -2077,20 +2083,20 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         </button>
       }
     >
-      {readyExport && (
+      {modalReadyExport && (
         <div
           data-testid="album-batch-export-modal"
           style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
         >
           <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)' }}>
-            {readyExport.singleShareFallback
-              ? `文件大小约 ${formatByteSize(readyExport.totalBytes)}，轻点下方按钮即可保存。`
-              : isIos && readyExport.canShare
-              ? `共 ${readyExport.items.length} 项（约 ${formatByteSize(readyExport.totalBytes)}）。选择「存至系统相册」可在系统分享菜单中点击「存储 ${readyExport.items.length} 张图像」直接写入相册。`
-              : `共 ${readyExport.items.length} 项（约 ${formatByteSize(readyExport.totalBytes)}），请选择导出方式：`}
+            {modalReadyExport.singleShareFallback
+              ? `文件大小约 ${formatByteSize(modalReadyExport.totalBytes)}，轻点下方按钮即可保存。`
+              : isIos && modalReadyExport.canShare
+              ? `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}）。选择「存至系统相册」可在系统分享菜单中点击「存储 ${modalReadyExport.items.length} 张图像」直接写入相册。`
+              : `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}），请选择导出方式：`}
           </div>
 
-          {isIos && readyExport.canShare && (
+          {isIos && modalReadyExport.canShare && (
             <button
               type="button"
               className="m3e-btn m3e-btn-filled"
@@ -2100,29 +2106,29 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
             >
               <SymbolIcon name="ios_share" size={18} />
               <span>
-                {readyExport.items.length === 1
+                {modalReadyExport.items.length === 1
                   ? '存至系统相册 / 分享'
-                  : `存至系统相册 / 分享 (${readyExport.items.length} 项)`}
+                  : `存至系统相册 / 分享 (${modalReadyExport.items.length} 项)`}
               </span>
             </button>
           )}
 
           <button
             type="button"
-            className={`m3e-btn ${isIos && readyExport.canShare ? 'm3e-btn-tonal' : 'm3e-btn-filled'}`}
+            className={`m3e-btn ${isIos && modalReadyExport.canShare ? 'm3e-btn-tonal' : 'm3e-btn-filled'}`}
             data-testid="album-batch-zip-btn"
             style={{ width: '100%', justifyContent: 'center' }}
             onClick={executeReadyZipDownload}
           >
-            <SymbolIcon name={readyExport.items.length === 1 ? 'download' : 'folder_zip'} size={18} />
+            <SymbolIcon name={modalReadyExport.items.length === 1 ? 'download' : 'folder_zip'} size={18} />
             <span>
-              {readyExport.items.length === 1
+              {modalReadyExport.items.length === 1
                 ? '下载文件到本地'
-                : `打包为 ZIP 下载 (${readyExport.items.length} 项)`}
+                : `打包为 ZIP 下载 (${modalReadyExport.items.length} 项)`}
             </span>
           </button>
 
-          {!isIos && readyExport.canShare && (
+          {!isIos && modalReadyExport.canShare && (
             <button
               type="button"
               className="m3e-btn m3e-btn-tonal"
@@ -2131,11 +2137,11 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               onClick={executeReadyShare}
             >
               <SymbolIcon name="share" size={18} />
-              <span>系统分享 ({readyExport.items.length} 项)</span>
+              <span>系统分享 ({modalReadyExport.items.length} 项)</span>
             </button>
           )}
 
-          {!isIos && readyExport.items.length > 1 && (
+          {!isIos && modalReadyExport.items.length > 1 && (
             <button
               type="button"
               className="m3e-btn m3e-btn-tonal"
@@ -2144,7 +2150,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               onClick={executeReadySequentialDownload}
             >
               <SymbolIcon name="download" size={18} />
-              <span>逐张保存到本地 ({readyExport.items.length} 项)</span>
+              <span>逐张保存到本地 ({modalReadyExport.items.length} 项)</span>
             </button>
           )}
         </div>
@@ -2411,69 +2417,73 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         )}
       </PageScaffold>
 
-      {/* Sticky Floating M3E Multi-Select Bottom Action Bar */}
-      {selectionMode && (
-        <div
-          className="album-selection-bar"
-          data-testid="album-selection-bar"
-          role="toolbar"
-          aria-label="相册多选操作栏"
-        >
-          <button
-            type="button"
-            className="m3e-btn m3e-btn-filled"
-            data-testid="album-batch-export"
-            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
-            style={{ flex: 1, minWidth: 0, justifyContent: 'center', padding: '0 14px' }}
-            onClick={handleBatchExport}
+      {/* Sticky Floating M3E Multi-Select Bottom Action Bar (enter + exit slide/fade motion) */}
+      {selectionBarPresence.mounted && (() => {
+        const displayCount = selectionMode ? selectedCount : lastSelectedCountRef.current;
+        return (
+          <div
+            className={`album-selection-bar ${selectionBarPresence.visible ? 'is-open' : selectionBarPresence.closing ? 'is-closing' : ''}`}
+            data-testid="album-selection-bar"
+            role="toolbar"
+            aria-label="相册多选操作栏"
+            style={{ pointerEvents: selectionMode ? 'auto' : 'none' }}
           >
-            <SymbolIcon name="download" size={18} />
-            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {batchProgress
-                ? `处理 ${batchProgress.done}/${batchProgress.total}…`
-                : selectedCount > 0
-                ? `导出 (${selectedCount})`
-                : '批量导出'}
-            </span>
-          </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              data-testid="album-batch-export"
+              disabled={displayCount === 0 || exportBusy || Boolean(batchProgress)}
+              style={{ flex: 1, minWidth: 0, justifyContent: 'center', padding: '0 14px' }}
+              onClick={handleBatchExport}
+            >
+              <SymbolIcon name="download" size={18} />
+              <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {batchProgress
+                  ? `处理 ${batchProgress.done}/${batchProgress.total}…`
+                  : displayCount > 0
+                  ? `导出 (${displayCount})`
+                  : '批量导出'}
+              </span>
+            </button>
 
-          <button
-            type="button"
-            className="m3e-btn m3e-btn-tonal"
-            data-testid="album-batch-quickcard"
-            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
-            title="添加到快捷卡片"
-            style={{ padding: '0 12px', flexShrink: 0 }}
-            onClick={handleBatchAddQuickCards}
-          >
-            <SymbolIcon name="add_to_photos" size={18} />
-            <span>卡片</span>
-          </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-tonal"
+              data-testid="album-batch-quickcard"
+              disabled={displayCount === 0 || exportBusy || Boolean(batchProgress)}
+              title="添加到快捷卡片"
+              style={{ padding: '0 12px', flexShrink: 0 }}
+              onClick={handleBatchAddQuickCards}
+            >
+              <SymbolIcon name="add_to_photos" size={18} />
+              <span>卡片</span>
+            </button>
 
-          <button
-            type="button"
-            className="m3e-btn m3e-btn-tonal"
-            data-testid="album-batch-delete"
-            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
-            style={{
-              padding: '0 12px',
-              flexShrink: 0,
-              background:
-                selectedCount > 0
-                  ? 'var(--md-sys-color-error-container)'
-                  : undefined,
-              color:
-                selectedCount > 0
-                  ? 'var(--md-sys-color-on-error-container)'
-                  : undefined,
-            }}
-            onClick={() => setBatchDeleteOpen(true)}
-          >
-            <SymbolIcon name="delete_outline" size={18} />
-            <span>删除</span>
-          </button>
-        </div>
-      )}
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-tonal"
+              data-testid="album-batch-delete"
+              disabled={displayCount === 0 || exportBusy || Boolean(batchProgress)}
+              style={{
+                padding: '0 12px',
+                flexShrink: 0,
+                background:
+                  displayCount > 0
+                    ? 'var(--md-sys-color-error-container)'
+                    : undefined,
+                color:
+                  displayCount > 0
+                    ? 'var(--md-sys-color-on-error-container)'
+                    : undefined,
+              }}
+              onClick={() => setBatchDeleteOpen(true)}
+            >
+              <SymbolIcon name="delete_outline" size={18} />
+              <span>删除</span>
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Batch Delete Confirmation Dialog */}
       <ModalDialog

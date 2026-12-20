@@ -8,8 +8,10 @@ import {
   ModalDialog,
   PageScaffold,
   SegmentedChoice,
+  useAnimatedPresence,
 } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
+import { registerBackHandler } from '../../utils/backNavigation';
 
 const SKETCH_COLORS = [
   '#1A1C1C',
@@ -208,10 +210,29 @@ export const SketchScreen: React.FC = () => {
 
   // Popovers & dialogs
   const [toolMenu, setToolMenu] = useState<'PEN' | 'ERASER' | null>(null);
+  const lastToolMenuRef = useRef<'PEN' | 'ERASER'>('PEN');
+  if (toolMenu) lastToolMenuRef.current = toolMenu;
+  const toolPopover = useAnimatedPresence(Boolean(toolMenu), 170);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [paperDialogOpen, setPaperDialogOpen] = useState(false);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+
+  useEffect(() => {
+    if (!toolMenu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setToolMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    const unregisterBack = registerBackHandler(() => {
+      setToolMenu(null);
+      return true;
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unregisterBack();
+    };
+  }, [toolMenu]);
 
   // Viewport zoom / pan
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
@@ -779,26 +800,14 @@ export const SketchScreen: React.FC = () => {
           </button>
         </div>
 
-        {/* Pen / Eraser popover */}
-        {toolMenu && (
+        {/* Pen / Eraser popover (smooth enter + exit motion) */}
+        {toolPopover.mounted && (
           <div
-            style={{
-              position: 'absolute',
-              ...(landscape
-                ? { right: 80, top: '50%', transform: 'translateY(-50%)' }
-                : { bottom: 'calc(84px + var(--kigtts-safe-bottom))', left: '50%', transform: 'translateX(-50%)' }),
-              width: 280,
-              padding: 16,
-              borderRadius: 20,
-              background: 'var(--md-sys-color-surface-container)',
-              boxShadow: '0 10px 30px rgba(0,0,0,0.2)',
-              zIndex: 25,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 12,
-            }}
+            data-testid="sketch-tool-popover"
+            className={`sketch-tool-popover ${landscape ? 'is-landscape' : 'is-portrait'} ${toolPopover.visible ? 'is-open' : toolPopover.closing ? 'is-closing' : ''}`}
+            style={{ pointerEvents: toolMenu ? 'auto' : 'none' }}
           >
-            {toolMenu === 'PEN' ? (
+            {lastToolMenuRef.current === 'PEN' ? (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>
                   <span>画笔粗细</span>

@@ -532,22 +532,24 @@ export const PageScaffold: React.FC<{
   );
 };
 
-export const ModalDialog: React.FC<{
-  open: boolean;
-  title?: string;
-  onClose: () => void;
-  actions?: React.ReactNode;
-  maxWidth?: number;
-  children: React.ReactNode;
-}> = ({ open, title, onClose, actions, maxWidth = 440, children }) => {
+export function isInstantMotion(): boolean {
+  return (
+    typeof document !== 'undefined' &&
+    (document.documentElement.dataset.inkScreen === 'true' ||
+      document.documentElement.dataset.reducedMotion === 'true')
+  );
+}
+
+/** Keeps an overlay/toast/menu mounted during its CSS exit transition and respects ink/reduced-motion. */
+export function useAnimatedPresence(
+  open: boolean,
+  exitMs = 175,
+): { mounted: boolean; visible: boolean; closing: boolean } {
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(open);
 
   useEffect(() => {
-    const instant =
-      typeof document !== 'undefined' &&
-      (document.documentElement.dataset.inkScreen === 'true' ||
-        document.documentElement.dataset.reducedMotion === 'true');
+    const instant = isInstantMotion();
     if (open) {
       setMounted(true);
       if (instant) {
@@ -568,9 +570,96 @@ export const ModalDialog: React.FC<{
       setMounted(false);
       return;
     }
-    const timer = window.setTimeout(() => setMounted(false), 185);
+    const timer = window.setTimeout(() => setMounted(false), exitMs);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, exitMs]);
+
+  return { mounted, visible, closing: mounted && !open };
+}
+
+export const PopupMenu: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  style?: React.CSSProperties;
+  zIndex?: number;
+  testId?: string;
+  children: React.ReactNode;
+}> = ({ open, onClose, style, zIndex = 900, testId, children }) => {
+  const { mounted, visible, closing } = useAnimatedPresence(open, 165);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    const unregisterBack = registerBackHandler(() => {
+      onClose();
+      return true;
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unregisterBack();
+    };
+  }, [open, onClose]);
+
+  if (!mounted) return null;
+  return createPortal(
+    <>
+      <div
+        className="popup-menu-scrim"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex,
+          pointerEvents: open ? 'auto' : 'none',
+        }}
+        onClick={onClose}
+      />
+      <div
+        role="menu"
+        data-testid={testId}
+        className={`popup-menu ${visible ? 'is-open' : closing ? 'is-closing' : ''}`}
+        style={{
+          position: 'fixed',
+          zIndex: zIndex + 10,
+          pointerEvents: open ? 'auto' : 'none',
+          ...style,
+        }}
+      >
+        {children}
+      </div>
+    </>,
+    document.body,
+  );
+};
+
+export const AppToast: React.FC<{ message: string | null }> = ({ message }) => {
+  const lastMessageRef = useRef<string>('');
+  if (message) lastMessageRef.current = message;
+  const { mounted, visible, closing } = useAnimatedPresence(Boolean(message), 190);
+  if (!mounted || !lastMessageRef.current) return null;
+  return (
+    <div
+      className={`app-toast ${visible ? 'is-open' : closing ? 'is-closing' : ''}`}
+      data-testid="app-toast"
+      role="status"
+      aria-live="polite"
+    >
+      {lastMessageRef.current}
+    </div>
+  );
+};
+
+export const ModalDialog: React.FC<{
+  open: boolean;
+  title?: string;
+  onClose: () => void;
+  actions?: React.ReactNode;
+  maxWidth?: number;
+  children: React.ReactNode;
+}> = ({ open, title, onClose, actions, maxWidth = 440, children }) => {
+  const { mounted, visible, closing } = useAnimatedPresence(open, 185);
 
   useEffect(() => {
     if (!open) return;
@@ -591,7 +680,7 @@ export const ModalDialog: React.FC<{
   if (!mounted) return null;
   return createPortal(
     <div
-      className={`modal-backdrop ${visible ? 'is-open' : open ? '' : 'is-closing'}`}
+      className={`modal-backdrop ${visible ? 'is-open' : closing ? 'is-closing' : ''}`}
       onClick={onClose}
     >
       <div

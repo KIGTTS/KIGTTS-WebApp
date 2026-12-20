@@ -8,7 +8,7 @@ import { DEFAULT_PRESET_IDS } from './data/presets';
 import type { Destination } from './types/app';
 import { LogoHorizontal } from './components/BrandMark';
 import { EdgeSwipeBack } from './components/EdgeSwipeBack';
-import { ModalDialog } from './components/M3Controls';
+import { AppToast, ModalDialog } from './components/M3Controls';
 import { PageStackLayer, type PageLayerRole } from './components/PageStackLayer';
 import { HomeScreen } from './screens/home/HomeScreen';
 import { OnboardingScreen } from './screens/onboarding/OnboardingScreen';
@@ -478,11 +478,7 @@ const AppRouter: React.FC = () => {
       </ModalDialog>
 
       {/* Global Toast */}
-      {toastMessage && (
-        <div className="app-toast" role="status" aria-live="polite">
-          {toastMessage}
-        </div>
-      )}
+      <AppToast message={toastMessage} />
     </div>
   );
 };

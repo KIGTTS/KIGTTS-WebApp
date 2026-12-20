@@ -4,6 +4,7 @@ import { useApp } from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import type { CategoryItem, QuickPhrase } from '../../types/app';
 import { SymbolIcon } from '../../components/BrandMark';
+import { PopupMenu } from '../../components/M3Controls';
 import { useReorder } from '../../components/useReorder';
 import { hexLuminance } from '../../theme/colorEngine';
 import type { VoiceHoldAnchor } from './VoiceInputOverlay';
@@ -482,6 +483,8 @@ export const QuickTextSheet: React.FC<{
   const [sheetInnerWidth, setSheetInnerWidth] = useState(372);
   const lastInnerWidthRef = useRef(372);
   const [contextPhrase, setContextPhrase] = useState<{ phrase: QuickPhrase; x: number; y: number } | null>(null);
+  const lastContextPhraseRef = useRef<{ phrase: QuickPhrase; x: number; y: number } | null>(null);
+  if (contextPhrase) lastContextPhraseRef.current = contextPhrase;
 
   // Only 2 low-frequency structural phase flags during active drag (at most 1-2 flips per drag instead of 60fps!)
   const [dragRevealContent, setDragRevealContent] = useState(false);
@@ -1396,87 +1399,87 @@ export const QuickTextSheet: React.FC<{
     </div>
   );
 
-  // Context menu for phrase tile (portaled to body so sheet backdrop-filter never hijacks fixed coordinates)
-  const renderContextMenu = () =>
-    contextPhrase &&
-    createPortal(
-      <>
-        <div
-          style={{ position: 'fixed', inset: 0, zIndex: 800 }}
-          onClick={() => setContextPhrase(null)}
-        />
-        <div
-          className="popup-menu"
-          style={{
-            position: 'fixed',
-            zIndex: 810,
-            left: Math.min(window.innerWidth - 220, Math.max(12, contextPhrase.x)),
-            top: Math.min(window.innerHeight - 200, Math.max(12, contextPhrase.y)),
-            transformOrigin: 'top left',
+  // Context menu for phrase tile (portaled to body with smooth enter + exit motion)
+  const renderContextMenu = () => {
+    const activeCtx = contextPhrase ?? lastContextPhraseRef.current;
+    if (!activeCtx) return null;
+    const clampedLeft = Math.min(window.innerWidth - 220, Math.max(12, activeCtx.x));
+    const clampedTop = Math.min(window.innerHeight - 200, Math.max(12, activeCtx.y));
+    const originX = activeCtx.x > window.innerWidth - 220 ? 'right' : 'left';
+    const originY = activeCtx.y > window.innerHeight - 200 ? 'bottom' : 'top';
+    return (
+      <PopupMenu
+        open={Boolean(contextPhrase)}
+        onClose={() => setContextPhrase(null)}
+        testId="quick-phrase-context-menu"
+        zIndex={800}
+        style={{
+          left: clampedLeft,
+          top: clampedTop,
+          transformOrigin: `${originY} ${originX}`,
+        }}
+      >
+        <button
+          type="button"
+          className="popup-menu-item"
+          onClick={() => {
+            speakText(activeCtx.phrase.text);
+            setContextPhrase(null);
           }}
         >
-          <button
-            type="button"
-            className="popup-menu-item"
-            onClick={() => {
-              speakText(contextPhrase.phrase.text);
-              setContextPhrase(null);
-            }}
-          >
-            <SymbolIcon name="volume_up" size={20} />
-            <span>直接朗读</span>
-          </button>
-          <button
-            type="button"
-            className="popup-menu-item"
-            onClick={() => {
-              setContextPhrase(null);
-              onEditQuickTexts();
-            }}
-          >
-            <SymbolIcon name="edit" size={20} />
-            <span>管理快捷文本</span>
-          </button>
-          <button
-            type="button"
-            className="popup-menu-item"
-            onClick={() => {
-              const p = contextPhrase.phrase;
-              updatePersisted((prev) => ({
-                ...prev,
-                phrases: [
-                  ...prev.phrases,
-                  { ...p, id: `phrase_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` },
-                ],
-              }));
-              showToast('已复制卡片');
-              setContextPhrase(null);
-            }}
-          >
-            <SymbolIcon name="content_copy" size={20} />
-            <span>复制卡片</span>
-          </button>
-          <button
-            type="button"
-            className="popup-menu-item"
-            style={{ color: 'var(--md-sys-color-error)' }}
-            onClick={() => {
-              const id = contextPhrase.phrase.id;
-              updatePersisted((prev) => ({
-                ...prev,
-                phrases: prev.phrases.filter((p) => p.id !== id),
-              }));
-              showToast('已删除卡片');
-              setContextPhrase(null);
-            }}
-          >
-            <SymbolIcon name="delete_outline" size={20} />
-            <span>删除</span>
-          </button>
-        </div>
-      </>,
-      document.body,
+          <SymbolIcon name="volume_up" size={20} />
+          <span>直接朗读</span>
+        </button>
+        <button
+          type="button"
+          className="popup-menu-item"
+          onClick={() => {
+            setContextPhrase(null);
+            onEditQuickTexts();
+          }}
+        >
+          <SymbolIcon name="edit" size={20} />
+          <span>管理快捷文本</span>
+        </button>
+        <button
+          type="button"
+          className="popup-menu-item"
+          onClick={() => {
+            const p = activeCtx.phrase;
+            updatePersisted((prev) => ({
+              ...prev,
+              phrases: [
+                ...prev.phrases,
+                { ...p, id: `phrase_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` },
+              ],
+            }));
+            showToast('已复制卡片');
+            setContextPhrase(null);
+          }}
+        >
+          <SymbolIcon name="content_copy" size={20} />
+          <span>复制卡片</span>
+        </button>
+        <button
+          type="button"
+          className="popup-menu-item"
+          style={{ color: 'var(--md-sys-color-error)' }}
+          onClick={() => {
+            const id = activeCtx.phrase.id;
+            updatePersisted((prev) => ({
+              ...prev,
+              phrases: prev.phrases.filter((p) => p.id !== id),
+            }));
+            showToast('已删除卡片');
+            setContextPhrase(null);
+          }}
+        >
+          <SymbolIcon name="delete_outline" size={20} />
+          <span>删除</span>
+        </button>
+      </PopupMenu>
     );
+  };
 
   // Morphing Icon Blend helper (GPU opacity + transform driven directly during drag)
   const renderBlendedIcon = (
