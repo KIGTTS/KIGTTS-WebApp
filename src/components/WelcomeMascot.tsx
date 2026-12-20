@@ -17,6 +17,7 @@ import {
   requestGravityPermission,
   subscribeGravityTilt,
 } from '../utils/gravitySensor';
+import { useI18n } from '../i18n/i18n';
 
 interface WelcomeMascotProps {
   maxWidth?: number | string;
@@ -38,6 +39,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
   style,
   testId = 'welcome-mascot',
 }) => {
+  const { t } = useI18n();
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motionRef = useRef<WelcomeMotion>(new WelcomeMotion());
@@ -332,7 +334,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
       {!rig && (
         <img
           src="./assets/onboarding/welcome.svg"
-          alt="KIGTTS 看板娘"
+          alt={t('onboarding.mascot_alt', undefined, 'KIGTTS 看板娘')}
           draggable={false}
           style={{
             display: 'block',
@@ -346,7 +348,7 @@ export const WelcomeMascot: React.FC<WelcomeMascotProps> = ({
       <canvas
         ref={canvasRef}
         role="img"
-        aria-label="KIGTTS 兔耳少女动态立绘"
+        aria-label={t('onboarding.welcome.art', undefined, '兔耳少女动态立绘，拖动兔耳或拉链与她互动')}
         data-allow-drag-scroll="true"
         onClick={() => {
           if (getGravityPermissionState() === 'prompt' && !inkScreen && !reducedMotion) {

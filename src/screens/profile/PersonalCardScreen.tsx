@@ -439,6 +439,7 @@ export const QrCanvas: React.FC<{
 }> = ({ content, size = 160, styleMode = 'THEME', keepLight = false }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { persisted } = useApp();
+  const { t } = useI18n();
 
   const palette = useMemo(
     () => computeProfileQrPalette(styleMode, keepLight),
@@ -507,7 +508,7 @@ export const QrCanvas: React.FC<{
           fontWeight: 'var(--kigtts-weight-medium)',
         }}
       >
-        二维码
+        {t('profile.qr', undefined, '二维码')}
       </div>
     );
   }
@@ -706,7 +707,7 @@ export const PersonalCardHero: React.FC<{
             }}
           >
             <SymbolIcon name="contact_page" size={18} />
-            <span>编辑资料</span>
+            <span>{t('accessibility.edit_profile', undefined, '编辑资料')}</span>
           </button>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
@@ -762,7 +763,7 @@ export const PersonalCardHero: React.FC<{
             }}
           >
             <SymbolIcon name="wallpaper" size={18} />
-            <span>更换背景</span>
+            <span>{t('profile.change_background', undefined, '更换背景')}</span>
           </button>
         ) : (
           onShare && (
@@ -787,7 +788,7 @@ export const PersonalCardHero: React.FC<{
               }}
             >
               <SymbolIcon name="share" size={18} />
-              <span>分享</span>
+              <span>{t('action.share', undefined, '分享')}</span>
             </button>
           )
         )}
@@ -873,6 +874,7 @@ export const ProfileTileBoardView: React.FC<{
   onSelectContact?: (c: ContactLink) => void;
 }> = ({ profile, editing = false, onChangeTiles, onEditTile, onDeleteTile, onSelectContact }) => {
   const { persisted, haptic } = useApp();
+  const { t } = useI18n();
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [boardWidth, setBoardWidth] = useState(360);
   const [tileImages, setTileImages] = useState<Record<string, string>>({});
@@ -1096,7 +1098,7 @@ export const ProfileTileBoardView: React.FC<{
               ? tile.social ||
                 profile.contacts.find((c) => c.id === tile.contact || c.value === tile.contact) ||
                 (tile.contact
-                  ? { id: tile.id, label: tile.title || '社媒', value: tile.contact }
+                  ? { id: tile.id, label: tile.title || t('profile.tile_contact', undefined, '社媒'), value: tile.contact }
                   : null)
               : null;
           const plat = resolvedContact
@@ -1133,10 +1135,10 @@ export const ProfileTileBoardView: React.FC<{
           const displayTitle =
             tile.title.trim() ||
             resolvedContact?.label ||
-            (tile.kind === 'STATUS' ? '当前状态' : '');
+            (tile.kind === 'STATUS' ? t('profile.current_status', undefined, '当前状态') : '');
           const displayDetail =
             tile.kind === 'CONTACT'
-              ? resolvedContact?.value || '联系方式已移除'
+              ? resolvedContact?.value || t('profile.contact_removed', undefined, '联系方式已移除')
               : tile.text || tile.contact || '';
 
           const qrInnerW = Math.max(24, rect.width - 16);
@@ -1172,7 +1174,10 @@ export const ProfileTileBoardView: React.FC<{
                     ? undefined
                     : () => {
                         if (tile.kind === 'IMAGE' && tileImages[tile.id]) {
-                          setPreviewImage({ url: tileImages[tile.id], title: tile.title || '图片' });
+                          setPreviewImage({
+                            url: tileImages[tile.id],
+                            title: tile.title || t('media.kind_image', undefined, '图片'),
+                          });
                         } else if (tile.kind === 'QR' && qrValue) {
                           setPreviewQr(tile);
                         } else if (tile.kind === 'LINK' && linkUrl) {
@@ -1278,7 +1283,7 @@ export const ProfileTileBoardView: React.FC<{
                 ) : tile.kind === 'IMAGE' && tileImages[tile.id] ? (
                   <img
                     src={tileImages[tile.id]}
-                    alt={tile.title || '图片'}
+                    alt={tile.title || t('media.kind_image', undefined, '图片')}
                     draggable={false}
                     style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
@@ -1305,7 +1310,7 @@ export const ProfileTileBoardView: React.FC<{
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      {tile.title || '分组标题'}
+                      {tile.title || t('profile.group_heading', undefined, '分组标题')}
                     </div>
                   </div>
                 ) : tile.kind === 'DIVIDER' ? (
@@ -1483,7 +1488,7 @@ export const ProfileTileBoardView: React.FC<{
               {editing && (
                 <button
                   type="button"
-                  title="移除磁贴"
+                  title={t('profile.remove_tile', undefined, '移除磁贴')}
                   data-testid={`tile-remove-${tile.id}`}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
@@ -1520,7 +1525,7 @@ export const ProfileTileBoardView: React.FC<{
               {editing && !section && (
                 <div
                   role="button"
-                  aria-label="调整磁贴大小"
+                  aria-label={t('accessibility.resize_tile', undefined, '调整磁贴大小')}
                   data-testid={`tile-resize-${tile.id}`}
                   onPointerDown={(e) => beginResize(e, tile)}
                   style={{
@@ -1562,7 +1567,7 @@ export const ProfileTileBoardView: React.FC<{
         maxWidth={560}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setPreviewImage(null)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >
@@ -1578,7 +1583,7 @@ export const ProfileTileBoardView: React.FC<{
       {/* Tap-to-preview QR Modal (`ProfileQrPreview.kt`) */}
       <ModalDialog
         open={previewQr !== null}
-        title={previewQr?.title || '二维码'}
+        title={previewQr?.title || t('profile.qr', undefined, '二维码')}
         onClose={() => setPreviewQr(null)}
         actions={
           <>
@@ -1591,10 +1596,10 @@ export const ProfileTileBoardView: React.FC<{
               }}
             >
               <SymbolIcon name="content_copy" size={18} />
-              <span>复制内容</span>
+              <span>{t('profile.copy_contents', undefined, '复制内容')}</span>
             </button>
             <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setPreviewQr(null)}>
-              关闭
+              {t('action.close', undefined, '关闭')}
             </button>
           </>
         }
@@ -1641,12 +1646,14 @@ export const ContactDetailDialog: React.FC<{
   onClose: () => void;
 }> = ({ contact, onClose }) => {
   const { showToast } = useApp();
+  const { t } = useI18n();
   if (!contact) return null;
   const plat = matchSocialPlatform(contact.label, contact.value);
+  const platLabel = plat.i18nKey ? t(plat.i18nKey, undefined, plat.label) : plat.label;
   return (
     <ModalDialog
       open
-      title={contact.label || plat.label}
+      title={contact.label || platLabel}
       onClose={onClose}
       actions={
         <>
@@ -1655,14 +1662,14 @@ export const ContactDetailDialog: React.FC<{
             className="m3e-btn m3e-btn-tonal"
             onClick={() => {
               navigator.clipboard?.writeText(contact.value);
-              showToast('已复制联系方式');
+              showToast(t('profile.contact_copied', undefined, '已复制联系方式'));
             }}
           >
             <SymbolIcon name="content_copy" size={18} />
-            <span>复制</span>
+            <span>{t('action.copy', undefined, '复制')}</span>
           </button>
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={onClose}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         </>
       }
@@ -1704,11 +1711,11 @@ export function createDefaultProfile(): PersonalProfile {
 // 8. PersonalCardScreen (with Native 1.0.2 PNG kiGT / GrayCode / MHTML / JSON Export & Import)
 // ---------------------------------------------------------------------------
 
-const SOURCE_KIND_LABELS: Record<'mhtml' | 'png-kigt' | 'graycode' | 'json', string> = {
-  mhtml: '离线名片',
-  'png-kigt': '长图源数据',
-  graycode: '长图还原码',
-  json: 'JSON',
+const SOURCE_KIND_KEYS: Record<'mhtml' | 'png-kigt' | 'graycode' | 'json', { key?: string; fallback: string }> = {
+  mhtml: { key: 'profile.source.mhtml', fallback: '离线名片' },
+  'png-kigt': { key: 'profile.source.png_kigt', fallback: '长图源数据' },
+  graycode: { key: 'profile.source.graycode', fallback: '长图还原码' },
+  json: { fallback: 'JSON' },
 };
 
 function triggerBlobDownload(bytes: Uint8Array | BlobPart, mime: string, filename: string) {
@@ -1763,7 +1770,7 @@ export const PersonalCardScreen: React.FC = () => {
   const commitEdit = () => {
     if (draft) {
       updatePersisted((p) => ({ ...p, profile: { ...draft, updatedAt: Date.now() } }));
-      showToast('个人名片已保存');
+      showToast(t('profile.saved_toast', undefined, '个人名片已保存'));
     }
     setEditing(false);
   };
@@ -1775,9 +1782,11 @@ export const PersonalCardScreen: React.FC = () => {
       setDraft(profile);
       setEditing(false);
       setShareDialog(false);
-      showToast(`已导入个人名片（${SOURCE_KIND_LABELS[sourceKind]}）`);
+      const srcMeta = SOURCE_KIND_KEYS[sourceKind];
+      const srcLabel = srcMeta.key ? t(srcMeta.key, undefined, srcMeta.fallback) : srcMeta.fallback;
+      showToast(t('profile.imported_own', { source: srcLabel }, `已导入个人名片（${srcLabel}）`));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '无法解析名片文件');
+      showToast(err instanceof Error ? err.message : t('profile.parse_failed', undefined, '无法解析名片文件'));
     }
   };
 
@@ -1794,7 +1803,7 @@ export const PersonalCardScreen: React.FC = () => {
     bytes.forEach((b) => (bin += String.fromCharCode(b)));
     const url = `${window.location.origin}${window.location.pathname}#card=${encodeURIComponent(btoa(bin))}`;
     navigator.clipboard?.writeText(url);
-    showToast('名片分享链接已复制！对方打开即可一键收藏');
+    showToast(t('profile.link_copied', undefined, '名片分享链接已复制！对方打开即可一键收藏'));
   };
 
   const handleExportNativeLongPng = async () => {
@@ -1805,9 +1814,9 @@ export const PersonalCardScreen: React.FC = () => {
       const safeName = (current.nickname.trim() || 'kigtts-profile').replace(/[\\/:*?"<>|]/g, '_');
       triggerBlobDownload(pngBytes, 'image/png', `${safeName}.png`);
       setShareDialog(false);
-      showToast('名片长图已保存');
+      showToast(t('profile.long_saved', undefined, '名片长图已保存'));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '长图导出失败');
+      showToast(err instanceof Error ? err.message : t('profile.long_failed', undefined, '长图导出失败'));
     } finally {
       setExportingBusy(false);
     }
@@ -1821,9 +1830,9 @@ export const PersonalCardScreen: React.FC = () => {
       const safeName = (current.nickname.trim() || 'kigtts-profile').replace(/[\\/:*?"<>|]/g, '_');
       triggerBlobDownload(mhtmlBytes, 'multipart/related', `${safeName}.mhtml`);
       setShareDialog(false);
-      showToast('离线名片已导出');
+      showToast(t('profile.mhtml_exported', undefined, '离线名片已导出'));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'MHTML 导出失败');
+      showToast(err instanceof Error ? err.message : t('profile.mhtml_failed', undefined, 'MHTML 导出失败'));
     } finally {
       setExportingBusy(false);
     }
@@ -1839,7 +1848,11 @@ export const PersonalCardScreen: React.FC = () => {
       actions={
         <>
           {!editing && (
-            <label className="plain-icon-btn" title="导入名片 (.png / .jpg / .mhtml / .json)" style={{ cursor: 'pointer' }}>
+            <label
+              className="plain-icon-btn"
+              title={t('profile.import_card_btn', undefined, '导入名片 (.png / .jpg / .mhtml / .json)')}
+              style={{ cursor: 'pointer' }}
+            >
               <SymbolIcon name="upload_file" size={22} />
               <input
                 type="file"
@@ -1854,7 +1867,12 @@ export const PersonalCardScreen: React.FC = () => {
             </label>
           )}
           {current && !editing && (
-            <button type="button" className="plain-icon-btn" title="导出与分享名片" onClick={() => setShareDialog(true)}>
+            <button
+              type="button"
+              className="plain-icon-btn"
+              title={t('profile.export_share_btn', undefined, '导出与分享名片')}
+              onClick={() => setShareDialog(true)}
+            >
               <SymbolIcon name="share" size={22} />
             </button>
           )}
@@ -1865,7 +1883,13 @@ export const PersonalCardScreen: React.FC = () => {
             onClick={() => (editing ? commitEdit() : beginCreateOrEdit())}
           >
             <SymbolIcon name={editing ? 'check' : 'edit'} size={18} />
-            <span>{editing ? '完成' : current ? '编辑' : '创建'}</span>
+            <span>
+              {editing
+                ? t('action.done', undefined, '完成')
+                : current
+                  ? t('action.edit', undefined, '编辑')
+                  : t('profile.action_create', undefined, '创建')}
+            </span>
           </button>
         </>
       }
@@ -1884,18 +1908,20 @@ export const PersonalCardScreen: React.FC = () => {
           }}
         >
           <SymbolIcon name="badge" size={48} style={{ color: 'var(--md-sys-color-primary)' }} />
-          <div style={{ fontSize: 17, fontWeight: 'var(--kigtts-weight-semibold)' }}>还没有个人名片</div>
+          <div style={{ fontSize: 17, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+            {t('profile.empty_own_title', undefined, '还没有个人名片')}
+          </div>
           <div style={{ fontSize: 13.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
-            新建名片，或导入离线网页 / 名片长图
+            {t('profile.empty_own_hint', undefined, '新建名片，或导入离线网页 / 名片长图')}
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
             <button type="button" className="m3e-btn m3e-btn-filled" onClick={beginCreateOrEdit}>
               <SymbolIcon name="add" size={20} />
-              <span>新建名片</span>
+              <span>{t('profile.new_card', undefined, '新建名片')}</span>
             </button>
             <label className="m3e-btn m3e-btn-tonal" style={{ cursor: 'pointer' }}>
               <SymbolIcon name="upload_file" size={18} />
-              <span>导入离线名片</span>
+              <span>{t('profile.import', undefined, '导入离线名片')}</span>
               <input
                 type="file"
                 accept=".png,.jpg,.jpeg,.webp,.mhtml,.mht,.json,image/*,application/json"
@@ -1957,7 +1983,7 @@ export const PersonalCardScreen: React.FC = () => {
                   <input
                     className="m3e-input"
                     style={{ width: 120, padding: '6px 12px', fontSize: 13, borderRadius: 999 }}
-                    placeholder="添加标签…"
+                    placeholder={t('profile.add_tag_placeholder', undefined, '添加标签…')}
                     value={tagInput}
                     onChange={(e) => setTagInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -1983,7 +2009,7 @@ export const PersonalCardScreen: React.FC = () => {
                       setTagInput('');
                     }}
                   >
-                    添加
+                    {t('common.add', undefined, '添加')}
                   </button>
                 </div>
               )}
@@ -2027,7 +2053,7 @@ export const PersonalCardScreen: React.FC = () => {
               }}
             >
               <SymbolIcon name="add" size={20} />
-              <span>添加名片磁贴</span>
+              <span>{t('profile.add_tile_btn', undefined, '添加名片磁贴')}</span>
             </button>
           )}
         </>
@@ -2036,12 +2062,12 @@ export const PersonalCardScreen: React.FC = () => {
       {/* Edit Personal Info & Contacts Dialog */}
       <ModalDialog
         open={infoDialog && Boolean(draft)}
-        title="编辑名片资料"
+        title={t('profile.edit_profile_title', undefined, '编辑名片资料')}
         onClose={() => setInfoDialog(false)}
         maxWidth={500}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setInfoDialog(false)}>
-            完成
+            {t('action.done', undefined, '完成')}
           </button>
         }
       >
@@ -2050,7 +2076,7 @@ export const PersonalCardScreen: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
               <label className="m3e-btn m3e-btn-tonal" style={{ cursor: 'pointer' }}>
                 <SymbolIcon name="upload" size={18} />
-                <span>上传头像</span>
+                <span>{t('profile.upload_avatar', undefined, '上传头像')}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -2069,12 +2095,14 @@ export const PersonalCardScreen: React.FC = () => {
                   className="m3e-btn m3e-btn-text"
                   onClick={() => setDraft((d) => (d ? { ...d, avatarId: null } : null))}
                 >
-                  移除头像
+                  {t('profile.remove_avatar', undefined, '移除头像')}
                 </button>
               )}
             </div>
 
-            <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>头像框形状</div>
+            <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+              {t('profile.avatar_frame_shape', undefined, '头像框形状')}
+            </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               {AVATAR_FRAMES.map((fr) => {
                 const active = (draft.avatarFrame || 'circle') === fr.id;
@@ -2095,7 +2123,7 @@ export const PersonalCardScreen: React.FC = () => {
                         : 'var(--md-sys-color-on-surface)',
                     }}
                   >
-                    {fr.label}
+                    {t(fr.i18nKey, undefined, fr.label)}
                   </button>
                 );
               })}
@@ -2103,20 +2131,22 @@ export const PersonalCardScreen: React.FC = () => {
 
             <input
               className="m3e-input"
-              placeholder="昵称"
+              placeholder={t('profile.nickname', undefined, '昵称')}
               value={draft.nickname}
               onChange={(e) => setDraft((d) => (d ? { ...d, nickname: e.target.value } : null))}
             />
             <textarea
               className="m3e-textarea"
               rows={2}
-              placeholder="个人简介（可选）"
+              placeholder={t('profile.bio_placeholder', undefined, '个人简介（可选）')}
               value={draft.bio}
               onChange={(e) => setDraft((d) => (d ? { ...d, bio: e.target.value } : null))}
             />
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>社媒与联系方式</span>
+              <span style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+                {t('profile.social_contacts', undefined, '社媒与联系方式')}
+              </span>
               <button
                 type="button"
                 className="m3e-btn m3e-btn-text"
@@ -2134,7 +2164,7 @@ export const PersonalCardScreen: React.FC = () => {
                   )
                 }
               >
-                + 添加账号
+                {t('profile.add_account', undefined, '+ 添加账号')}
               </button>
             </div>
             {draft.contacts.map((c) => (
@@ -2158,13 +2188,13 @@ export const PersonalCardScreen: React.FC = () => {
                 >
                   {SOCIAL_PLATFORMS.map((sp) => (
                     <option key={sp.id} value={sp.label}>
-                      {sp.label}
+                      {sp.i18nKey ? t(sp.i18nKey, undefined, sp.label) : sp.label}
                     </option>
                   ))}
                 </select>
                 <input
                   className="m3e-input"
-                  placeholder="账号 / 链接"
+                  placeholder={t('profile.account_placeholder', undefined, '账号 / 链接')}
                   value={c.value}
                   onChange={(e) =>
                     setDraft((d) =>
@@ -2200,11 +2230,11 @@ export const PersonalCardScreen: React.FC = () => {
       {/* Edit Card Background Dialog */}
       <ModalDialog
         open={bgDialog && Boolean(draft)}
-        title="名片封面背景"
+        title={t('profile.cover_bg_title', undefined, '名片封面背景')}
         onClose={() => setBgDialog(false)}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setBgDialog(false)}>
-            完成
+            {t('action.done', undefined, '完成')}
           </button>
         }
       >
@@ -2212,7 +2242,7 @@ export const PersonalCardScreen: React.FC = () => {
           <>
             <label className="m3e-btn m3e-btn-tonal" style={{ cursor: 'pointer' }}>
               <SymbolIcon name="image" size={18} />
-              <span>上传自定义封面图</span>
+              <span>{t('profile.upload_cover', undefined, '上传自定义封面图')}</span>
               <input
                 type="file"
                 accept="image/*"
@@ -2234,14 +2264,14 @@ export const PersonalCardScreen: React.FC = () => {
                 setDraft((d) => (d ? { ...d, backgroundId: null, useSolidBackground: false } : null))
               }
             >
-              恢复默认背景图
+              {t('profile.reset_cover', undefined, '恢复默认背景图')}
             </button>
             <button
               type="button"
               className="m3e-btn m3e-btn-outlined"
               onClick={() => setBgColorPicker(true)}
             >
-              使用纯色背景 ({draft.backgroundColor})
+              {t('profile.solid_bg', { color: draft.backgroundColor }, `使用纯色背景 (${draft.backgroundColor})`)}
             </button>
           </>
         )}
@@ -2249,7 +2279,7 @@ export const PersonalCardScreen: React.FC = () => {
 
       <ColorPickerModal
         open={bgColorPicker && Boolean(draft)}
-        title="选择纯色背景"
+        title={t('profile.choose_solid_bg', undefined, '选择纯色背景')}
         value={draft?.backgroundColor || '#245E63'}
         onConfirm={(hex) => {
           setDraft((d) => (d ? { ...d, backgroundColor: hex, useSolidBackground: true } : null));
@@ -2261,13 +2291,17 @@ export const PersonalCardScreen: React.FC = () => {
       {/* Tile Editor Modal */}
       <ModalDialog
         open={tileDraft !== null}
-        title={isNewTile ? '添加名片磁贴' : '编辑名片磁贴'}
+        title={
+          isNewTile
+            ? t('profile.add_tile_btn', undefined, '添加名片磁贴')
+            : t('profile.edit_tile_title', undefined, '编辑名片磁贴')
+        }
         onClose={() => setTileDraft(null)}
         maxWidth={480}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setTileDraft(null)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -2293,14 +2327,16 @@ export const PersonalCardScreen: React.FC = () => {
                 setTileDraft(null);
               }}
             >
-              保存
+              {t('action.save', undefined, '保存')}
             </button>
           </>
         }
       >
         {tileDraft && (
           <>
-            <label style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>磁贴类型</label>
+            <label style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+              {t('profile.tile_type', undefined, '磁贴类型')}
+            </label>
             <select
               className="m3e-select"
               value={tileDraft.kind}
@@ -2318,19 +2354,23 @@ export const PersonalCardScreen: React.FC = () => {
                 });
               }}
             >
-              <option value="TEXT">文字卡片</option>
-              <option value="STATUS">状态标签</option>
-              <option value="CONTACT">社媒名片</option>
-              <option value="LINK">网页链接</option>
-              <option value="QR">二维码</option>
-              <option value="IMAGE">图片 / GIF</option>
-              <option value="TITLE">分组标题</option>
-              <option value="DIVIDER">分隔线</option>
+              <option value="TEXT">{t('profile.tile_kind.text', undefined, '文字卡片')}</option>
+              <option value="STATUS">{t('profile.tile_kind.status', undefined, '状态标签')}</option>
+              <option value="CONTACT">{t('profile.tile_kind.contact', undefined, '社媒名片')}</option>
+              <option value="LINK">{t('profile.tile_kind.link', undefined, '网页链接')}</option>
+              <option value="QR">{t('profile.qr', undefined, '二维码')}</option>
+              <option value="IMAGE">{t('profile.tile_image', undefined, '图片 / GIF')}</option>
+              <option value="TITLE">{t('profile.group_heading', undefined, '分组标题')}</option>
+              <option value="DIVIDER">{t('profile.tile_divider', undefined, '分隔线')}</option>
             </select>
 
             <input
               className="m3e-input"
-              placeholder={tileDraft.kind === 'DIVIDER' ? '分隔线文字（可选）' : '标题'}
+              placeholder={
+                tileDraft.kind === 'DIVIDER'
+                  ? t('profile.tile_divider_placeholder', undefined, '分隔线文字（可选）')
+                  : t('profile.tile_title', undefined, '标题')
+              }
               value={tileDraft.title}
               onChange={(e) => setTileDraft({ ...tileDraft, title: e.target.value })}
             />
@@ -2339,7 +2379,7 @@ export const PersonalCardScreen: React.FC = () => {
               <textarea
                 className="m3e-textarea"
                 rows={3}
-                placeholder="正文内容（留空则显示大标题卡片）"
+                placeholder={t('profile.tile_body_placeholder', undefined, '正文内容（留空则显示大标题卡片）')}
                 value={tileDraft.text}
                 onChange={(e) => setTileDraft({ ...tileDraft, text: e.target.value })}
               />
@@ -2350,7 +2390,7 @@ export const PersonalCardScreen: React.FC = () => {
                 className="m3e-input"
                 placeholder={
                   tileDraft.kind === 'QR'
-                    ? '二维码内容（网址 / 账号 / 文字）'
+                    ? t('profile.tile_qr_placeholder', undefined, '二维码内容（网址 / 账号 / 文字）')
                     : 'https://...'
                 }
                 value={tileDraft.text || tileDraft.contact}
@@ -2363,7 +2403,7 @@ export const PersonalCardScreen: React.FC = () => {
             {tileDraft.kind === 'CONTACT' && (
               <input
                 className="m3e-input"
-                placeholder="账号或主页地址"
+                placeholder={t('profile.tile_contact_placeholder', undefined, '账号或主页地址')}
                 value={tileDraft.contact}
                 onChange={(e) =>
                   setTileDraft({
@@ -2371,7 +2411,7 @@ export const PersonalCardScreen: React.FC = () => {
                     contact: e.target.value,
                     social: {
                       id: tileDraft.id,
-                      label: tileDraft.title || '社媒',
+                      label: tileDraft.title || t('profile.tile_contact', undefined, '社媒'),
                       value: e.target.value,
                     },
                   })
@@ -2385,9 +2425,9 @@ export const PersonalCardScreen: React.FC = () => {
                   value={tileDraft.qrStyle || 'THEME'}
                   onChange={(s) => setTileDraft({ ...tileDraft, qrStyle: s })}
                   options={[
-                    { value: 'THEME', label: '主题色' },
-                    { value: 'INK', label: '黑白' },
-                    { value: 'DOTS', label: '圆点' },
+                    { value: 'THEME', label: t('appearance.custom_seed', undefined, '主题色') },
+                    { value: 'INK', label: t('profile.qr_ink', undefined, '黑白') },
+                    { value: 'DOTS', label: t('profile.qr_dots', undefined, '圆点') },
                   ]}
                 />
                 <div
@@ -2413,10 +2453,10 @@ export const PersonalCardScreen: React.FC = () => {
                 >
                   <M3Checkbox
                     checked={Boolean(tileDraft.qrKeepLight)}
-                    ariaLabel="深色模式下保持浅色底"
+                    ariaLabel={t('profile.qr_keep_light_aria', undefined, '深色模式下保持浅色底')}
                     onChange={(next) => setTileDraft({ ...tileDraft, qrKeepLight: next })}
                   />
-                  <span>深色模式下保持浅色底（更易扫码）</span>
+                  <span>{t('profile.qr_keep_light_label', undefined, '深色模式下保持浅色底（更易扫码）')}</span>
                 </div>
               </>
             )}
@@ -2426,8 +2466,8 @@ export const PersonalCardScreen: React.FC = () => {
                 value={tileDraft.dividerStyle || 'LINE'}
                 onChange={(s) => setTileDraft({ ...tileDraft, dividerStyle: s })}
                 options={[
-                  { value: 'LINE', label: '直线' },
-                  { value: 'WAVE', label: '波浪线' },
+                  { value: 'LINE', label: t('profile.divider_line', undefined, '直线') },
+                  { value: 'WAVE', label: t('profile.divider_wave', undefined, '波浪线') },
                 ]}
               />
             )}
@@ -2435,7 +2475,11 @@ export const PersonalCardScreen: React.FC = () => {
             {tileDraft.kind === 'IMAGE' && (
               <label className="m3e-btn m3e-btn-tonal" style={{ cursor: 'pointer' }}>
                 <SymbolIcon name="upload" size={18} />
-                <span>{tileDraft.imageId ? '更换图片 / GIF' : '选择图片 / GIF'}</span>
+                <span>
+                  {tileDraft.imageId
+                    ? t('profile.replace_image_gif', undefined, '更换图片 / GIF')
+                    : t('profile.pick_image_gif', undefined, '选择图片 / GIF')}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
@@ -2453,7 +2497,7 @@ export const PersonalCardScreen: React.FC = () => {
             {!isSectionRowKind(tileDraft.kind) && (
               <div style={{ display: 'flex', gap: 10 }}>
                 <div style={{ flex: 1 }}>
-                  <label style={{ fontSize: 12.5 }}>宽度（1–4 列）</label>
+                  <label style={{ fontSize: 12.5 }}>{t('profile.tile_width', undefined, '宽度（1–4 列）')}</label>
                   <select
                     className="m3e-select"
                     value={tileDraft.columns}
@@ -2463,14 +2507,14 @@ export const PersonalCardScreen: React.FC = () => {
                   >
                     {[1, 2, 3, 4].map((n) => (
                       <option key={n} value={n}>
-                        {n} 列
+                        {t('profile.tile_cols', { n }, `${n} 列`)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div style={{ flex: 1 }}>
                   <label style={{ fontSize: 12.5 }}>
-                    高度（1–{maxTileRows(tileDraft.kind)} 行）
+                    {t('profile.tile_height', { max: maxTileRows(tileDraft.kind) }, `高度（1–${maxTileRows(tileDraft.kind)} 行）`)}
                   </label>
                   <select
                     className="m3e-select"
@@ -2482,7 +2526,7 @@ export const PersonalCardScreen: React.FC = () => {
                     {Array.from({ length: maxTileRows(tileDraft.kind) }, (_, i) => i + 1).map(
                       (n) => (
                         <option key={n} value={n}>
-                          {n} 行
+                          {t('profile.tile_rows', { n }, `${n} 行`)}
                         </option>
                       ),
                     )}
@@ -2501,7 +2545,7 @@ export const PersonalCardScreen: React.FC = () => {
         onClose={() => setShareDialog(false)}
         actions={
           <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setShareDialog(false)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >
@@ -2513,7 +2557,11 @@ export const PersonalCardScreen: React.FC = () => {
           onClick={handleExportNativeLongPng}
         >
           <SymbolIcon name="image" size={20} />
-          <span>{exportingBusy ? '生成中…' : '保存长图 (PNG)'}</span>
+          <span>
+            {exportingBusy
+              ? t('profile.generating', undefined, '生成中…')
+              : t('profile.save_long_png', undefined, '保存长图 (PNG)')}
+          </span>
         </button>
         <button
           type="button"
@@ -2523,7 +2571,7 @@ export const PersonalCardScreen: React.FC = () => {
           onClick={handleExportMhtml}
         >
           <SymbolIcon name="description" size={20} />
-          <span>离线网页 (.mhtml)</span>
+          <span>{t('profile.export_mhtml', undefined, '离线网页 (.mhtml)')}</span>
         </button>
         <button
           type="button"
@@ -2535,7 +2583,7 @@ export const PersonalCardScreen: React.FC = () => {
           }}
         >
           <SymbolIcon name="link" size={20} />
-          <span>复制分享链接</span>
+          <span>{t('profile.copy_share_link', undefined, '复制分享链接')}</span>
         </button>
         <button
           type="button"
@@ -2546,15 +2594,15 @@ export const PersonalCardScreen: React.FC = () => {
             const safeName = (current.nickname.trim() || 'kigtts-profile').replace(/[\\/:*?"<>|]/g, '_');
             triggerBlobDownload(JSON.stringify(current, null, 2), 'application/json', `${safeName}.json`);
             setShareDialog(false);
-            showToast('名片 JSON 已导出');
+            showToast(t('profile.json_exported', undefined, '名片 JSON 已导出'));
           }}
         >
           <SymbolIcon name="download" size={20} />
-          <span>导出 JSON</span>
+          <span>{t('profile.export_json', undefined, '导出 JSON')}</span>
         </button>
         <label className="m3e-btn m3e-btn-text" style={{ width: '100%', cursor: 'pointer' }}>
           <SymbolIcon name="upload_file" size={20} />
-          <span>导入离线名片</span>
+          <span>{t('profile.import', undefined, '导入离线名片')}</span>
           <input
             type="file"
             accept=".png,.jpg,.jpeg,.webp,.mhtml,.mht,.json,image/*,application/json"

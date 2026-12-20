@@ -3,6 +3,7 @@ import { ModalDialog, SegmentedChoice } from './M3Controls';
 import { SymbolIcon } from './BrandMark';
 import { usePwaInstall, type InstallPlatform } from '../utils/pwaInstall';
 import { useApp } from '../state/AppContext';
+import { useI18n, type I18nContextValue } from '../i18n/i18n';
 
 interface StepRow {
   num: string;
@@ -35,80 +36,109 @@ const InlineGuideIcon: React.FC<{ name: string; flipX?: boolean; label: string }
   </span>
 );
 
-const IOS_STEPS: StepRow[] = [
-  {
-    num: '1',
-    icon: 'ios_share',
-    title: '打开 Safari「共享」菜单',
-    detail: (
-      <>
-        新版 Safari（紧凑工具栏）请先轻点地址栏旁的
-        <InlineGuideIcon name="segment" flipX label="页面菜单图标" />
-        再选「共享」；经典底部/顶部栏可直接轻点「共享」图标。
-      </>
-    ),
-  },
-  {
-    num: '2',
-    icon: 'add_box',
-    title: '选择「添加到主屏幕」',
-    detail: '在共享列表中向上滑动找到该项（未直接显示时可轻点「更多」或底部「编辑操作」）。',
-  },
-  {
-    num: '3',
-    icon: 'check_circle',
-    title: '确认「作为网页 App 打开」并「添加」',
-    detail: '保持开启「作为网页 App 打开」（默认开启），轻点右上角「添加」即可添加到桌面使用。',
-  },
-];
-
-const ANDROID_STEPS: StepRow[] = [
-  {
-    num: '1',
-    icon: 'open_in_browser',
-    title: '使用 Chrome / Edge 等浏览器打开',
-    detail: '若在微信或 QQ 内打开，请先点右上角选择「在浏览器中打开」。',
-  },
-  {
-    num: '2',
-    icon: 'more_vert',
-    title: '点击右上角菜单「⋮」',
-    detail: '选择「添加到主屏幕」或「安装应用」。',
-  },
-  {
-    num: '3',
-    icon: 'add_to_home_screen',
-    title: '确认安装',
-    detail: '桌面快捷方式将以独立全屏应用启动，支持离线访问。',
-  },
-];
-
-const DESKTOP_STEPS: StepRow[] = [
-  {
-    num: '1',
-    icon: 'download',
-    title: 'Chrome / Edge',
-    detail: '点击地址栏右侧的安装图标，或在右上角菜单中选择「将此站点安装为应用」。',
-  },
-  {
-    num: '2',
-    icon: 'ios_share',
-    title: 'macOS Safari',
-    detail: '点击顶部菜单栏「文件」→「添加到程序坞」（或点击地址栏「共享」按钮）。',
-  },
-  {
-    num: '3',
-    icon: 'laptop_mac',
-    title: '独立窗口运行',
-    detail: '安装后可像本地软件一样从桌面或程序坞直接启动。',
-  },
-];
+function buildSteps(tab: InstallPlatform, t: I18nContextValue['t']): StepRow[] {
+  if (tab === 'ios') {
+    return [
+      {
+        num: '1',
+        icon: 'ios_share',
+        title: t('install.ios_step1_title', undefined, '打开 Safari「共享」菜单'),
+        detail: (
+          <>
+            {t('install.ios_step1_prefix', undefined, '新版 Safari（紧凑工具栏）请先轻点地址栏旁的')}
+            <InlineGuideIcon
+              name="segment"
+              flipX
+              label={t('install.ios_step1_icon', undefined, '页面菜单图标')}
+            />
+            {t('install.ios_step1_suffix', undefined, '再选「共享」；经典底部/顶部栏可直接轻点「共享」图标。')}
+          </>
+        ),
+      },
+      {
+        num: '2',
+        icon: 'add_box',
+        title: t('install.ios_step2_title', undefined, '选择「添加到主屏幕」'),
+        detail: t(
+          'install.ios_step2_detail',
+          undefined,
+          '在共享列表中向上滑动找到该项（未直接显示时可轻点「更多」或底部「编辑操作」）。',
+        ),
+      },
+      {
+        num: '3',
+        icon: 'check_circle',
+        title: t('install.ios_step3_title', undefined, '确认「作为网页 App 打开」并「添加」'),
+        detail: t(
+          'install.ios_step3_detail',
+          undefined,
+          '保持开启「作为网页 App 打开」（默认开启），轻点右上角「添加」即可添加到桌面使用。',
+        ),
+      },
+    ];
+  }
+  if (tab === 'android') {
+    return [
+      {
+        num: '1',
+        icon: 'open_in_browser',
+        title: t('install.android_step1_title', undefined, '使用 Chrome / Edge 等浏览器打开'),
+        detail: t(
+          'install.android_step1_detail',
+          undefined,
+          '若在微信或 QQ 内打开，请先点右上角选择「在浏览器中打开」。',
+        ),
+      },
+      {
+        num: '2',
+        icon: 'more_vert',
+        title: t('install.android_step2_title', undefined, '点击右上角菜单「⋮」'),
+        detail: t('install.android_step2_detail', undefined, '选择「添加到主屏幕」或「安装应用」。'),
+      },
+      {
+        num: '3',
+        icon: 'add_to_home_screen',
+        title: t('install.android_step3_title', undefined, '确认安装'),
+        detail: t('install.android_step3_detail', undefined, '桌面快捷方式将以独立全屏应用启动，支持离线访问。'),
+      },
+    ];
+  }
+  return [
+    {
+      num: '1',
+      icon: 'download',
+      title: 'Chrome / Edge',
+      detail: t(
+        'install.desktop_step1_detail',
+        undefined,
+        '点击地址栏右侧的安装图标，或在右上角菜单中选择「将此站点安装为应用」。',
+      ),
+    },
+    {
+      num: '2',
+      icon: 'ios_share',
+      title: 'macOS Safari',
+      detail: t(
+        'install.desktop_step2_detail',
+        undefined,
+        '点击顶部菜单栏「文件」→「添加到程序坞」（或点击地址栏「共享」按钮）。',
+      ),
+    },
+    {
+      num: '3',
+      icon: 'laptop_mac',
+      title: t('install.desktop_step3_title', undefined, '独立窗口运行'),
+      detail: t('install.desktop_step3_detail', undefined, '安装后可像本地软件一样从桌面或程序坞直接启动。'),
+    },
+  ];
+}
 
 export const InstallAppGuideDialog: React.FC<{
   open: boolean;
   onClose: () => void;
 }> = ({ open, onClose }) => {
   const { showToast } = useApp();
+  const { t } = useI18n();
   const pwa = usePwaInstall();
   const [tab, setTab] = useState<InstallPlatform>(pwa.platform);
   const [installing, setInstalling] = useState(false);
@@ -124,7 +154,7 @@ export const InstallAppGuideDialog: React.FC<{
     const outcome = await pwa.promptInstall();
     setInstalling(false);
     if (outcome === 'accepted') {
-      showToast('已开始添加到桌面');
+      showToast(t('install.started', undefined, '已开始添加到桌面'));
       onClose();
     }
   };
@@ -132,23 +162,23 @@ export const InstallAppGuideDialog: React.FC<{
   const handleCopyUrl = async () => {
     try {
       await navigator.clipboard?.writeText(window.location.href);
-      showToast('已复制网址，请粘贴到 Safari 打开');
+      showToast(t('install.url_copied_safari', undefined, '已复制网址，请粘贴到 Safari 打开'));
     } catch {
-      showToast('请手动复制浏览器地址栏链接');
+      showToast(t('install.url_copy_manual', undefined, '请手动复制浏览器地址栏链接'));
     }
   };
 
-  const steps = tab === 'ios' ? IOS_STEPS : tab === 'android' ? ANDROID_STEPS : DESKTOP_STEPS;
+  const steps = buildSteps(tab, t);
 
   return (
     <ModalDialog
       open={open}
-      title="添加到桌面"
+      title={t('install.title', undefined, '添加到桌面')}
       onClose={onClose}
       maxWidth={440}
       actions={
         <button type="button" className="m3e-btn m3e-btn-filled" onClick={onClose}>
-          知道了
+          {t('onboarding.got_it', undefined, '知道了')}
         </button>
       }
     >
@@ -177,7 +207,9 @@ export const InstallAppGuideDialog: React.FC<{
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 15.5, fontWeight: 'var(--kigtts-weight-bold)' }}>KIGTTS</div>
           <div style={{ fontSize: 12.5, color: 'var(--md-sys-color-on-surface-variant)', marginTop: 2 }}>
-            {pwa.isStandalone ? '当前已作为独立桌面应用运行' : '添加到主屏幕后可全屏显示、支持离线打开'}
+            {pwa.isStandalone
+              ? t('install.subtitle_standalone', undefined, '当前已作为独立桌面应用运行')
+              : t('install.subtitle_hint', undefined, '添加到主屏幕后可全屏显示、支持离线打开')}
           </div>
         </div>
         {pwa.isStandalone && (
@@ -199,7 +231,11 @@ export const InstallAppGuideDialog: React.FC<{
           style={{ width: '100%', minHeight: 44, fontSize: 14.5 }}
         >
           <SymbolIcon name="add_to_home_screen" size={18} />
-          <span>{installing ? '正在唤起安装…' : '一键添加到桌面'}</span>
+          <span>
+            {installing
+              ? t('install.installing', undefined, '正在唤起安装…')
+              : t('install.one_tap', undefined, '一键添加到桌面')}
+          </span>
         </button>
       )}
 
@@ -221,8 +257,16 @@ export const InstallAppGuideDialog: React.FC<{
           <SymbolIcon name="open_in_browser" size={18} style={{ flexShrink: 0, marginTop: 1 }} />
           <span>
             {tab === 'ios'
-              ? '当前并非 Safari 浏览器：请先点击菜单选择「在 Safari 中打开」，再按下方步骤添加到主屏幕。'
-              : '检测到当前处于内置浏览器中，请先点击右上角「···」选择「在系统浏览器中打开」。'}
+              ? t(
+                  'install.ios_safari_banner',
+                  undefined,
+                  '当前并非 Safari 浏览器：请先点击菜单选择「在 Safari 中打开」，再按下方步骤添加到主屏幕。',
+                )
+              : t(
+                  'install.inapp_banner',
+                  undefined,
+                  '检测到当前处于内置浏览器中，请先点击右上角「···」选择「在系统浏览器中打开」。',
+                )}
           </span>
         </div>
       )}
@@ -234,7 +278,7 @@ export const InstallAppGuideDialog: React.FC<{
         options={[
           { value: 'ios', label: 'iPhone / iPad' },
           { value: 'android', label: 'Android' },
-          { value: 'desktop', label: '电脑桌面' },
+          { value: 'desktop', label: t('install.tab_desktop', undefined, '电脑桌面') },
         ]}
       />
 
@@ -295,10 +339,14 @@ export const InstallAppGuideDialog: React.FC<{
             style={{ width: '100%', minHeight: 40, fontSize: 13.5 }}
           >
             <SymbolIcon name="content_copy" size={17} />
-            <span>复制当前网址（方便在 Safari 打开）</span>
+            <span>{t('install.copy_url_safari', undefined, '复制当前网址（方便在 Safari 打开）')}</span>
           </button>
           <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)', lineHeight: 1.5, padding: '0 2px' }}>
-            提示：iOS 限制网页直接一键安装，需通过 Safari「共享 → 添加到主屏幕」完成；桌面版与普通标签页数据独立，建议添加后再配置或用「备份与还原」迁移。
+            {t(
+              'install.ios_note',
+              undefined,
+              '提示：iOS 限制网页直接一键安装，需通过 Safari「共享 → 添加到主屏幕」完成；桌面版与普通标签页数据独立，建议添加后再配置或用「备份与还原」迁移。',
+            )}
           </div>
         </div>
       )}

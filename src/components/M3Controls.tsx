@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SymbolIcon } from './BrandMark';
 import { registerBackHandler } from '../utils/backNavigation';
+import { useI18n } from '../i18n/i18n';
 
 export type SettingPosition = 'SINGLE' | 'FIRST' | 'MIDDLE' | 'LAST';
 
@@ -419,7 +420,9 @@ export const PageBackButton: React.FC<{
   onBack: () => void;
   ariaLabel?: string;
   className?: string;
-}> = ({ onBack, ariaLabel = '返回', className = '' }) => {
+}> = ({ onBack, ariaLabel, className = '' }) => {
+  const { t } = useI18n();
+  const resolvedAriaLabel = ariaLabel ?? t('action.back', undefined, '返回');
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const pressStartRef = useRef(0);
   const releaseTimerRef = useRef<number | null>(null);
@@ -457,7 +460,7 @@ export const PageBackButton: React.FC<{
       ref={btnRef}
       type="button"
       className={`plain-icon-btn page-back-btn back-btn-motion ${className}`}
-      aria-label={ariaLabel}
+      aria-label={resolvedAriaLabel}
       onPointerDown={triggerPressDown}
       onPointerUp={triggerPressUp}
       onPointerLeave={triggerPressUp}
@@ -762,6 +765,7 @@ export const ColorPickerModal: React.FC<{
   onConfirm: (hex: string) => void;
   onClose: () => void;
 }> = ({ open, title, value, swatches = NATIVE_COLOR_PRESETS, onConfirm, onClose }) => {
+  const { t } = useI18n();
   const [hsv, setHsv] = useState<[number, number, number]>(() => hexToHsv(value));
   const [hexDraft, setHexDraft] = useState(() => value.replace('#', '').toUpperCase());
 
@@ -796,7 +800,7 @@ export const ColorPickerModal: React.FC<{
       actions={
         <>
           <button type="button" className="m3e-btn m3e-btn-text" onClick={onClose}>
-            取消
+            {t('action.cancel', undefined, '取消')}
           </button>
           <button
             type="button"
@@ -804,7 +808,7 @@ export const ColorPickerModal: React.FC<{
             disabled={!validHex}
             onClick={() => onConfirm(currentHex)}
           >
-            应用
+            {t('color.apply', undefined, '应用颜色')}
           </button>
         </>
       }
@@ -824,7 +828,7 @@ export const ColorPickerModal: React.FC<{
       {/* Horizontal Presets Strip (ColorPickerDialog.kt:67-77) */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <span style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', color: 'var(--md-sys-color-on-surface-variant)' }}>
-          预设颜色
+          {t('color.presets', undefined, '预设颜色')}
         </span>
         <div
           style={{
@@ -924,7 +928,7 @@ export const ColorPickerModal: React.FC<{
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
-            <span>色相</span>
+            <span>{t('color.hue', undefined, '色相')}</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(hue)}°</span>
           </div>
           <M3GradientSlider
@@ -932,7 +936,7 @@ export const ColorPickerModal: React.FC<{
             max={360}
             step={1}
             value={hue}
-            ariaLabel="色相"
+            ariaLabel={t('color.hue', undefined, '色相')}
             gradient="linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)"
             onChange={(v) => updateHsv(v, sat, val)}
           />
@@ -940,7 +944,7 @@ export const ColorPickerModal: React.FC<{
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
-            <span>饱和度</span>
+            <span>{t('color.saturation', undefined, '饱和度')}</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(sat * 100)}%</span>
           </div>
           <M3GradientSlider
@@ -948,7 +952,7 @@ export const ColorPickerModal: React.FC<{
             max={1}
             step={0.01}
             value={sat}
-            ariaLabel="饱和度"
+            ariaLabel={t('color.saturation', undefined, '饱和度')}
             gradient={`linear-gradient(90deg, ${satStartHex}, ${satEndHex || pureHueHex})`}
             onChange={(v) => updateHsv(hue, v, val)}
           />
@@ -956,7 +960,7 @@ export const ColorPickerModal: React.FC<{
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
-            <span>明度</span>
+            <span>{t('color.brightness', undefined, '明度')}</span>
             <span style={{ color: 'var(--md-sys-color-on-surface-variant)' }}>{Math.round(val * 100)}%</span>
           </div>
           <M3GradientSlider
@@ -964,7 +968,7 @@ export const ColorPickerModal: React.FC<{
             max={1}
             step={0.01}
             value={val}
-            ariaLabel="明度"
+            ariaLabel={t('color.brightness', undefined, '明度')}
             gradient={`linear-gradient(90deg, #000000, ${valEndHex})`}
             onChange={(v) => updateHsv(hue, sat, v)}
           />

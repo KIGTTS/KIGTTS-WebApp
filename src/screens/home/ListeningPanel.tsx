@@ -115,7 +115,7 @@ export const ListeningPanel: React.FC<{
               <span>
                 {listening
                   ? t('listening.standby', undefined, '识别到语音后显示字幕')
-                  : '点击「开始聆听」识别对方语音'}
+                  : t('listening.tap_start_hint', undefined, '点击「开始聆听」识别对方语音')}
               </span>
             </div>
           ) : (
@@ -123,12 +123,12 @@ export const ListeningPanel: React.FC<{
               {lines.map((line, i) => (
                 <div
                   key={`${i}-${line.slice(0, 8)}`}
-                  title="点击复制到主字幕"
+                  title={t('listening.tap_copy_subtitle', undefined, '点击复制到主字幕')}
                   onClick={() => {
                     if (performance.now() < pinchZoom.suppressClickUntilRef.current) return;
                     setActiveMedia(null);
                     setSubtitleText(line);
-                    showToast('已填入主字幕');
+                    showToast(t('listening.copied_to_subtitle', undefined, '已填入主字幕'));
                   }}
                   style={{
                     cursor: 'pointer',
@@ -166,7 +166,7 @@ export const ListeningPanel: React.FC<{
                 <button
                   type="button"
                   className="elastic-btn is-icon-only is-first is-last"
-                  aria-label="重置字号"
+                  aria-label={t('subtitle.reset_font_size', undefined, '恢复默认字号')}
                   onClick={() =>
                     updatePersisted((p) => ({
                       ...p,
@@ -199,14 +199,14 @@ export const ListeningPanel: React.FC<{
                   actions={[
                     {
                       id: 'listen-settings',
-                      label: '聆听设置',
+                      label: t('listening.settings_short', undefined, '聆听设置'),
                       icon: 'tune',
                       iconOnly: true,
                       onClick: onOpenSettings,
                     },
                     {
                       id: 'listen-mic',
-                      label: listening ? '暂停' : '继续',
+                      label: listening ? t('listening.pause', undefined, '暂停') : t('backup.continue', undefined, '继续'),
                       icon: listening ? 'mic' : 'mic_off',
                       iconOnly: true,
                       active: listening,
@@ -216,7 +216,7 @@ export const ListeningPanel: React.FC<{
                       ? [
                           {
                             id: 'listen-clear',
-                            label: '清空',
+                            label: t('action.clear', undefined, '清空'),
                             icon: 'delete_sweep',
                             iconOnly: true,
                             onClick: clearTranscript,
@@ -290,21 +290,24 @@ export const ListeningQuickSettingsDialog: React.FC<{
   onClose: () => void;
 }> = ({ open, onClose }) => {
   const { persisted, updatePersisted } = useApp();
+  const { t } = useI18n();
   const rec = persisted.recognition;
 
   return (
     <ModalDialog
       open={open}
-      title="聆听快速设置"
+      title={t('listening.quick_settings', undefined, '聆听快速设置')}
       onClose={onClose}
       actions={
         <button type="button" className="m3e-btn m3e-btn-filled" onClick={onClose}>
-          完成
+          {t('action.done', undefined, '完成')}
         </button>
       }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <label style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-medium)' }}>识别语言</label>
+        <label style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-medium)' }}>
+          {t('listening.lang', undefined, '识别语言')}
+        </label>
         <select
           className="m3e-select"
           value={rec.lang}
@@ -323,8 +326,8 @@ export const ListeningQuickSettingsDialog: React.FC<{
         </select>
       </div>
       <ToggleSetting
-        title="仅显示定稿结果"
-        summary="隐藏识别中的临时文字跳动"
+        title={t('listening.final_only', undefined, '仅显示定稿结果')}
+        summary={t('listening.final_only_hint', undefined, '隐藏识别中的临时文字跳动')}
         icon="check_circle"
         position="FIRST"
         checked={rec.finalOnly}
@@ -336,8 +339,8 @@ export const ListeningQuickSettingsDialog: React.FC<{
         }
       />
       <ToggleSetting
-        title="连续聆听"
-        summary="说完一句后自动保持监听状态"
+        title={t('listening.continuous_title', undefined, '连续聆听')}
+        summary={t('listening.continuous_hint', undefined, '说完一句后自动保持监听状态')}
         icon="all_inclusive"
         position="LAST"
         checked={rec.continuous}

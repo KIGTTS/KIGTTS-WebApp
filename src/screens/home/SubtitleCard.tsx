@@ -9,16 +9,16 @@ import { LedCanvas, LedStyleDialog } from './LedCanvas';
 import { clearSubtitleFitCache, measureFittingSubtitleSize } from './subtitleAutoSize';
 import { usePinchFontZoom } from '../../utils/usePinchFontZoom';
 
-const ALIGNMENTS: { id: SubtitleAlignment; label: string; justify: string; align: string; textAlign: 'left' | 'center' | 'right' }[] = [
-  { id: 'TOP_LEFT', label: '左上', justify: 'flex-start', align: 'flex-start', textAlign: 'left' },
-  { id: 'TOP_CENTER', label: '上中', justify: 'center', align: 'flex-start', textAlign: 'center' },
-  { id: 'TOP_RIGHT', label: '右上', justify: 'flex-end', align: 'flex-start', textAlign: 'right' },
-  { id: 'CENTER_LEFT', label: '左中', justify: 'flex-start', align: 'center', textAlign: 'left' },
-  { id: 'CENTER', label: '居中', justify: 'center', align: 'center', textAlign: 'center' },
-  { id: 'CENTER_RIGHT', label: '右中', justify: 'flex-end', align: 'center', textAlign: 'right' },
-  { id: 'BOTTOM_LEFT', label: '左下', justify: 'flex-start', align: 'flex-end', textAlign: 'left' },
-  { id: 'BOTTOM_CENTER', label: '下中', justify: 'center', align: 'flex-end', textAlign: 'center' },
-  { id: 'BOTTOM_RIGHT', label: '右下', justify: 'flex-end', align: 'flex-end', textAlign: 'right' },
+const ALIGNMENTS: { id: SubtitleAlignment; labelKey: string; label: string; justify: string; align: string; textAlign: 'left' | 'center' | 'right' }[] = [
+  { id: 'TOP_LEFT', labelKey: 'subtitle.alignment.top_left', label: '左上', justify: 'flex-start', align: 'flex-start', textAlign: 'left' },
+  { id: 'TOP_CENTER', labelKey: 'subtitle.alignment.top_center', label: '上中', justify: 'center', align: 'flex-start', textAlign: 'center' },
+  { id: 'TOP_RIGHT', labelKey: 'subtitle.alignment.top_right', label: '右上', justify: 'flex-end', align: 'flex-start', textAlign: 'right' },
+  { id: 'CENTER_LEFT', labelKey: 'subtitle.alignment.center_left', label: '左中', justify: 'flex-start', align: 'center', textAlign: 'left' },
+  { id: 'CENTER', labelKey: 'subtitle.alignment.center', label: '居中', justify: 'center', align: 'center', textAlign: 'center' },
+  { id: 'CENTER_RIGHT', labelKey: 'subtitle.alignment.center_right', label: '右中', justify: 'flex-end', align: 'center', textAlign: 'right' },
+  { id: 'BOTTOM_LEFT', labelKey: 'subtitle.alignment.bottom_left', label: '左下', justify: 'flex-start', align: 'flex-end', textAlign: 'left' },
+  { id: 'BOTTOM_CENTER', labelKey: 'subtitle.alignment.bottom_center', label: '下中', justify: 'center', align: 'flex-end', textAlign: 'center' },
+  { id: 'BOTTOM_RIGHT', labelKey: 'subtitle.alignment.bottom_right', label: '右下', justify: 'flex-end', align: 'flex-end', textAlign: 'right' },
 ];
 
 function detectGestureShape(pts: { x: number; y: number }[]): GestureShapeId | null {
@@ -598,7 +598,10 @@ export const SubtitleCard: React.FC<{
   const handleAddToQuickText = () => {
     const content = subtitleText.trim();
     if (!content) return;
-    const cat = persisted.selectedCategory || persisted.categories[0]?.name || '常用';
+    const cat =
+      persisted.selectedCategory ||
+      persisted.categories[0]?.name ||
+      t('quick_presets.general.name', undefined, '常用');
     updatePersisted((prev) => ({
       ...prev,
       phrases: [
@@ -615,7 +618,7 @@ export const SubtitleCard: React.FC<{
         },
       ],
     }));
-    showToast(`已添加到「${cat}」`);
+    showToast(t('subtitle.added_to_group', { group: cat }, `已添加到「${cat}」`));
   };
 
   const moveSubtitleCursor = (steps: number) => {
@@ -666,7 +669,7 @@ export const SubtitleCard: React.FC<{
               <button
                 type="button"
                 className="elastic-btn is-icon-only is-first is-last"
-                title="恢复默认字号"
+                title={t('subtitle.reset_font_size', undefined, '恢复默认字号')}
                 onClick={() =>
                   updatePersisted((p) => ({ ...p, subtitleSizePercent: 3800 / 393 }))
                 }
@@ -744,7 +747,7 @@ export const SubtitleCard: React.FC<{
                     ? [
                         {
                           id: 'editor-led-style',
-                          label: '灯牌',
+                          label: t('subtitle.led_short', undefined, '灯牌'),
                           icon: 'tune',
                           iconOnly: true,
                           onClick: () => setLedDialog(true),
@@ -796,7 +799,13 @@ export const SubtitleCard: React.FC<{
                         }}
                       >
                         <SymbolIcon name={mediaScale === m ? 'check' : 'aspect_ratio'} size={20} />
-                        <span>{m === 'FIT' ? '完整显示' : m === 'FILL' ? '铺满裁剪' : '原始比例'}</span>
+                        <span>
+                          {m === 'FIT'
+                            ? t('subtitle.media.fit', undefined, '适应')
+                            : m === 'FILL'
+                              ? t('subtitle.media.fill', undefined, '填充')
+                              : t('subtitle.media.original', undefined, '原始比例')}
+                        </span>
                       </button>
                     ))}
                   </>
@@ -824,7 +833,7 @@ export const SubtitleCard: React.FC<{
                     }}
                   >
                     <SymbolIcon name="blur_on" size={20} />
-                    <span>LED 灯牌模式</span>
+                    <span>{t('subtitle.led_mode', undefined, 'LED 灯牌模式')}</span>
                     {persisted.led.enabled && (
                       <span className="popup-menu-item-trailing">
                         <SymbolIcon name="check" size={18} />
@@ -843,7 +852,7 @@ export const SubtitleCard: React.FC<{
                     }}
                   >
                     <SymbolIcon name="tune" size={20} />
-                    <span>LED 灯牌样式…</span>
+                    <span>{t('subtitle.led_style', undefined, 'LED 灯牌样式…')}</span>
                   </button>
                 )}
 
@@ -887,7 +896,7 @@ export const SubtitleCard: React.FC<{
                 >
                   <SymbolIcon name="format_align_center" size={20} />
                   <span>{t('subtitle.align', undefined, '文本对齐')}</span>
-                  <span className="popup-menu-item-trailing">{alignMeta.label}</span>
+                  <span className="popup-menu-item-trailing">{t(alignMeta.labelKey, undefined, alignMeta.label)}</span>
                 </button>
               </PopupMenu>
             </div>
@@ -1074,7 +1083,13 @@ export const SubtitleCard: React.FC<{
             const phrase = persisted.phrases.find((p) => p.id === phraseId);
             if (phrase) {
               triggerPhrase(phrase);
-              showToast(`手势触发：${phrase.title || phrase.text.slice(0, 12)}`);
+              showToast(
+                t(
+                  'subtitle.gesture_triggered',
+                  { name: phrase.title || phrase.text.slice(0, 12) },
+                  `手势触发：${phrase.title || phrase.text.slice(0, 12)}`,
+                ),
+              );
             }
           }
         }}
@@ -1157,7 +1172,7 @@ export const SubtitleCard: React.FC<{
           <iframe
             title={activeMedia.title || 'Web Card'}
             src={activeMedia.webUrl || undefined}
-            srcDoc={!activeMedia.webUrl ? activeMedia.webHtml || '<p>空页面</p>' : undefined}
+            srcDoc={!activeMedia.webUrl ? activeMedia.webHtml || `<p>${t('subtitle.empty_page', undefined, '空页面')}</p>` : undefined}
             sandbox="allow-scripts allow-forms allow-popups"
             style={{
               width: '100%',
@@ -1384,8 +1399,8 @@ export const SubtitleCard: React.FC<{
         {editing ? (
           <div
             role="application"
-            aria-label={t('accessibility.cursor', undefined, '左右滑动移动光标')}
-            title="左右滑动微调光标位置"
+            aria-label={t('accessibility.cursor', undefined, '移动光标')}
+            title={t('subtitle.cursor_drag_hint', undefined, '左右滑动微调光标位置')}
             className="cursor-track-strip"
             onPointerDown={(e) => {
               e.preventDefault(); // keep focus inside textarea
@@ -1454,7 +1469,9 @@ export const SubtitleCard: React.FC<{
               ? [
                   {
                     id: 'editor-media-fs',
-                    label: subtitleFullscreen ? '退出全屏' : '全屏',
+                    label: subtitleFullscreen
+                      ? t('subtitle.exit_fullscreen', undefined, '退出全屏')
+                      : t('subtitle.fullscreen', undefined, '全屏'),
                     icon: subtitleFullscreen ? 'fullscreen_exit' : 'fullscreen',
                     onClick: () => setSubtitleFullscreen((f) => !f),
                   },
@@ -1481,7 +1498,7 @@ export const SubtitleCard: React.FC<{
         onClose={() => setAlignDialog(false)}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setAlignDialog(false)}>
-            完成
+            {t('action.done', undefined, '完成')}
           </button>
         }
       >
@@ -1507,7 +1524,7 @@ export const SubtitleCard: React.FC<{
                   transition: 'all 160ms ease',
                 }}
               >
-                {a.label}
+                {t(a.labelKey, undefined, a.label)}
               </button>
             );
           })}

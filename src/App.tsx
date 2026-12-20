@@ -461,15 +461,15 @@ const AppRouter: React.FC = () => {
       {/* Incoming shared card via URL hash */}
       <ModalDialog
         open={incomingSharedCard !== null}
-        title="收到一张扩列名片"
+        title={t('profile.incoming_title', undefined, '收到一张扩列名片')}
         onClose={dismissIncomingCard}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={dismissIncomingCard}>
-              暂不保存
+              {t('profile.incoming_dismiss', undefined, '暂不保存')}
             </button>
             <button type="button" className="m3e-btn m3e-btn-filled" onClick={saveIncomingCard}>
-              收进扩列收藏夹
+              {t('profile.incoming_save', undefined, '收进扩列收藏夹')}
             </button>
           </>
         }

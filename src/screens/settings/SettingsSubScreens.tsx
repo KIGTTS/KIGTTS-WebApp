@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { saveMediaBlob, useApp } from '../../state/AppContext';
-import { buildLocalizedPresets, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
+import { buildLocalizedPresets, getUiLanguageLabel, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
 import type { CameraAspect, CategoryItem, GestureShapeId, PhotoFilterId, QuickPhrase, WatermarkStyle } from '../../types/app';
 import { hexLuminance } from '../../theme/colorEngine';
 import { PHOTO_FILTERS } from '../../data/presets';
@@ -35,15 +35,16 @@ export const LanguageScreen: React.FC = () => {
 
   return (
     <PageScaffold title={t('settings.category.language', undefined, '界面语言')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
-      <SettingsGroup title="选择显示语言" hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('language.select_group', undefined, '选择显示语言')} hasBackdrop={hasBackdrop}>
         {UI_LANGUAGES.map((opt, idx) => {
           const active = persisted.language === opt.code;
           const pos = idx === 0 ? 'FIRST' : idx === UI_LANGUAGES.length - 1 ? 'LAST' : 'MIDDLE';
+          const titleText = getUiLanguageLabel(opt.code, t);
           return (
             <SettingItem
               key={opt.code}
-              title={opt.label}
-              summary={opt.nativeLabel !== opt.label ? opt.nativeLabel : undefined}
+              title={titleText}
+              summary={opt.code === 'system' ? undefined : opt.nativeLabel !== titleText ? opt.nativeLabel : undefined}
               position={pos}
               onClick={() => setLanguage(opt.code)}
               trailing={
@@ -80,7 +81,7 @@ export const FontSettingsScreen: React.FC = () => {
         customFonts: [...prev.customFonts, { id, name: cleanName, family: familyName, mediaId: rec.id }],
         theme: { ...prev.theme, fontFamily: id, fontName: cleanName },
       }));
-      showToast(`已导入并应用字体「${cleanName}」`);
+      showToast(t('fonts.imported_toast', { name: cleanName }, `已导入并应用字体「${cleanName}」`));
     } catch {
       showToast(t('font.import_failed', undefined, '字体解析失败，请使用标准 TTF / OTF / WOFF2 文件'));
     }
@@ -94,7 +95,7 @@ export const FontSettingsScreen: React.FC = () => {
       actions={
         <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 38, padding: '0 14px', cursor: 'pointer' }}>
           <SymbolIcon name="upload_file" size={18} />
-          <span>导入字体</span>
+          <span>{t('fonts.import', undefined, '导入字体')}</span>
           <input
             type="file"
             accept=".ttf,.otf,.woff,.woff2"
@@ -119,17 +120,17 @@ export const FontSettingsScreen: React.FC = () => {
         }}
       >
         <div style={{ fontSize: 28, fontWeight: theme.fontBold ? Math.min(900, theme.fontWeight + 250) : theme.fontWeight }}>
-          你好，一起合个影吧！
+          {t('fonts.preview_sample', undefined, '你好，一起合个影吧！')}
         </div>
         <div style={{ fontSize: 15, color: 'var(--md-sys-color-on-surface-variant)' }}>
           KIGTTS 1.0.0 · 0123456789 · AaBbCc
         </div>
       </div>
 
-      <SettingsGroup title="界面字重" hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('fonts.weight_group', undefined, '界面字重')} hasBackdrop={hasBackdrop}>
         <SettingItem
-          title="默认字重"
-          summary={`当前：${theme.fontWeight}`}
+          title={t('fonts.default_weight', undefined, '默认字重')}
+          summary={t('fonts.current_weight', { weight: theme.fontWeight }, `当前：${theme.fontWeight}`)}
           icon="line_weight"
           position="FIRST"
         >
@@ -143,8 +144,8 @@ export const FontSettingsScreen: React.FC = () => {
           />
         </SettingItem>
         <ToggleSetting
-          title="界面文字额外加粗"
-          summary="标题和按钮在当前字重上进一步加粗"
+          title={t('fonts.extra_bold', undefined, '界面文字额外加粗')}
+          summary={t('fonts.extra_bold_hint', undefined, '标题和按钮在当前字重上进一步加粗')}
           icon="format_bold"
           position="LAST"
           checked={theme.fontBold}
@@ -152,13 +153,13 @@ export const FontSettingsScreen: React.FC = () => {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="可用字体" hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('fonts.available_group', undefined, '可用字体')} hasBackdrop={hasBackdrop}>
         <SettingItem
-          title="系统默认"
-          summary="跟随浏览器与操作系统默认字体"
+          title={t('appearance.system_font', undefined, '系统默认')}
+          summary={t('fonts.system_summary', undefined, '跟随浏览器与操作系统默认字体')}
           icon="text_fields"
           position={persisted.customFonts.length === 0 ? 'SINGLE' : 'FIRST'}
-          onClick={() => setTheme((prev) => ({ ...prev, fontFamily: 'system', fontName: '系统默认' }))}
+          onClick={() => setTheme((prev) => ({ ...prev, fontFamily: 'system', fontName: t('appearance.system_font', undefined, '系统默认') }))}
           trailing={
             theme.fontFamily === 'system' ? (
               <SymbolIcon name="check_circle" size={22} filled style={{ color: 'var(--md-sys-color-primary)' }} />
@@ -169,7 +170,7 @@ export const FontSettingsScreen: React.FC = () => {
           <SettingItem
             key={f.id}
             title={f.name}
-            summary="本地导入字体"
+            summary={t('fonts.local_imported', undefined, '本地导入字体')}
             icon="font_download"
             position={idx === persisted.customFonts.length - 1 ? 'LAST' : 'MIDDLE'}
             onClick={() => setTheme((prev) => ({ ...prev, fontFamily: f.id, fontName: f.name }))}
@@ -189,7 +190,7 @@ export const FontSettingsScreen: React.FC = () => {
                       customFonts: prev.customFonts.filter((x) => x.id !== f.id),
                       theme:
                         prev.theme.fontFamily === f.id
-                          ? { ...prev.theme, fontFamily: 'system', fontName: '系统默认' }
+                          ? { ...prev.theme, fontFamily: 'system', fontName: t('appearance.system_font', undefined, '系统默认') }
                           : prev.theme,
                     }));
                   }}
@@ -207,21 +208,22 @@ export const FontSettingsScreen: React.FC = () => {
 
 export const SpeechSettingsScreen: React.FC = () => {
   const { persisted, updatePersisted, voices, speakText, stopSpeaking, speaking, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const sp = persisted.speech;
 
   return (
-    <PageScaffold title="语音朗读 (TTS)" onBack={navigateBack} hasBackdrop={hasBackdrop}>
-      <SettingsGroup title="朗读" hasBackdrop={hasBackdrop}>
+    <PageScaffold title={t('settings.speech_title', undefined, '语音朗读 (TTS)')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('subtitle.read_aloud', undefined, '朗读')} hasBackdrop={hasBackdrop}>
         <ToggleSetting
-          title="点击卡片自动朗读"
+          title={t('speech.auto_read_card', undefined, '点击卡片自动朗读')}
           icon="volume_up"
           position="FIRST"
           checked={persisted.autoPlayback}
           onChange={(v) => updatePersisted((prev) => ({ ...prev, autoPlayback: v }))}
         />
 
-        <SettingItem title="发音人" icon="record_voice_over" position="LAST">
+        <SettingItem title={t('speech.voice', undefined, '发音人')} icon="record_voice_over" position="LAST">
           <select
             className="m3e-select"
             value={sp.voiceURI}
@@ -238,7 +240,7 @@ export const SpeechSettingsScreen: React.FC = () => {
               }));
             }}
           >
-            <option value="">自动选择系统默认语音</option>
+            <option value="">{t('speech.voice_auto', undefined, '自动选择系统默认语音')}</option>
             {voices.map((v) => (
               <option key={v.voiceURI} value={v.voiceURI}>
                 {v.name} ({v.lang})
@@ -248,8 +250,8 @@ export const SpeechSettingsScreen: React.FC = () => {
         </SettingItem>
       </SettingsGroup>
 
-      <SettingsGroup title="语音参数" hasBackdrop={hasBackdrop}>
-        <SettingItem title="朗读语速" summary={`${sp.rate.toFixed(2)}×`} icon="speed" position="FIRST">
+      <SettingsGroup title={t('speech.params_group', undefined, '语音参数')} hasBackdrop={hasBackdrop}>
+        <SettingItem title={t('speech.rate', undefined, '朗读语速')} summary={`${sp.rate.toFixed(2)}×`} icon="speed" position="FIRST">
           <DetentSlider
             min={0.5}
             max={2.0}
@@ -259,7 +261,7 @@ export const SpeechSettingsScreen: React.FC = () => {
             onChange={(v) => updatePersisted((p) => ({ ...p, speech: { ...p.speech, rate: v } }))}
           />
         </SettingItem>
-        <SettingItem title="音调" summary={`${sp.pitch.toFixed(2)}`} icon="graphic_eq" position="MIDDLE">
+        <SettingItem title={t('speech.pitch', undefined, '音调')} summary={`${sp.pitch.toFixed(2)}`} icon="graphic_eq" position="MIDDLE">
           <DetentSlider
             min={0.5}
             max={2.0}
@@ -269,7 +271,7 @@ export const SpeechSettingsScreen: React.FC = () => {
             onChange={(v) => updatePersisted((p) => ({ ...p, speech: { ...p.speech, pitch: v } }))}
           />
         </SettingItem>
-        <SettingItem title="朗读音量" summary={`${Math.round(sp.volume * 100)}%`} icon="volume_down" position="LAST">
+        <SettingItem title={t('speech.volume', undefined, '朗读音量')} summary={`${Math.round(sp.volume * 100)}%`} icon="volume_down" position="LAST">
           <DetentSlider
             min={0.1}
             max={1.0}
@@ -285,11 +287,15 @@ export const SpeechSettingsScreen: React.FC = () => {
         type="button"
         className="m3e-btn m3e-btn-filled"
         onClick={() =>
-          speaking ? stopSpeaking() : speakText('你好呀，我是 KIGTTS 随身对白框，一起合个影吧！')
+          speaking ? stopSpeaking() : speakText(t('speech.test_sample', undefined, '你好呀，我是 KIGTTS 随身对白框，一起合个影吧！'))
         }
       >
         <SymbolIcon name={speaking ? 'stop' : 'play_arrow'} size={20} />
-        <span>{speaking ? '停止试听' : '试听当前语音设置'}</span>
+        <span>
+          {speaking
+            ? t('speech.test_stop', undefined, '停止试听')
+            : t('speech.test_start', undefined, '试听当前语音设置')}
+        </span>
       </button>
     </PageScaffold>
   );
@@ -297,17 +303,18 @@ export const SpeechSettingsScreen: React.FC = () => {
 
 export const RecognitionSettingsScreen: React.FC = () => {
   const { persisted, updatePersisted, speechRecognitionSupported, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const rec = persisted.recognition;
 
   return (
-    <PageScaffold title="语音识别" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+    <PageScaffold title={t('listening.notification_channel', undefined, '语音识别')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
       <SettingsGroup
-        title="聆听"
-        subtitle={speechRecognitionSupported ? undefined : '当前浏览器不支持语音识别'}
+        title={t('recognition.group', undefined, '聆听')}
+        subtitle={speechRecognitionSupported ? undefined : t('recognition.unsupported_short', undefined, '当前浏览器不支持语音识别')}
         hasBackdrop={hasBackdrop}
       >
-        <SettingItem title="识别语言" icon="translate" position="FIRST">
+        <SettingItem title={t('listening.lang', undefined, '识别语言')} icon="translate" position="FIRST">
           <select
             className="m3e-select"
             value={rec.lang}
@@ -321,20 +328,20 @@ export const RecognitionSettingsScreen: React.FC = () => {
           </select>
         </SettingItem>
         <ToggleSetting
-          title="连续聆听"
+          title={t('listening.continuous_title', undefined, '连续聆听')}
           icon="all_inclusive"
           position="MIDDLE"
           checked={rec.continuous}
           onChange={(v) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, continuous: v } }))}
         />
         <ToggleSetting
-          title="仅显示最终结果"
+          title={t('listening.final_only', undefined, '仅显示定稿结果')}
           icon="check_circle"
           position="MIDDLE"
           checked={rec.finalOnly}
           onChange={(v) => updatePersisted((p) => ({ ...p, recognition: { ...p.recognition, finalOnly: v } }))}
         />
-        <SettingItem title="聆听字幕字号" summary={`${Math.round(rec.captionTextSize)}px`} icon="format_size" position="LAST">
+        <SettingItem title={t('listening.font_size', undefined, '聆听字号')} summary={`${Math.round(rec.captionTextSize)}px`} icon="format_size" position="LAST">
           <DetentSlider
             min={14}
             max={44}
@@ -360,7 +367,7 @@ export const FeedbackSettingsScreen: React.FC = () => {
       onBack={navigateBack}
       hasBackdrop={hasBackdrop}
     >
-      <SettingsGroup title="交互反馈" hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('feedback.section', undefined, '交互反馈')} hasBackdrop={hasBackdrop}>
         <ToggleSetting
           title={t('feedback.haptic', undefined, '触感反馈')}
           icon="vibration"
@@ -371,8 +378,8 @@ export const FeedbackSettingsScreen: React.FC = () => {
           }
         />
         <ToggleSetting
-          title="边缘滑动返回"
-          summary="在屏幕下方左右边缘向内滑动返回"
+          title={t('feedback.edge_back', undefined, '边缘滑动返回')}
+          summary={t('feedback.edge_back_hint', undefined, '在屏幕下方左右边缘向内滑动返回')}
           icon="swipe"
           position="LAST"
           checked={persisted.feedback.edgeSwipeBack}
@@ -398,9 +405,9 @@ export const FeedbackSettingsScreen: React.FC = () => {
               updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, mediaQuickTextCollapse: m } }))
             }
             options={[
-              { value: 'KEEP', label: '保持现状' },
-              { value: 'PEEK', label: '单行露出' },
-              { value: 'COLLAPSE', label: '自动收起' },
+              { value: 'KEEP', label: t('feedback.media_collapse.keep', undefined, '不折叠') },
+              { value: 'PEEK', label: t('feedback.media_collapse.single_row', undefined, '单行') },
+              { value: 'COLLAPSE', label: t('feedback.media_collapse.collapse', undefined, '折叠') },
             ]}
           />
         </SettingItem>
@@ -411,12 +418,14 @@ export const FeedbackSettingsScreen: React.FC = () => {
 
 const GESTURE_SHAPES: {
   id: GestureShapeId;
+  labelKey: string;
   label: string;
   /** Normalized [0..1] polyline vertices from native `SubtitleGestures.kt` */
   vertices: readonly [number, number][];
 }[] = [
   {
     id: 'm_shape',
+    labelKey: 'quick_actions.gesture.m_shape',
     label: 'M 形',
     vertices: [
       [0, 1],
@@ -428,6 +437,7 @@ const GESTURE_SHAPES: {
   },
   {
     id: 'w_shape',
+    labelKey: 'quick_actions.gesture.w_shape',
     label: 'W 形',
     vertices: [
       [0, 0],
@@ -439,6 +449,7 @@ const GESTURE_SHAPES: {
   },
   {
     id: 'z_shape',
+    labelKey: 'quick_actions.gesture.z_shape',
     label: 'Z 形',
     vertices: [
       [0, 0],
@@ -449,6 +460,7 @@ const GESTURE_SHAPES: {
   },
   {
     id: 'lightning',
+    labelKey: 'quick_actions.gesture.lightning',
     label: '闪电',
     vertices: [
       [1, 0],
@@ -507,6 +519,7 @@ const QuickTextSelectorDialog: React.FC<{
   onSelect: (phraseId: string) => void;
   onClose: () => void;
 }> = ({ open, title, categories, phrases, selectedId, ink, onSelect, onClose }) => {
+  const { t } = useI18n();
   const groups = useMemo(() => {
     const names = Array.from(
       new Set([...categories.map((c) => c.name), ...phrases.map((p) => p.category)]),
@@ -563,11 +576,11 @@ const QuickTextSelectorDialog: React.FC<{
                 onClose();
               }}
             >
-              取消绑定
+              {t('quick_actions.unbind', undefined, '取消绑定')}
             </button>
           )}
           <button type="button" className="m3e-btn m3e-btn-text" onClick={onClose}>
-            取消
+            {t('action.cancel', undefined, '取消')}
           </button>
           <button
             type="button"
@@ -578,7 +591,7 @@ const QuickTextSelectorDialog: React.FC<{
               onClose();
             }}
           >
-            选择
+            {t('action.select', undefined, '选择')}
           </button>
         </>
       }
@@ -666,7 +679,11 @@ const QuickTextSelectorDialog: React.FC<{
               }}
             >
               <SymbolIcon name="text_fields" size={28} />
-              <span>{activeGroup ? '这个分组还没有快捷文本' : '还没有快捷文本'}</span>
+              <span>
+                {activeGroup
+                  ? t('quick.group_empty', undefined, '此分组暂无快捷文本')
+                  : t('quick.empty', undefined, '还没有快捷文本')}
+              </span>
             </div>
           ) : (
             <div
@@ -732,7 +749,7 @@ const QuickTextSelectorDialog: React.FC<{
                         wordBreak: 'break-word',
                       }}
                     >
-                      {titleTrim || textTrim || '空卡片'}
+                      {titleTrim || textTrim || t('quick.empty_card', undefined, '空卡片')}
                     </div>
                     {showTwo && (
                       <div
@@ -783,6 +800,7 @@ const QuickTextSelectorDialog: React.FC<{
 
 export const QuickActionsScreen: React.FC = () => {
   const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const qa = persisted.quickActions;
   const [pickingGesture, setPickingGesture] = useState<GestureShapeId | null>(null);
@@ -790,10 +808,10 @@ export const QuickActionsScreen: React.FC = () => {
   const activeGestureMeta = GESTURE_SHAPES.find((g) => g.id === pickingGesture) ?? null;
 
   return (
-    <PageScaffold title="快捷操作" onBack={navigateBack} hasBackdrop={hasBackdrop}>
-      <SettingsGroup title="字幕手势" hasBackdrop={hasBackdrop}>
+    <PageScaffold title={t('settings.category.quick_actions', undefined, '快捷操作')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('quick_actions.subtitle_gestures', undefined, '字幕手势')} hasBackdrop={hasBackdrop}>
         <ToggleSetting
-          title="启用字幕手势"
+          title={t('quick_actions.gesture_enable', undefined, '启用字幕手势')}
           icon="gesture"
           position={qa.gesturesEnabled ? 'FIRST' : 'SINGLE'}
           checked={qa.gesturesEnabled}
@@ -807,11 +825,11 @@ export const QuickActionsScreen: React.FC = () => {
             const boundPhrase = persisted.phrases.find((ph) => ph.id === boundId);
             const summary = boundPhrase
               ? `[${boundPhrase.category}] ${boundPhrase.title || boundPhrase.text.slice(0, 18)}`
-              : '未绑定（点击选择快捷文本）';
+              : t('quick_actions.unbound', undefined, '未绑定（点击选择快捷文本）');
             return (
               <SettingItem
                 key={g.id}
-                title={g.label}
+                title={t(g.labelKey, undefined, g.label)}
                 summary={summary}
                 leading={<GesturePreviewIcon vertices={g.vertices} />}
                 position={idx === GESTURE_SHAPES.length - 1 ? 'LAST' : 'MIDDLE'}
@@ -822,14 +840,22 @@ export const QuickActionsScreen: React.FC = () => {
           })}
       </SettingsGroup>
 
-      <SettingsGroup title="快捷键" hasBackdrop={hasBackdrop}>
-        <SettingItem title="相机快门" summary="Space" icon="keyboard" position="FIRST" />
-        <SettingItem title="退出全屏 / 编辑" summary="Esc" icon="keyboard_return" position="LAST" />
+      <SettingsGroup title={t('quick_actions.keyboard_group', undefined, '快捷键')} hasBackdrop={hasBackdrop}>
+        <SettingItem title={t('quick_actions.key_shutter', undefined, '相机快门')} summary="Space" icon="keyboard" position="FIRST" />
+        <SettingItem title={t('quick_actions.key_escape', undefined, '退出全屏 / 编辑')} summary="Esc" icon="keyboard_return" position="LAST" />
       </SettingsGroup>
 
       <QuickTextSelectorDialog
         open={pickingGesture !== null}
-        title={activeGestureMeta ? `为「${activeGestureMeta.label}」选择快捷文本` : '选择快捷文本'}
+        title={
+          activeGestureMeta
+            ? t(
+                'quick_actions.choose_for_gesture',
+                { gesture: t(activeGestureMeta.labelKey, undefined, activeGestureMeta.label) },
+                `为「${activeGestureMeta.label}」选择快捷文本`,
+              )
+            : t('quick_actions.gesture_choose', undefined, '选择快捷文本')
+        }
         categories={persisted.categories}
         phrases={persisted.phrases}
         selectedId={pickingGesture ? qa.gestureBindings[pickingGesture] || '' : ''}
@@ -852,19 +878,28 @@ export const QuickActionsScreen: React.FC = () => {
 
 export const CameraSettingsScreen: React.FC = () => {
   const { persisted, updatePersisted, navigate, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
   const cam = persisted.camera;
   const isIos = isIosDevice();
 
   return (
-    <PageScaffold title="相机设置" onBack={navigateBack} hasBackdrop={hasBackdrop}>
-      <SettingsGroup title="相机入口与保存" hasBackdrop={hasBackdrop}>
+    <PageScaffold title={t('camera.settings', undefined, '相机设置')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('camera.entry_and_save', undefined, '相机入口与保存')} hasBackdrop={hasBackdrop}>
         <ToggleSetting
-          title="优先使用系统相机"
+          title={t('camera.prefer_system', undefined, '优先使用系统相机')}
           summary={
             isIos
-              ? '点主页相机键唤起系统拍摄（下方绑定快捷指令可直跳独立「相机」App）；长按打开 KIGTTS 相机'
-              : '点主页相机键唤起系统拍摄（受浏览器沙盒限制无法直跳独立相机 App）；长按打开 KIGTTS 相机'
+              ? t(
+                  'camera.prefer_system_hint_ios',
+                  undefined,
+                  '点主页相机键唤起系统拍摄（下方绑定快捷指令可直跳独立「相机」App）；长按打开 KIGTTS 相机',
+                )
+              : t(
+                  'camera.prefer_system_hint',
+                  undefined,
+                  '点主页相机键唤起系统拍摄（受浏览器沙盒限制无法直跳独立相机 App）；长按打开 KIGTTS 相机',
+                )
           }
           icon="photo_camera"
           position="FIRST"
@@ -878,8 +913,12 @@ export const CameraSettingsScreen: React.FC = () => {
         />
         {isIos && (
           <SettingItem
-            title="iOS 快捷指令直跳系统相机 App"
-            summary="苹果网页无法直接跳相机 App。在「快捷指令」建 1 步指令「打开 App → 相机」（如命名「打开相机」）并填在此处，即可真正直跳独立相机 App"
+            title={t('camera.ios_shortcut_title', undefined, 'iOS 快捷指令直跳系统相机 App')}
+            summary={t(
+              'camera.ios_shortcut_summary',
+              undefined,
+              '苹果网页无法直接跳相机 App。在「快捷指令」建 1 步指令「打开 App → 相机」（如命名「打开相机」）并填在此处，即可真正直跳独立相机 App',
+            )}
             icon="shortcut"
             position="MIDDLE"
           >
@@ -888,7 +927,7 @@ export const CameraSettingsScreen: React.FC = () => {
                 type="text"
                 className="m3e-input"
                 style={{ flex: 1, minWidth: 0 }}
-                placeholder="例：打开相机（留空则唤起原生拍摄界面）"
+                placeholder={t('camera.ios_shortcut_placeholder', undefined, '例：打开相机（留空则唤起原生拍摄界面）')}
                 value={cam.iosCameraShortcutName ?? ''}
                 onChange={(e) =>
                   updatePersisted((p) => ({
@@ -908,18 +947,22 @@ export const CameraSettingsScreen: React.FC = () => {
                     )}`;
                   }}
                 >
-                  测试跳转
+                  {t('camera.ios_shortcut_test', undefined, '测试跳转')}
                 </button>
               )}
             </div>
           </SettingItem>
         )}
         <ToggleSetting
-          title="拍照自动保存到本地"
+          title={t('camera.auto_save_title', undefined, '拍照自动保存到本地')}
           summary={
             isIos
-              ? 'iOS 端默认关闭，避免拍照频繁弹出下载确认；开启后在 KIGTTS 相机拍照会自动下载保存到本地'
-              : '在 KIGTTS 相机拍照后自动下载保存一份到设备本地'
+              ? t(
+                  'camera.auto_save_hint_ios',
+                  undefined,
+                  'iOS 端默认关闭，避免拍照频繁弹出下载确认；开启后在 KIGTTS 相机拍照会自动下载保存到本地',
+                )
+              : t('camera.auto_save_hint', undefined, '在 KIGTTS 相机拍照后自动下载保存一份到设备本地')
           }
           icon="download"
           position="LAST"
@@ -937,23 +980,23 @@ export const CameraSettingsScreen: React.FC = () => {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="拍摄" hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('nav.camera', undefined, '拍摄')} hasBackdrop={hasBackdrop}>
         <ToggleSetting
-          title="快门声音"
+          title={t('camera.shutter_sound', undefined, '快门声音')}
           icon="volume_up"
           position="FIRST"
           checked={cam.shutterSound}
           onChange={(v) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, shutterSound: v } }))}
         />
         <ToggleSetting
-          title="辅助线"
+          title={t('camera.grid', undefined, '辅助线')}
           icon="grid_on"
           position="MIDDLE"
           checked={cam.showGrid}
           onChange={(v) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, showGrid: v } }))}
         />
         <ToggleSetting
-          title="前置镜像"
+          title={t('camera.mirror_front', undefined, '前置镜像')}
           icon="flip"
           position="LAST"
           checked={cam.mirrorFront}
@@ -961,8 +1004,8 @@ export const CameraSettingsScreen: React.FC = () => {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="默认拍摄参数" hasBackdrop={hasBackdrop}>
-        <SettingItem title="默认画幅" icon="aspect_ratio" position="FIRST">
+      <SettingsGroup title={t('camera.defaults_group', undefined, '默认拍摄参数')} hasBackdrop={hasBackdrop}>
+        <SettingItem title={t('camera.default_aspect', undefined, '默认画幅')} icon="aspect_ratio" position="FIRST">
           <SegmentedChoice<CameraAspect>
             value={cam.aspect}
             onChange={(a) => updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: a } }))}
@@ -971,11 +1014,11 @@ export const CameraSettingsScreen: React.FC = () => {
               { value: '4:3', label: '4:3' },
               { value: '1:1', label: '1:1' },
               { value: '16:9', label: '16:9' },
-              { value: 'FULL', label: '全屏' },
+              { value: 'FULL', label: t('camera.aspect.full', undefined, '全屏') },
             ]}
           />
         </SettingItem>
-        <SettingItem title="默认滤镜" icon="auto_fix_high" position="MIDDLE">
+        <SettingItem title={t('camera.default_filter', undefined, '默认滤镜')} icon="auto_fix_high" position="MIDDLE">
           <select
             className="m3e-select"
             value={cam.defaultFilter === 'CUSTOM' && cam.customLutId ? `CUSTOM:${cam.customLutId}` : cam.defaultFilter}
@@ -996,7 +1039,7 @@ export const CameraSettingsScreen: React.FC = () => {
             }}
           >
             {PHOTO_FILTERS.map((f) => (
-              <option key={f.id} value={f.id}>{f.fallbackName}</option>
+              <option key={f.id} value={f.id}>{t(f.i18nKey, undefined, f.fallbackName)}</option>
             ))}
             {persisted.customLuts.map((lut) => (
               <option key={lut.id} value={`CUSTOM:${lut.id}`}>{`LUT · ${lut.title}`}</option>
@@ -1004,8 +1047,8 @@ export const CameraSettingsScreen: React.FC = () => {
           </select>
         </SettingItem>
         <SettingItem
-          title="默认边框水印"
-          summary={watermarkStyleLabel(cam.watermark)}
+          title={t('camera.default_watermark', undefined, '默认边框水印')}
+          summary={watermarkStyleLabel(cam.watermark, t)}
           icon="filter_frames"
           position="LAST"
           onClick={() => navigate({ name: 'settings-camera-watermark' })}
@@ -1018,11 +1061,12 @@ export const CameraSettingsScreen: React.FC = () => {
 
 export const CameraWatermarkSettingsScreen: React.FC = () => {
   const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
 
   return (
-    <PageScaffold title="边框水印" onBack={navigateBack} hasBackdrop={hasBackdrop}>
-      <SettingsGroup title="选择边框与水印样式" hasBackdrop={hasBackdrop}>
+    <PageScaffold title={t('camera.frame_watermark', undefined, '边框水印')} onBack={navigateBack} hasBackdrop={hasBackdrop}>
+      <SettingsGroup title={t('camera.watermark_pick_group', undefined, '选择边框与水印样式')} hasBackdrop={hasBackdrop}>
         <div className="setting-item pos-single">
           <WatermarkPickerContent
             layout="grid"
@@ -1099,7 +1143,7 @@ export const BackupRestoreScreen: React.FC = () => {
         await importFullBackup(file);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '无法解析所选文件');
+      showToast(err instanceof Error ? err.message : t('backup.parse_failed', undefined, '无法解析所选文件'));
     }
   };
 
@@ -1121,12 +1165,20 @@ export const BackupRestoreScreen: React.FC = () => {
       }));
       setPendingArchive(null);
       showToast(
-        `已导入 ${addedCategories.length} 个分组、${addedPhrases.length} 张卡片${
-          importedMediaCount > 0 ? `及 ${importedMediaCount} 个附件` : ''
-        }`,
+        importedMediaCount > 0
+          ? t(
+              'backup.import_summary_media',
+              { groups: addedCategories.length, cards: addedPhrases.length, media: importedMediaCount },
+              `已导入 ${addedCategories.length} 个分组、${addedPhrases.length} 张卡片及 ${importedMediaCount} 个附件`,
+            )
+          : t(
+              'backup.import_summary',
+              { groups: addedCategories.length, cards: addedPhrases.length },
+              `已导入 ${addedCategories.length} 个分组、${addedPhrases.length} 张卡片`,
+            ),
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '导入快捷文本失败');
+      showToast(err instanceof Error ? err.message : t('backup.import_quick_failed', undefined, '导入快捷文本失败'));
     } finally {
       setImportBusy(false);
     }
@@ -1141,7 +1193,13 @@ export const BackupRestoreScreen: React.FC = () => {
       selectedCategory: prev.selectedCategory || categories[0]?.name || '',
     }));
     setPresetPickerOpen(false);
-    showToast(`已追加 ${categories.length} 个分组、${phrases.length} 张预设卡片`);
+    showToast(
+      t(
+        'backup.presets_appended',
+        { groups: categories.length, cards: phrases.length },
+        `已追加 ${categories.length} 个分组、${phrases.length} 张预设卡片`,
+      ),
+    );
   };
 
   return (
@@ -1153,12 +1211,12 @@ export const BackupRestoreScreen: React.FC = () => {
       >
         <SettingItem
           title={t('backup.restore_data', undefined, '恢复备份数据')}
-          summary="自动识别网页版配置与快捷文本归档"
+          summary={t('backup.web_restore_hint', undefined, '自动识别网页版配置与快捷文本归档')}
           icon="file_download"
           position="FIRST"
           trailing={
             <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 34, padding: '0 14px', fontSize: 13, cursor: 'pointer' }}>
-              <span>选择文件</span>
+              <span>{t('backup.choose_file', undefined, '选择文件')}</span>
               <input
                 type="file"
                 accept=".kigcards,.kigcard,.json,.zip,application/json,application/zip,application/octet-stream"
@@ -1173,8 +1231,8 @@ export const BackupRestoreScreen: React.FC = () => {
           }
         />
         <SettingItem
-          title={`${t('backup.config_export', undefined, '备份软件配置')}（网页版）`}
-          summary="导出外观、字体、字幕、名片等数据（暂时与客户端版本不互通）"
+          title={t('backup.web_config_title', undefined, '备份软件配置（网页版）')}
+          summary={t('backup.web_config_hint', undefined, '导出外观、字体、字幕、名片等数据（暂时与客户端版本不互通）')}
           icon="settings_backup_restore"
           position="MIDDLE"
           onClick={exportFullBackup}
@@ -1206,7 +1264,7 @@ export const BackupRestoreScreen: React.FC = () => {
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setExportPickerOpen(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -1214,7 +1272,9 @@ export const BackupRestoreScreen: React.FC = () => {
               disabled={exportSelectedCats.length === 0 || exportBusy}
               onClick={handleConfirmExportKigcards}
             >
-              {exportBusy ? '导出中…' : `${t('backup.export', undefined, '导出')} (${exportSelectedCats.length})`}
+              {exportBusy
+                ? t('backup.exporting', undefined, '导出中…')
+                : `${t('backup.export', undefined, '导出')} (${exportSelectedCats.length})`}
             </button>
           </>
         }
@@ -1264,7 +1324,7 @@ export const BackupRestoreScreen: React.FC = () => {
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{cat.name}</div>
                   <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    {count} 张卡片
+                    {t('backup.card_count', { count }, `${count} 张卡片`)}
                   </div>
                 </div>
               </div>
@@ -1276,7 +1336,7 @@ export const BackupRestoreScreen: React.FC = () => {
       {/* Import .kigcards group preview & selector */}
       <ModalDialog
         open={pendingArchive !== null}
-        title="选择要导入的快捷文本分组"
+        title={t('backup.pick_import_title', undefined, '选择要导入的快捷文本分组')}
         onClose={() => !importBusy && setPendingArchive(null)}
         actions={
           <>
@@ -1286,7 +1346,7 @@ export const BackupRestoreScreen: React.FC = () => {
               disabled={importBusy}
               onClick={() => setPendingArchive(null)}
             >
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -1294,7 +1354,9 @@ export const BackupRestoreScreen: React.FC = () => {
               disabled={importSelectedGroupIds.length === 0 || importBusy}
               onClick={handleConfirmImportKigcards}
             >
-              {importBusy ? '导入中…' : `导入所选 (${importSelectedGroupIds.length})`}
+              {importBusy
+                ? t('backup.importing', undefined, '导入中…')
+                : t('backup.import_selected', { count: importSelectedGroupIds.length }, `导入所选 (${importSelectedGroupIds.length})`)}
             </button>
           </>
         }
@@ -1302,11 +1364,24 @@ export const BackupRestoreScreen: React.FC = () => {
         {pendingArchive && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)', marginBottom: 4 }}>
-              共识别到 {pendingArchive.bundle.groups.length} 个分组、{pendingArchive.bundle.entries.length} 张卡片
               {(pendingArchive.bundle.media?.length ?? 0) > 0
-                ? `、${pendingArchive.bundle.media!.length} 个附件`
-                : ''}
-              。同名分组将自动添加序号后缀。
+                ? t(
+                    'backup.detected_summary_media',
+                    {
+                      groups: pendingArchive.bundle.groups.length,
+                      cards: pendingArchive.bundle.entries.length,
+                      media: pendingArchive.bundle.media!.length,
+                    },
+                    `共识别到 ${pendingArchive.bundle.groups.length} 个分组、${pendingArchive.bundle.entries.length} 张卡片、${pendingArchive.bundle.media!.length} 个附件。同名分组将自动添加序号后缀。`,
+                  )
+                : t(
+                    'backup.detected_summary',
+                    {
+                      groups: pendingArchive.bundle.groups.length,
+                      cards: pendingArchive.bundle.entries.length,
+                    },
+                    `共识别到 ${pendingArchive.bundle.groups.length} 个分组、${pendingArchive.bundle.entries.length} 张卡片。同名分组将自动添加序号后缀。`,
+                  )}
             </div>
             {pendingArchive.bundle.groups.map((g) => {
               const on = importSelectedGroupIds.includes(g.id);
@@ -1352,7 +1427,7 @@ export const BackupRestoreScreen: React.FC = () => {
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>{g.name}</div>
                     <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                      {count} 张卡片
+                      {t('backup.card_count', { count }, `${count} 张卡片`)}
                     </div>
                   </div>
                 </div>
@@ -1364,12 +1439,12 @@ export const BackupRestoreScreen: React.FC = () => {
 
       <ModalDialog
         open={presetPickerOpen}
-        title="恢复官方快捷文本预设"
+        title={t('backup.restore_presets_title', undefined, '恢复官方快捷文本预设')}
         onClose={() => setPresetPickerOpen(false)}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setPresetPickerOpen(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -1377,7 +1452,7 @@ export const BackupRestoreScreen: React.FC = () => {
               disabled={pickedIds.length === 0}
               onClick={applySelectedPresets}
             >
-              追加所选 ({pickedIds.length})
+              {t('backup.append_selected', { count: pickedIds.length }, `追加所选 (${pickedIds.length})`)}
             </button>
           </>
         }
@@ -1450,7 +1525,7 @@ export const AboutScreen: React.FC = () => {
       const res = await fetch(path);
       setDoc({ title, content: await res.text() });
     } catch {
-      setDoc({ title, content: '读取文档失败。' });
+      setDoc({ title, content: t('about.read_failed', undefined, '暂时无法读取内容') });
     }
   };
 
@@ -1473,21 +1548,21 @@ export const AboutScreen: React.FC = () => {
           title={t('settings.category.user_agreement', undefined, '用户协议')}
           icon="description"
           position="FIRST"
-          onClick={() => openDoc('用户协议', './assets/legal/user_agreement.md')}
+          onClick={() => openDoc(t('settings.category.user_agreement', undefined, '用户协议'), './assets/legal/user_agreement.md')}
           trailing={<SymbolIcon name="chevron_right" size={20} />}
         />
         <SettingItem
           title={t('settings.category.privacy_policy', undefined, '隐私政策')}
           icon="privacy_tip"
           position="MIDDLE"
-          onClick={() => openDoc('隐私政策', './assets/legal/privacy_policy.md')}
+          onClick={() => openDoc(t('settings.category.privacy_policy', undefined, '隐私政策'), './assets/legal/privacy_policy.md')}
           trailing={<SymbolIcon name="chevron_right" size={20} />}
         />
         <SettingItem
           title={t('about.licenses', undefined, '开源许可')}
           icon="article"
           position="LAST"
-          onClick={() => openDoc('开源许可 (MIT)', './assets/legal/app-license.txt')}
+          onClick={() => openDoc(t('about.license_mit', undefined, '开源许可 (MIT)'), './assets/legal/app-license.txt')}
           trailing={<SymbolIcon name="chevron_right" size={20} />}
         />
       </SettingsGroup>
@@ -1510,7 +1585,7 @@ export const AboutScreen: React.FC = () => {
           trailing={<SymbolIcon name="open_in_new" size={20} />}
         />
         <SettingItem
-          title="重新查看引导"
+          title={t('about.replay_onboarding', undefined, '重新查看引导')}
           icon="replay"
           position="LAST"
           onClick={() => {
@@ -1538,7 +1613,7 @@ export const AboutScreen: React.FC = () => {
         maxWidth={580}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setDoc(null)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >

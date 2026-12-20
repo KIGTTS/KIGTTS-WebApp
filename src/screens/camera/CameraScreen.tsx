@@ -77,25 +77,25 @@ type NativeAspect = '4:3' | '16:9' | '1:1' | 'FULL';
 type GridMode = 'OFF' | 'THIRDS' | 'SQUARE';
 type ProKey = 'EV' | 'SHUTTER' | 'ISO' | 'WB' | 'FOCUS';
 
-const NATIVE_ASPECTS: { id: NativeAspect; label: string; longSide: number }[] = [
+const NATIVE_ASPECTS: { id: NativeAspect; label: string; labelKey?: string; longSide: number }[] = [
   { id: '4:3', label: '4:3', longSide: 4 / 3 },
   { id: '16:9', label: '16:9', longSide: 16 / 9 },
   { id: '1:1', label: '1:1', longSide: 1 },
-  { id: 'FULL', label: '全屏', longSide: 0 },
+  { id: 'FULL', label: '全屏', labelKey: 'camera.aspect.full', longSide: 0 },
 ];
 
-const CAMERA_MODES: { id: CameraMode; label: string }[] = [
-  { id: 'SCAN', label: '扫码' },
-  { id: 'PRO', label: '专业' },
-  { id: 'VIDEO', label: '录像' },
-  { id: 'PHOTO', label: '拍照' },
+const CAMERA_MODES: { id: CameraMode; labelKey: string; fallbackLabel: string }[] = [
+  { id: 'SCAN', labelKey: 'camera.mode.scan', fallbackLabel: '扫码' },
+  { id: 'PRO', labelKey: 'camera.mode.pro', fallbackLabel: '专业' },
+  { id: 'VIDEO', labelKey: 'camera.mode.video', fallbackLabel: '录像' },
+  { id: 'PHOTO', labelKey: 'camera.mode.photo', fallbackLabel: '拍照' },
 ];
 
 const TIMER_OPTIONS: (0 | 3 | 10)[] = [0, 3, 10];
-const GRID_OPTIONS: { id: GridMode; label: string }[] = [
-  { id: 'OFF', label: '关闭' },
-  { id: 'THIRDS', label: '三分线' },
-  { id: 'SQUARE', label: '方格' },
+const GRID_OPTIONS: { id: GridMode; labelKey: string; fallbackLabel: string }[] = [
+  { id: 'OFF', labelKey: 'option.off', fallbackLabel: '关闭' },
+  { id: 'THIRDS', labelKey: 'camera.grid.thirds', fallbackLabel: '三分线' },
+  { id: 'SQUARE', labelKey: 'camera.grid.square', fallbackLabel: '方格' },
 ];
 const PHOTO_EFFECTS: { id: PhotoEffectId; i18nKey: string; fallbackLabel: string }[] = [
   { id: 'NONE', i18nKey: 'camera.effect.none', fallbackLabel: '无特效' },
@@ -790,7 +790,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     async (file: File) => {
       try {
         const text = await file.text();
-        const fallbackTitle = file.name.replace(/\.cube$/i, '').trim() || '自定义 LUT';
+        const fallbackTitle =
+          file.name.replace(/\.cube$/i, '').trim() || t('camera.filter.custom', undefined, '自定义 LUT');
         const lut = parseCubeLut(text, fallbackTitle);
         const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
         const media = await saveMediaBlob(blob, 'LUT', file.name);
@@ -816,12 +817,16 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setCustomLutId(record.id);
         setFilterStrength(1);
         haptic(12);
-        showToast(`已导入 LUT：${lut.title}`);
+        showToast(t('camera.lut_imported', { title: lut.title }, `已导入 LUT：${lut.title}`));
       } catch (err) {
-        showToast(err instanceof Error ? `LUT 导入失败：${err.message}` : '无法解析 .cube LUT 文件');
+        showToast(
+          err instanceof Error
+            ? t('camera.lut_import_error', { message: err.message }, `LUT 导入失败：${err.message}`)
+            : t('camera.lut_parse_failed', undefined, '无法解析 .cube LUT 文件'),
+        );
       }
     },
-    [updatePersisted, haptic, showToast],
+    [updatePersisted, haptic, showToast, t],
   );
 
   const handleDeleteCustomLut = useCallback(
@@ -846,9 +851,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setFilter('ORIGINAL');
         setCustomLutId(null);
       }
-      showToast(`已移除 LUT：${record.title}`);
+      showToast(t('camera.lut_removed', { title: record.title }, `已移除 LUT：${record.title}`));
     },
-    [filter, customLutId, updatePersisted, showToast],
+    [filter, customLutId, updatePersisted, showToast, t],
   );
 
   useEffect(() => {
@@ -1129,7 +1134,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       streamRef.current = null;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('当前浏览器不支持相机');
+      setCameraError('camera.browser_unsupported');
       return;
     }
     try {
@@ -1144,7 +1149,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         setStreamReady(true);
       }
     } catch {
-      setCameraError('未检测到摄像头或未授予权限');
+      setCameraError('camera.no_device_or_permission');
     }
   }, [facing, mode]);
 
@@ -1997,9 +2002,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
         triggerLocalFileDownload(exportBlob, `KIGTTS_${stamp}.jpg`);
       }
-      showToast('照片已保存并导出到本地');
+      showToast(t('camera.photo_saved_exported', undefined, '照片已保存并导出到本地'));
     } else {
-      showToast('照片已存入相册');
+      showToast(t('camera.photo_saved_to_album', undefined, '照片已存入相册'));
     }
   }, [
     streamReady,
@@ -2019,6 +2024,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     watermark,
     updatePersisted,
     showToast,
+    t,
   ]);
 
   const toggleVideoRecord = useCallback(() => {
@@ -2028,7 +2034,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       return;
     }
     if (!streamRef.current || typeof MediaRecorder === 'undefined') {
-      showToast('当前浏览器不支持录像');
+      showToast(t('camera.video_browser_unsupported', undefined, '当前浏览器不支持录像'));
       return;
     }
     chunksRef.current = [];
@@ -2063,16 +2069,16 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           stickers: [],
         };
         updatePersisted((prev) => ({ ...prev, albumPhotos: [entry, ...prev.albumPhotos] }));
-        showToast('录像已保存');
+        showToast(t('camera.video_saved', undefined, '录像已保存'));
       };
       recorderRef.current = rec;
       rec.start();
       setRecording(true);
       haptic(20);
     } catch {
-      showToast('无法启动录像');
+      showToast(t('camera.video_start_failed', undefined, '录像暂时无法开始'));
     }
-  }, [recording, webglActive, showToast, updatePersisted, haptic]);
+  }, [recording, webglActive, showToast, updatePersisted, haptic, t]);
 
   const cancelCountdown = useCallback(() => {
     if (countdownTimerId !== null) {
@@ -2161,7 +2167,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         ...p,
         favorites: [profile, ...p.favorites.filter((x) => x.id !== profile.id)],
       }));
-      showToast(`已导入名片「${profile.nickname || '未命名'}」到收藏夹`);
+      const importedName = profile.nickname || t('camera.untitled', undefined, '未命名');
+      showToast(t('camera.card_imported', { name: importedName }, `已导入名片「${importedName}」到收藏夹`));
       return;
     } catch {
       // fallback to QR detection
@@ -2183,9 +2190,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           return;
         }
       }
-      showToast('未识别到二维码或名片');
+      showToast(t('camera.scan_empty', undefined, '未识别到二维码或名片'));
     } catch {
-      showToast('无法读取图片');
+      showToast(t('camera.image_unreadable', undefined, '无法读取这张图片'));
     }
   };
 
@@ -2194,7 +2201,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     const next = NATIVE_ASPECTS[(idx + 1) % NATIVE_ASPECTS.length];
     setAspect(next.id);
     updatePersisted((p) => ({ ...p, camera: { ...p.camera, aspect: next.id } }));
-    showToast(`画幅 ${next.label}`);
+    const nextLabel = next.labelKey ? t(next.labelKey, undefined, next.label) : next.label;
+    showToast(t('camera.aspect_toast', { label: nextLabel }, `画幅 ${nextLabel}`));
   };
 
   // Dragging off the main shutter spawns temporary floating shutter (`CameraFloatingShutter.kt`)
@@ -2593,6 +2601,20 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   );
 
   // Camera Settings Panel 3-column tiles (`CameraSettingsPanel.kt`)
+  const activeAspectDef = NATIVE_ASPECTS.find((a) => a.id === aspect);
+  const activeAspectLabel = activeAspectDef
+    ? activeAspectDef.labelKey
+      ? t(activeAspectDef.labelKey, undefined, activeAspectDef.label)
+      : activeAspectDef.label
+    : '4:3';
+  const activeGridDef = GRID_OPTIONS.find((g) => g.id === gridMode);
+  const activeGridLabel = activeGridDef
+    ? t(activeGridDef.labelKey, undefined, activeGridDef.fallbackLabel)
+    : t('option.off', undefined, '关闭');
+  const onLabel = t('option.on', undefined, '开启');
+  const offLabel = t('option.off', undefined, '关闭');
+  const autoLabel = t('option.auto', undefined, '自动');
+
   const settingTiles: {
     id: string;
     title: string;
@@ -2602,15 +2624,18 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
   }[] = [
     {
       id: 'aspect',
-      title: '画幅',
-      value: NATIVE_ASPECTS.find((a) => a.id === aspect)?.label || '4:3',
+      title: t('camera.aspect', undefined, '画幅'),
+      value: activeAspectLabel,
       icon: 'aspect_ratio',
       onClick: cycleAspectOrFormat,
     },
     {
       id: 'timer',
-      title: '倒计时',
-      value: timerSec === 0 ? '关闭' : `${timerSec} 秒`,
+      title: t('camera.timer', undefined, '倒计时'),
+      value:
+        timerSec === 0
+          ? offLabel
+          : t('camera.timer_seconds', { seconds: timerSec }, `${timerSec} 秒`),
       icon: 'timer',
       onClick: () => {
         const next = TIMER_OPTIONS[(TIMER_OPTIONS.indexOf(timerSec) + 1) % TIMER_OPTIONS.length];
@@ -2620,8 +2645,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'grid',
-      title: '辅助线',
-      value: GRID_OPTIONS.find((g) => g.id === gridMode)?.label || '关闭',
+      title: t('camera.grid', undefined, '辅助线'),
+      value: activeGridLabel,
       icon: 'grid_3x3',
       onClick: () => {
         const idx = GRID_OPTIONS.findIndex((g) => g.id === gridMode);
@@ -2632,8 +2657,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'level',
-      title: '水平仪',
-      value: showLevel ? '开启' : '关闭',
+      title: t('camera.level', undefined, '水平仪'),
+      value: showLevel ? onLabel : offLabel,
       icon: 'straighten',
       onClick: () => setShowLevel((v) => !v),
     },
@@ -2644,7 +2669,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             title: t('camera.filters', undefined, '滤镜'),
             value:
               activeEffectCount > 0
-                ? `${activeFilterLabel} · ${activeEffectCount}特效`
+                ? t(
+                    'camera.filter_and_effects',
+                    { filter: activeFilterLabel, count: activeEffectCount },
+                    `${activeFilterLabel} · ${activeEffectCount}特效`,
+                  )
                 : activeFilterLabel,
             icon: 'photo_filter',
             onClick: () => {
@@ -2657,7 +2686,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           {
             id: 'stickers',
             title: t('expression.title', undefined, '面部贴纸'),
-            value: activeExpressionEffect?.name || t('option.off', undefined, '关闭'),
+            value: activeExpressionEffect?.name || offLabel,
             icon: 'face',
             onClick: () => {
               setSettingsOpen(false);
@@ -2669,7 +2698,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           {
             id: 'face-focus',
             title: t('expression.focus', undefined, '面部追踪'),
-            value: faceFocus ? '开启' : '关闭',
+            value: faceFocus ? onLabel : offLabel,
             icon: 'center_focus_strong',
             onClick: () => {
               const next = !faceFocus;
@@ -2682,8 +2711,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       : []),
     {
       id: 'shutter-sound',
-      title: '快门声音',
-      value: persisted.camera.shutterSound ? '开启' : '关闭',
+      title: t('camera.shutter_sound', undefined, '快门声音'),
+      value: persisted.camera.shutterSound ? onLabel : offLabel,
       icon: 'volume_up',
       onClick: () =>
         updatePersisted((p) => ({
@@ -2693,8 +2722,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'mirror',
-      title: '前置镜像',
-      value: persisted.camera.mirrorFront ? '开启' : '关闭',
+      title: t('camera.mirror_front', undefined, '前置镜像'),
+      value: persisted.camera.mirrorFront ? onLabel : offLabel,
       icon: 'flip',
       onClick: () =>
         updatePersisted((p) => ({
@@ -2704,8 +2733,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'watermark',
-      title: '边框水印',
-      value: watermarkStyleLabel(watermark),
+      title: t('camera.frame_watermark', undefined, '边框水印'),
+      value: watermarkStyleLabel(watermark, t),
       icon: 'filter_frames',
       onClick: () => {
         haptic(8);
@@ -2714,8 +2743,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'auto-save',
-      title: '自动保存',
-      value: persisted.camera.autoSaveToDevice ? '开启' : '关闭',
+      title: t('camera.auto_save_short', undefined, '自动保存'),
+      value: persisted.camera.autoSaveToDevice ? onLabel : offLabel,
       icon: 'download',
       onClick: () => {
         haptic(8);
@@ -2731,8 +2760,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     },
     {
       id: 'import',
-      title: '导入照片',
-      value: '从本地相册导入',
+      title: t('camera.import_photo', undefined, '导入照片'),
+      value: t('camera.import_photo_local', undefined, '从本地相册导入'),
       icon: 'add_photo_alternate',
       onClick: () => {
         setSettingsOpen(false);
@@ -2749,10 +2778,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
     {
       key: 'SHUTTER',
       short: 'S',
-      val: proShutter === 0 ? '自动' : `${proShutter > 0 ? '+' : ''}${Math.round(proShutter * 100)}`,
+      val: proShutter === 0 ? autoLabel : `${proShutter > 0 ? '+' : ''}${Math.round(proShutter * 100)}`,
     },
-    { key: 'ISO', short: 'ISO', val: proIso === 0 ? '自动' : `${proIso}` },
-    { key: 'WB', short: 'WB', val: Math.abs(proWb - 5500) <= 50 ? '自动' : `${proWb}K` },
+    { key: 'ISO', short: 'ISO', val: proIso === 0 ? autoLabel : `${proIso}` },
+    { key: 'WB', short: 'WB', val: Math.abs(proWb - 5500) <= 50 ? autoLabel : `${proWb}K` },
     { key: 'FOCUS', short: 'F', val: proManualFocus ? 'MF' : 'AF' },
   ];
 
@@ -2971,10 +3000,10 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             }}
           >
             <SymbolIcon name="no_photography" size={40} style={{ opacity: 0.7 }} />
-            <div style={{ fontSize: 14, opacity: 0.85 }}>{cameraError}</div>
+            <div style={{ fontSize: 14, opacity: 0.85 }}>{t(cameraError)}</div>
             <div style={{ display: 'flex', gap: 10 }}>
               <button type="button" className="m3e-btn m3e-btn-tonal" onClick={startStream}>
-                重试
+                {t('camera.retry', undefined, '重试')}
               </button>
               <button
                 type="button"
@@ -2982,7 +3011,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 onClick={() => importPhotoInputRef.current?.click()}
               >
                 <SymbolIcon name="add_photo_alternate" size={18} />
-                <span>导入照片</span>
+                <span>{t('camera.import_photo', undefined, '导入照片')}</span>
               </button>
             </div>
           </div>
@@ -3059,7 +3088,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 borderRadius: 999,
               }}
             >
-              对准二维码，或选取图片识别
+              {t('camera.scan_hint', undefined, '对准二维码，或选取图片识别')}
             </span>
           </div>
         )}
@@ -3172,7 +3201,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               <div
                 data-testid="camera-focus-exposure-slider"
                 role="slider"
-                aria-label="对焦临时曝光补偿"
+                aria-label={t('camera.focus_ev_temp', undefined, '对焦临时曝光补偿')}
                 aria-valuemin={-2}
                 aria-valuemax={2}
                 aria-valuenow={focusMeterEv}
@@ -3447,7 +3476,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                     </button>
                     <button
                       type="button"
-                      aria-label={`删除 ${lutRec.title}`}
+                      aria-label={t('camera.delete_item', { title: lutRec.title }, `删除 ${lutRec.title}`)}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleDeleteCustomLut(lutRec);
@@ -3612,7 +3641,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                       type="button"
                       className="plain-icon-btn"
                       style={{ width: 38, height: 38 }}
-                      title="收起滤镜"
+                      title={t('camera.close_filters', undefined, '收起滤镜')}
                       onClick={() => setFiltersOpen(false)}
                     >
                       <SymbolIcon name="chevron_right" size={22} />
@@ -3856,11 +3885,18 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                         step={0.05}
                         defaultValue={filterTab === 'FILTERS' ? 1 : 0.6}
                         value={sliderValue}
-                        ariaLabel={
+                        ariaLabel={t(
+                          'camera.status_effect_strength',
+                          {
+                            value:
+                              filterTab === 'FILTERS'
+                                ? activeFilterLabel
+                                : activeEffectLabel || t('camera.effects', undefined, '特效'),
+                          },
                           filterTab === 'FILTERS'
                             ? `${activeFilterLabel}强度`
-                            : `${activeEffectLabel || '特效'}强度`
-                        }
+                            : `${activeEffectLabel || '特效'}强度`,
+                        )}
                         onChange={(v) =>
                           filterTab === 'FILTERS'
                             ? handleFilterStrengthChange(v)
@@ -3886,7 +3922,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                       type="button"
                       className="plain-icon-btn"
                       style={{ width: 38, height: 38 }}
-                      title="收起滤镜"
+                      title={t('camera.close_filters', undefined, '收起滤镜')}
                       onClick={() => setFiltersOpen(false)}
                     >
                       <SymbolIcon name="expand_more" size={22} />
@@ -3940,7 +3976,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         <button
           type="button"
           className="cam-tonal-btn back-btn-motion"
-          aria-label="返回"
+          aria-label={t('action.back', undefined, '返回')}
           onClick={() => {
             if (recording) toggleVideoRecord();
             else if (filtersOpen) setFiltersOpen(false);
@@ -3986,7 +4022,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
           <button
             type="button"
             className="cam-capsule-btn"
-            title={`画幅 ${aspect}`}
+            title={t('camera.aspect_label', { value: activeAspectLabel }, `画幅 ${activeAspectLabel}`)}
             data-testid="camera-format"
             onClick={cycleAspectOrFormat}
           >
@@ -3996,7 +4032,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         <button
           type="button"
           className="cam-capsule-btn"
-          title="相机设置"
+          title={t('camera.settings', undefined, '相机设置')}
           data-testid="camera-settings"
           onClick={() => {
             setFiltersOpen(false);
@@ -4046,7 +4082,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               <button
                 type="button"
                 className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
-                title="曝光补偿"
+                title={t('camera.pro.ev', undefined, '曝光补偿')}
                 data-testid="camera-global-exposure"
                 onClick={() => {
                   setFiltersOpen(false);
@@ -4122,7 +4158,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   type="button"
                   className="plain-icon-btn"
                   style={{ width: 44, height: 44, flexShrink: 0 }}
-                  title="重置"
+                  title={t('common.reset', undefined, '重置')}
                   onClick={() => {
                     if (activeParam === 'EV') {
                       setEv(0);
@@ -4155,7 +4191,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                     value={proShutter}
                     label={
                       proShutter === 0
-                        ? 'S 自动'
+                        ? `S ${autoLabel}`
                         : `S ${proShutter > 0 ? '+' : ''}${Math.round(proShutter * 100)}%`
                     }
                     vertical={vertical}
@@ -4168,7 +4204,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                     max={1600}
                     step={100}
                     value={proIso}
-                    label={proIso === 0 ? 'ISO 自动' : `ISO ${proIso}`}
+                    label={proIso === 0 ? `ISO ${autoLabel}` : `ISO ${proIso}`}
                     vertical={vertical}
                     onChange={setProIso}
                   />
@@ -4179,7 +4215,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                     max={7500}
                     step={100}
                     value={proWb}
-                    label={Math.abs(proWb - 5500) <= 50 ? 'WB 自动' : `${proWb}K`}
+                    label={Math.abs(proWb - 5500) <= 50 ? `WB ${autoLabel}` : `${proWb}K`}
                     vertical={vertical}
                     onChange={setProWb}
                   />
@@ -4217,7 +4253,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   type="button"
                   className="plain-icon-btn"
                   style={{ width: 44, height: 44, flexShrink: 0 }}
-                  title="收起"
+                  title={t('camera.collapse', undefined, '收起')}
                   onClick={() => setActiveParam(null)}
                 >
                   <SymbolIcon name="close" size={20} />
@@ -4284,7 +4320,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               <button
                 type="button"
                 className={`cam-tonal-btn ${ev !== 0 ? 'is-active' : ''}`}
-                title="曝光补偿"
+                title={t('camera.pro.ev', undefined, '曝光补偿')}
                 data-testid="camera-global-exposure"
                 onClick={() => {
                   setFiltersOpen(false);
@@ -4356,7 +4392,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               type="button"
               className="plain-icon-btn"
               style={{ width: 42, height: 42, flexShrink: 0 }}
-              title="重置参数"
+              title={t('camera.reset_params', undefined, '重置参数')}
               onClick={resetAllPro}
             >
               <SymbolIcon name="restart_alt" size={20} />
@@ -4405,7 +4441,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               type="button"
               className="plain-icon-btn"
               style={{ width: 42, height: 42, flexShrink: 0 }}
-              title="重置参数"
+              title={t('camera.reset_params', undefined, '重置参数')}
               onClick={resetAllPro}
             >
               <SymbolIcon name="restart_alt" size={20} />
@@ -4596,7 +4632,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                           pointerEvents: 'none',
                         }}
                       >
-                        {m.label}
+                        {t(m.labelKey, undefined, m.fallbackLabel)}
                       </span>
                     </button>
                   );
@@ -4684,7 +4720,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                         transition: 'color 180ms ease',
                       }}
                     >
-                      {m.label}
+                      {t(m.labelKey, undefined, m.fallbackLabel)}
                     </button>
                   );
                 })}
@@ -4721,7 +4757,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             type="button"
             className="cam-tonal-btn"
             data-testid="camera-gallery"
-            title={mode === 'SCAN' ? '选取图片' : '相册'}
+            title={
+              mode === 'SCAN'
+                ? t('camera.pick_image', undefined, '选取图片')
+                : t('camera.gallery', undefined, '相册')
+            }
             onClick={() => {
               if (mode === 'SCAN') {
                 scanImageInputRef.current?.click();
@@ -4736,7 +4776,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             ) : lastThumbUrl ? (
               <img
                 src={lastThumbUrl}
-                alt="相册"
+                alt={t('camera.gallery', undefined, '相册')}
                 style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />
             ) : (
@@ -4749,7 +4789,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               type="button"
               ref={mainShutterRef}
               data-testid="camera-video-shutter"
-              aria-label={recording ? '停止录像' : '开始录像'}
+              aria-label={
+                recording
+                  ? t('camera.stop_video', undefined, '停止录像')
+                  : t('camera.start_video', undefined, '开始录像')
+              }
               className={`cam-shutter-video ${layout.overlay ? 'is-overlay' : ''} ${recording ? 'is-recording' : ''}`}
               onClick={triggerShutter}
             >
@@ -4773,8 +4817,12 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               type="button"
               ref={mainShutterRef}
               data-testid="camera-shutter"
-              aria-label={countdown !== null ? '取消倒计时' : '拍照'}
-              title="点按拍照，拖出临时快门"
+              aria-label={
+                countdown !== null
+                  ? t('camera.cancel_timer', undefined, '取消倒计时')
+                  : t('camera.take_photo', undefined, '拍照')
+              }
+              title={t('camera.shutter_hint', undefined, '点按拍照，拖出临时快门')}
               className={`cam-shutter-photo ${layout.overlay ? 'is-overlay' : ''}`}
               onClick={triggerShutter}
               onPointerDown={beginShutterPointer}
@@ -4787,7 +4835,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
             type="button"
             className="cam-tonal-btn"
             data-testid="camera-flip"
-            title="切换镜头"
+            title={t('camera.switch_lens', undefined, '切换镜头')}
             onClick={() => {
               setFacing((f) => (f === 'user' ? 'environment' : 'user'));
               haptic(10);
@@ -4804,8 +4852,8 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         <button
           type="button"
           data-testid="camera-floating-shutter"
-          aria-label="临时快门"
-          title="点按拍照，拖回快门键收回"
+          aria-label={t('camera.temporary_shutter', undefined, '临时快门')}
+          title={t('camera.temp_shutter_hint', undefined, '点按拍照，拖回快门键收回')}
           className="cam-shutter-photo is-overlay"
           onPointerDown={beginFloatShutterPointer}
           style={{
@@ -4892,7 +4940,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                     type="button"
                     className="plain-icon-btn"
                     data-testid="camera-watermark-back"
-                    aria-label="返回相机设置"
+                    aria-label={t('camera.back_settings', undefined, '返回相机设置')}
                     style={{ width: 38, height: 38, marginLeft: -6 }}
                     onClick={() => {
                       haptic(6);
@@ -4901,7 +4949,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                   >
                     <SymbolIcon name="arrow_back" size={22} />
                   </button>
-                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>边框水印</span>
+                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+                    {t('camera.frame_watermark', undefined, '边框水印')}
+                  </span>
                 </div>
 
                 <WatermarkPickerContent
@@ -4918,7 +4968,9 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <SymbolIcon name="tune" size={22} />
-                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>相机设置</span>
+                  <span style={{ fontSize: 20, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+                    {t('camera.settings', undefined, '相机设置')}
+                  </span>
                 </div>
 
                 <div className="cam-settings-grid">
@@ -5001,7 +5053,7 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
       {/* Scan Result Dialog */}
       <ModalDialog
         open={scanResult !== null}
-        title="扫码结果"
+        title={t('camera.scan_result_title', undefined, '扫码结果')}
         onClose={() => setScanResult(null)}
         actions={
           <>
@@ -5011,11 +5063,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
               onClick={() => {
                 if (scanResult) {
                   navigator.clipboard?.writeText(scanResult);
-                  showToast('已复制');
+                  showToast(t('common.copied', undefined, '已复制'));
                 }
               }}
             >
-              复制
+              {t('action.copy', undefined, '复制')}
             </button>
             {scanResult && /^https?:\/\//i.test(scanResult) && (
               <button
@@ -5023,11 +5075,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
                 className="m3e-btn m3e-btn-filled"
                 onClick={() => window.open(scanResult, '_blank', 'noopener,noreferrer')}
               >
-                打开链接
+                {t('camera.open_link', undefined, '打开链接')}
               </button>
             )}
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setScanResult(null)}>
-              关闭
+              {t('action.close', undefined, '关闭')}
             </button>
           </>
         }

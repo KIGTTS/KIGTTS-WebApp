@@ -5,7 +5,7 @@ import {
   saveMediaBlob,
   useApp,
 } from '../../state/AppContext';
-import { UI_LANGUAGES, useI18n } from '../../i18n/i18n';
+import { getDisplayFontName, getUiLanguageLabel, useI18n } from '../../i18n/i18n';
 import type { ContrastLevel, CornerLevel, ThemeColorSource, ThemeMode } from '../../types/app';
 import { extractSeedFromBlob } from '../../theme/colorEngine';
 import {
@@ -66,7 +66,8 @@ export const AppearanceScreen: React.FC = () => {
 
   const theme = persisted.theme;
   const sub = persisted.subtitleAppearance;
-  const langLabel = UI_LANGUAGES.find((l) => l.code === persisted.language)?.label ?? '跟随系统';
+  const langLabel = getUiLanguageLabel(persisted.language, t);
+  const displayFontName = getDisplayFontName(theme, t);
   const hasBackdrop = Boolean(backgroundUrl) && theme.secondaryPageBackground && !theme.inkScreen;
 
   const displayedPlaceholder =
@@ -86,7 +87,11 @@ export const AppearanceScreen: React.FC = () => {
       backgroundSeed: extracted,
       colorSource: extracted ? 'BACKGROUND' : prev.colorSource,
     }));
-    showToast(extracted ? `已应用背景图并取色 ${extracted}` : '已应用背景图');
+    showToast(
+      extracted
+        ? t('appearance.bg_applied_extracted', { color: extracted }, `已应用背景图并取色 ${extracted}`)
+        : t('appearance.bg_applied', undefined, '已应用背景图'),
+    );
   };
 
   const openPlaceholderEditor = () => {
@@ -397,10 +402,14 @@ export const AppearanceScreen: React.FC = () => {
             }}
           >
             {/* Assets: Background & Font */}
-            <SettingsGroup title={t('appearance.assets', undefined, '背景与字体')} hasBackdrop={hasBackdrop}>
+            <SettingsGroup title={t('appearance.background_fonts', undefined, '背景与字体')} hasBackdrop={hasBackdrop}>
               <SettingItem
                 title={t('nav.fonts', undefined, '字体设置')}
-                summary={`${theme.fontName} · 字重 ${theme.fontWeight}${theme.fontBold ? ' · 粗体' : ''}`}
+                summary={t(
+                  theme.fontBold ? 'appearance.font_summary_bold' : 'appearance.font_summary',
+                  { name: displayFontName, weight: theme.fontWeight },
+                  `${displayFontName} · 字重 ${theme.fontWeight}${theme.fontBold ? ' · 粗体' : ''}`,
+                )}
                 icon="font_download"
                 position={theme.inkScreen ? 'SINGLE' : 'FIRST'}
                 onClick={() => navigate({ name: 'settings-fonts' })}
@@ -430,11 +439,11 @@ export const AppearanceScreen: React.FC = () => {
                               }))
                             }
                           >
-                            清除
+                            {t('web.clear', undefined, '清除')}
                           </button>
                         )}
                         <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 34, padding: '0 12px', fontSize: 13, cursor: 'pointer' }}>
-                          <span>选择图片</span>
+                          <span>{t('appearance.pick_image', undefined, '选择图片')}</span>
                           <input
                             type="file"
                             accept="image/*"
@@ -493,9 +502,9 @@ export const AppearanceScreen: React.FC = () => {
                   value={theme.mode}
                   onChange={(m) => setTheme((prev) => ({ ...prev, mode: m }))}
                   options={[
-                    { value: 'SYSTEM', label: '跟随系统' },
-                    { value: 'LIGHT', label: '亮色' },
-                    { value: 'DARK', label: '深色' },
+                    { value: 'SYSTEM', label: t('appearance.mode.system', undefined, '跟随系统') },
+                    { value: 'LIGHT', label: t('appearance.mode.light', undefined, '亮色') },
+                    { value: 'DARK', label: t('appearance.mode.dark', undefined, '深色') },
                   ]}
                 />
               </SettingItem>
@@ -511,14 +520,14 @@ export const AppearanceScreen: React.FC = () => {
                       value={theme.colorSource}
                       onChange={(src) => {
                         if (src === 'BACKGROUND' && !theme.backgroundId) {
-                          showToast('请先选择一张背景图片');
+                          showToast(t('appearance.background_pick_first', undefined, '请先选择背景图片'));
                           return;
                         }
                         setTheme((prev) => ({ ...prev, colorSource: src }));
                       }}
                       options={[
-                        { value: 'BACKGROUND', label: '从背景图取色' },
-                        { value: 'CUSTOM', label: '自定义主题色' },
+                        { value: 'BACKGROUND', label: t('appearance.source_bg_full', undefined, '从背景图取色') },
+                        { value: 'CUSTOM', label: t('appearance.source_custom_full', undefined, '自定义主题色') },
                       ]}
                     />
                   </SettingItem>
@@ -569,9 +578,9 @@ export const AppearanceScreen: React.FC = () => {
                       value={theme.contrast}
                       onChange={(c) => setTheme((prev) => ({ ...prev, contrast: c }))}
                       options={[
-                        { value: 'DEFAULT', label: '默认' },
-                        { value: 'MEDIUM', label: '中' },
-                        { value: 'HIGH', label: '高' },
+                        { value: 'DEFAULT', label: t('appearance.contrast_choice.default', undefined, '默认') },
+                        { value: 'MEDIUM', label: t('appearance.contrast_choice.medium', undefined, '中') },
+                        { value: 'HIGH', label: t('appearance.contrast_choice.high', undefined, '高') },
                       ]}
                     />
                   </SettingItem>
@@ -591,9 +600,9 @@ export const AppearanceScreen: React.FC = () => {
                   value={theme.cornerLevel}
                   onChange={(r) => setTheme((prev) => ({ ...prev, cornerLevel: r }))}
                   options={[
-                    { value: 'SMALL', label: '小' },
-                    { value: 'MEDIUM', label: '中' },
-                    { value: 'LARGE', label: '大' },
+                    { value: 'SMALL', label: t('appearance.corner_choice.small', undefined, '小') },
+                    { value: 'MEDIUM', label: t('appearance.corner_choice.medium', undefined, '中') },
+                    { value: 'LARGE', label: t('appearance.corner_choice.large', undefined, '大') },
                   ]}
                 />
               </SettingItem>
@@ -616,9 +625,10 @@ export const AppearanceScreen: React.FC = () => {
 
             {/* Motion Settings (SubtitleMotionSettings.kt) */}
             {!theme.inkScreen && (
-              <SettingsGroup title={t('appearance.motion', undefined, '动态效果')} hasBackdrop={hasBackdrop}>
+              <SettingsGroup title={t('appearance.subtitle_motion', undefined, '字幕动效')} hasBackdrop={hasBackdrop}>
                 <ToggleSetting
-                  title={t('appearance.reduced_motion', undefined, '减弱动态效果')}
+                  title={t('appearance.less_motion', undefined, '减弱字幕动画')}
+                  summary={t('appearance.less_motion.body', undefined, '保留清屏、快捷文本上屏和占位文字淡化')}
                   icon="motion_photos_off"
                   position="SINGLE"
                   checked={sub.reducedMotion}
@@ -645,7 +655,7 @@ export const AppearanceScreen: React.FC = () => {
               style={{ width: '100%' }}
               onClick={() => {
                 setTheme(DEFAULT_THEME);
-                showToast('外观设置已恢复默认');
+                showToast(t('appearance.reset_done', undefined, '外观设置已恢复默认'));
               }}
             >
               <SymbolIcon name="restore" size={20} />
@@ -675,7 +685,7 @@ export const AppearanceScreen: React.FC = () => {
                 setPlaceholderDialog(false);
               }}
             >
-              恢复默认
+              {t('camera.reset_default', undefined, '恢复默认')}
             </button>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setPlaceholderDialog(false)}>
               {t('action.cancel', undefined, '取消')}

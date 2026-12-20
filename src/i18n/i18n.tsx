@@ -54,11 +54,46 @@ export interface I18nContextValue {
   t: (key: string, params?: Record<string, string | number>, fallback?: string) => string;
 }
 
+function interpolateParams(str: string, params?: Record<string, string | number>): string {
+  if (!params) return str;
+  let out = str;
+  for (const [k, v] of Object.entries(params)) {
+    out = out.replaceAll(`{${k}}`, String(v));
+  }
+  return out;
+}
+
+let activeTranslator: I18nContextValue['t'] = (key, params, fallback) =>
+  interpolateParams(fallback ?? key, params);
+
+export function translateUi(
+  key: string,
+  params?: Record<string, string | number>,
+  fallback?: string,
+): string {
+  return activeTranslator(key, params, fallback);
+}
+
+export function getUiLanguageLabel(code: UiLanguageCode, t: I18nContextValue['t']): string {
+  if (code === 'system') return t('language.system', undefined, '跟随系统');
+  return UI_LANGUAGES.find((l) => l.code === code)?.label ?? code;
+}
+
+export function getDisplayFontName(
+  theme: { fontFamily: string; fontName: string },
+  t: I18nContextValue['t'],
+): string {
+  if (theme.fontFamily === 'system' || !theme.fontName || theme.fontName === '系统默认') {
+    return t('appearance.system_font', undefined, '系统默认');
+  }
+  return theme.fontName;
+}
+
 const I18nContext = createContext<I18nContextValue>({
   language: 'system',
   effectiveLocale: 'zh-CN',
   ready: false,
-  t: (k, _, fb) => fb ?? k,
+  t: (k, params, fb) => interpolateParams(fb ?? k, params),
 });
 
 export const I18nProvider: React.FC<{
@@ -66,9 +101,9 @@ export const I18nProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ language, children }) => {
   const effectiveLocale = resolveEffectiveLocale(language);
-  const [dicts, setDicts] = useState<{ primary: Dict; fallback: Dict; en: Dict }>({
+  const [dicts, setDicts] = useState<{ primary: Dict; zh: Dict; en: Dict }>({
     primary: {},
-    fallback: {},
+    zh: {},
     en: {},
   });
   const [ready, setReady] = useState(false);
@@ -82,7 +117,7 @@ export const I18nProvider: React.FC<{
         effectiveLocale === 'en' ? Promise.resolve({}) : fetchDict('en'),
       ]);
       if (cancelled) return;
-      setDicts({ primary, fallback: zhFallback, en: enFallback });
+      setDicts({ primary, zh: zhFallback, en: enFallback });
       setReady(true);
       document.documentElement.lang = effectiveLocale === 'zh-CN-x-casual' ? 'zh-CN' : effectiveLocale;
     })();
@@ -92,15 +127,17 @@ export const I18nProvider: React.FC<{
   }, [effectiveLocale]);
 
   const value = useMemo<I18nContextValue>(() => {
-    const t = (key: string, params?: Record<string, string | number>, fallback?: string) => {
-      let str = dicts.primary[key] ?? dicts.fallback[key] ?? dicts.en[key] ?? fallback ?? key;
-      if (params) {
-        for (const [k, v] of Object.entries(params)) {
-          str = str.replaceAll(`{${k}}`, String(v));
-        }
-      }
-      return str;
+    const isChineseLocale =
+      effectiveLocale === 'zh-CN' ||
+      effectiveLocale === 'zh-CN-x-casual' ||
+      effectiveLocale === 'zh-TW';
+    const t: I18nContextValue['t'] = (key, params, fallback) => {
+      const raw = isChineseLocale
+        ? (dicts.primary[key] ?? dicts.zh[key] ?? dicts.en[key] ?? fallback ?? key)
+        : (dicts.primary[key] ?? dicts.en[key] ?? dicts.zh[key] ?? fallback ?? key);
+      return interpolateParams(raw, params);
     };
+    activeTranslator = t;
     return { language, effectiveLocale, ready, t };
   }, [language, effectiveLocale, ready, dicts]);
 

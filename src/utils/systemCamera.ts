@@ -16,6 +16,7 @@
 // - Desktop: falls back cleanly to KIGTTS Camera.
 
 import { isIosDevice } from './iosViewportFix';
+import { translateUi } from '../i18n/i18n';
 
 export function isAndroidDevice(): boolean {
   if (typeof navigator === 'undefined') return false;
@@ -76,7 +77,9 @@ export function launchSystemCameraDirect(options: LaunchSystemCameraOptions): bo
         // ignore
       }
     }
-    options.onNotice?.('当前浏览器不支持唤起系统拍摄，已打开 KIGTTS 相机');
+    options.onNotice?.(
+      translateUi('camera.system_web_unsupported', undefined, '当前浏览器不支持唤起系统拍摄，已打开 KIGTTS 相机'),
+    );
     options.onUnsupported?.();
     return false;
   }

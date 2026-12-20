@@ -491,6 +491,7 @@ const AlbumPreviewOverlay: React.FC<{
   onAddQuickCard,
   onDelete,
 }) => {
+  const { t } = useI18n();
   const index = Math.max(
     0,
     photos.findIndex((p) => p.id === currentId),
@@ -576,7 +577,7 @@ const AlbumPreviewOverlay: React.FC<{
           type="button"
           className="plain-icon-btn"
           style={{ color: '#FFFFFF' }}
-          aria-label="返回相册"
+          aria-label={t('album.back', undefined, '返回相册')}
           onClick={onClose}
         >
           <SymbolIcon name="arrow_back" size={24} />
@@ -701,7 +702,7 @@ const AlbumPreviewOverlay: React.FC<{
           <button
             type="button"
             className="plain-icon-btn"
-            aria-label="上一张"
+            aria-label={t('camera.previous_photo', undefined, '上一张')}
             onClick={(e) => {
               e.stopPropagation();
               goPrev();
@@ -722,7 +723,7 @@ const AlbumPreviewOverlay: React.FC<{
           <button
             type="button"
             className="plain-icon-btn"
-            aria-label="下一张"
+            aria-label={t('camera.next_photo', undefined, '下一张')}
             onClick={(e) => {
               e.stopPropagation();
               goNext();
@@ -768,7 +769,9 @@ const AlbumPreviewOverlay: React.FC<{
           onClick={() => onExport(photo)}
         >
           <SymbolIcon name="download" size={22} />
-          <span style={{ fontSize: 11, opacity: 0.85 }}>{exportBusy ? '处理中' : '导出'}</span>
+          <span style={{ fontSize: 11, opacity: 0.85 }}>
+            {exportBusy ? t('album.processing', undefined, '处理中') : t('album.export', undefined, '导出')}
+          </span>
         </button>
 
         {canShareSheet && onShare && (
@@ -789,7 +792,9 @@ const AlbumPreviewOverlay: React.FC<{
             onClick={() => onShare(photo)}
           >
             <SymbolIcon name={isIosDevice() ? 'ios_share' : 'share'} size={22} />
-            <span style={{ fontSize: 11, opacity: 0.85 }}>{isIosDevice() ? '存相册' : '分享'}</span>
+            <span style={{ fontSize: 11, opacity: 0.85 }}>
+              {isIosDevice() ? t('album.save_to_photos', undefined, '存相册') : t('action.share', undefined, '分享')}
+            </span>
           </button>
         )}
 
@@ -800,7 +805,7 @@ const AlbumPreviewOverlay: React.FC<{
           onClick={() => onAddQuickCard(photo)}
         >
           <SymbolIcon name="add_to_photos" size={22} />
-          <span style={{ fontSize: 11, opacity: 0.85 }}>快捷卡片</span>
+          <span style={{ fontSize: 11, opacity: 0.85 }}>{t('album.quick_card', undefined, '快捷卡片')}</span>
         </button>
 
         {photo.kind === 'IMAGE' && (
@@ -812,7 +817,7 @@ const AlbumPreviewOverlay: React.FC<{
             onClick={() => onOpenEditor(photo)}
           >
             <SymbolIcon name="edit" size={22} />
-            <span style={{ fontSize: 11, opacity: 0.85 }}>编辑</span>
+            <span style={{ fontSize: 11, opacity: 0.85 }}>{t('action.edit', undefined, '编辑')}</span>
           </button>
         )}
 
@@ -823,19 +828,23 @@ const AlbumPreviewOverlay: React.FC<{
           onClick={() => setDeleteDialogOpen(true)}
         >
           <SymbolIcon name="delete_outline" size={22} />
-          <span style={{ fontSize: 11, opacity: 0.9 }}>删除</span>
+          <span style={{ fontSize: 11, opacity: 0.9 }}>{t('action.delete', undefined, '删除')}</span>
         </button>
       </footer>
 
       <ModalDialog
         open={deleteDialogOpen}
-        title={photo.kind === 'VIDEO' ? '删除这段视频？' : '删除这张照片？'}
+        title={
+          photo.kind === 'VIDEO'
+            ? t('album.delete_video', undefined, '删除这段视频？')
+            : t('album.delete_photo', undefined, '删除这张照片？')
+        }
         onClose={() => setDeleteDialogOpen(false)}
         maxWidth={360}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setDeleteDialogOpen(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -846,13 +855,13 @@ const AlbumPreviewOverlay: React.FC<{
                 onDelete(photo);
               }}
             >
-              删除
+              {t('action.delete', undefined, '删除')}
             </button>
           </>
         }
       >
         <div style={{ fontSize: 13.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
-          删除后将从网页本地相册移除，无法撤销。
+          {t('album.delete_confirm_body', undefined, '删除后将从网页本地相册移除，无法撤销。')}
         </div>
       </ModalDialog>
     </div>
@@ -946,7 +955,7 @@ const AlbumPhotoEditor: React.FC<{
 
   return (
     <PageScaffold
-      title="照片编辑"
+      title={t('album.edit_title', undefined, '照片编辑')}
       onBack={onCancel}
       large={false}
       actions={
@@ -955,7 +964,7 @@ const AlbumPhotoEditor: React.FC<{
             <button
               type="button"
               className="plain-icon-btn"
-              title="还原修改"
+              title={t('album.revert', undefined, '还原修改')}
               onClick={() =>
                 setDraft({ ...photo, effects: normalizePhotoEffects(photo.effects), stickers: [] })
               }
@@ -966,7 +975,7 @@ const AlbumPhotoEditor: React.FC<{
           <button
             type="button"
             className="plain-icon-btn"
-            title="导出成片"
+            title={t('album.export_final', undefined, '导出成片')}
             onClick={() => onExportDraft(draft)}
           >
             <SymbolIcon name="download" size={21} />
@@ -978,7 +987,7 @@ const AlbumPhotoEditor: React.FC<{
             style={{ minHeight: 36, padding: '0 16px', fontSize: 13.5 }}
             onClick={handleSave}
           >
-            保存
+            {t('action.save', undefined, '保存')}
           </button>
         </>
       }
@@ -1009,7 +1018,7 @@ const AlbumPhotoEditor: React.FC<{
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'FRAME', label: '边框水印' },
+            { value: 'FRAME', label: t('camera.frame_watermark', undefined, '边框水印') },
             { value: 'FILTER', label: t('camera.filters', undefined, '滤镜') },
             {
               value: 'EFFECTS',
@@ -1018,14 +1027,16 @@ const AlbumPhotoEditor: React.FC<{
                   ? `${t('camera.effects', undefined, '特效')} (${activeEffectCount})`
                   : t('camera.effects', undefined, '特效'),
             },
-            { value: 'CAPTION', label: '备注' },
+            { value: 'CAPTION', label: t('album.caption_tab', undefined, '备注') },
           ]}
         />
 
         {tab === 'FRAME' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 8 }}>边框水印</div>
+              <div style={{ fontSize: 13, fontWeight: 'var(--kigtts-weight-semibold)', marginBottom: 8 }}>
+                {t('camera.frame_watermark', undefined, '边框水印')}
+              </div>
               <WatermarkPickerContent
                 layout="row"
                 value={draft.watermark}
@@ -1161,7 +1172,7 @@ const AlbumPhotoEditor: React.FC<{
                   step={0.05}
                   defaultValue={1}
                   value={draft.filterStrength ?? 1}
-                  ariaLabel="滤镜强度"
+                  ariaLabel={t('camera.filter_strength', undefined, '滤镜强度')}
                   onChange={(v) => patchDraft({ filterStrength: v })}
                 />
                 <span style={{ fontSize: 12.5, fontWeight: 'var(--kigtts-weight-semibold)', minWidth: 38, textAlign: 'right' }}>
@@ -1258,7 +1269,7 @@ const AlbumPhotoEditor: React.FC<{
                 <span style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)', minWidth: 56 }}>
                   {(() => {
                     const m = ALBUM_EFFECTS.find((e) => e.id === selectedEffect);
-                    return m ? t(m.i18nKey, undefined, m.fallbackLabel) : '特效';
+                    return m ? t(m.i18nKey, undefined, m.fallbackLabel) : t('camera.effects', undefined, '特效');
                   })()}
                 </span>
                 <DetentSlider
@@ -1267,7 +1278,7 @@ const AlbumPhotoEditor: React.FC<{
                   step={0.05}
                   defaultValue={0.6}
                   value={getPhotoEffectAmount(draftEffects, selectedEffect)}
-                  ariaLabel="特效强度"
+                  ariaLabel={t('album.effect_strength', undefined, '特效强度')}
                   onChange={(v) =>
                     patchDraft({ effects: setPhotoEffectAmount(draftEffects, selectedEffect, v) })
                   }
@@ -1284,7 +1295,7 @@ const AlbumPhotoEditor: React.FC<{
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <input
               className="m3e-input"
-              placeholder="输入水印附言或照片备注…"
+              placeholder={t('album.caption_placeholder', undefined, '输入水印附言或照片备注…')}
               value={draft.caption}
               onChange={(e) => patchDraft({ caption: e.target.value })}
             />
@@ -1295,7 +1306,7 @@ const AlbumPhotoEditor: React.FC<{
                   className="m3e-btn m3e-btn-text"
                   onClick={() => patchDraft({ caption: '' })}
                 >
-                  清空备注
+                  {t('album.clear_caption', undefined, '清空备注')}
                 </button>
               </div>
             )}
@@ -1491,13 +1502,16 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       setPreviewId(entries[0].id);
       setEditingId(null);
     } else {
-      showToast(`已导入 ${entries.length} 项到相册`);
+      showToast(t('album.imported_count', { count: entries.length }, `已导入 ${entries.length} 项到相册`));
     }
   };
 
   const handleAddQuickCard = useCallback(
     (photo: AlbumPhoto) => {
-      const cat = persisted.selectedCategory || persisted.categories[0]?.name || '常用';
+      const cat =
+        persisted.selectedCategory ||
+        persisted.categories[0]?.name ||
+        t('quick_presets.general.name', undefined, '常用');
       updatePersisted((prev) => ({
         ...prev,
         phrases: [
@@ -1505,7 +1519,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           {
             id: `phrase_${Date.now()}`,
             category: cat,
-            title: photo.caption || '相册照片',
+            title: photo.caption || t('album.default_photo_title', undefined, '相册照片'),
             text: '',
             type: 'MEDIA',
             mediaId: photo.mediaId,
@@ -1515,9 +1529,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           },
         ],
       }));
-      showToast(`已添加到「${cat}」快捷卡片`);
+      showToast(t('album.added_to_quick', { group: cat }, `已添加到「${cat}」快捷卡片`));
     },
-    [persisted.selectedCategory, persisted.categories, updatePersisted, showToast],
+    [persisted.selectedCategory, persisted.categories, updatePersisted, showToast, t],
   );
 
   const handleDeletePhoto = useCallback(
@@ -1539,9 +1553,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           setPreviewId(remaining[nextIdx].id);
         }
       }
-      showToast('已删除');
+      showToast(t('album.deleted_toast', undefined, '已删除'));
     },
-    [persisted.albumPhotos, updatePersisted, cleanupUnreferencedMedia, editingId, previewId, showToast],
+    [persisted.albumPhotos, updatePersisted, cleanupUnreferencedMedia, editingId, previewId, showToast, t],
   );
 
   /** Renders an album photo (with filter/LUT/effects/watermark/polaroid) or video into a downloadable Blob (iOS-safe). */
@@ -1829,18 +1843,22 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       try {
         const rendered = await renderAlbumItemToBlob(photo);
         if (!rendered) {
-          showToast('导出失败，请稍后重试');
+          showToast(t('album.export_failed', undefined, '导出失败，请稍后重试'));
           return;
         }
         triggerLocalFileDownload(rendered.blob, rendered.filename);
-        showToast(photo.kind === 'VIDEO' ? '视频已开始下载' : '已导出到本地');
+        showToast(
+          photo.kind === 'VIDEO'
+            ? t('album.video_download_started', undefined, '视频已开始下载')
+            : t('album.exported_local', undefined, '已导出到本地'),
+        );
       } catch {
-        showToast('导出失败，请稍后重试');
+        showToast(t('album.export_failed', undefined, '导出失败，请稍后重试'));
       } finally {
         setExportBusy(false);
       }
     },
-    [exportBusy, renderAlbumItemToBlob, showToast],
+    [exportBusy, renderAlbumItemToBlob, showToast, t],
   );
 
   /** Native Web Share Sheet export (on iOS opens Share Sheet with "存储图像" directly into Apple Photos). */
@@ -1851,14 +1869,14 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       try {
         const rendered = await renderAlbumItemToBlob(photo);
         if (!rendered) {
-          showToast('准备分享失败，请重试');
+          showToast(t('album.share_prepare_failed', undefined, '准备分享失败，请重试'));
           return;
         }
         const file = new File([rendered.blob], rendered.filename, { type: rendered.mime });
         const canShare = canNavigatorShareFiles([file]);
         if (!canShare) {
           triggerLocalFileDownload(rendered.blob, rendered.filename);
-          showToast('当前环境不支持系统分享，已改为本地下载');
+          showToast(t('album.share_fallback_download', undefined, '当前环境不支持系统分享，已改为本地下载'));
           return;
         }
         try {
@@ -1875,12 +1893,12 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           });
         }
       } catch {
-        showToast('分享失败，请重试');
+        showToast(t('album.share_failed_retry', undefined, '分享失败，请重试'));
       } finally {
         setExportBusy(false);
       }
     },
-    [exportBusy, renderAlbumItemToBlob, showToast],
+    [exportBusy, renderAlbumItemToBlob, showToast, t],
   );
 
   const toggleSelectPhoto = useCallback(
@@ -1939,12 +1957,12 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       }
 
       if (items.length === 0) {
-        showToast('未能准备导出文件，请重试');
+        showToast(t('album.export_prepare_failed', undefined, '未能准备导出文件，请重试'));
         return;
       }
       if (items.length === 1) {
         triggerLocalFileDownload(items[0].blob, items[0].filename);
-        showToast('已导出 1 项到本地');
+        showToast(t('album.exported_one', undefined, '已导出 1 项到本地'));
         return;
       }
 
@@ -1957,12 +1975,12 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         totalBytes,
       });
     } catch {
-      showToast('批量导出处理失败，请重试');
+      showToast(t('album.batch_export_failed', undefined, '批量导出处理失败，请重试'));
     } finally {
       setBatchProgress(null);
       setExportBusy(false);
     }
-  }, [exportBusy, batchProgress, persisted.albumPhotos, selectedIds, exportRenderedImage, renderAlbumItemToBlob, showToast]);
+  }, [exportBusy, batchProgress, persisted.albumPhotos, selectedIds, exportRenderedImage, renderAlbumItemToBlob, showToast, t]);
 
   const executeReadyShare = useCallback(async () => {
     if (!readyExport) return;
@@ -1971,9 +1989,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       setReadyExport(null);
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
-      showToast('系统分享暂不可用，可改用打包下载');
+      showToast(t('album.share_unavailable_zip', undefined, '系统分享暂不可用，可改用打包下载'));
     }
-  }, [readyExport, showToast]);
+  }, [readyExport, showToast, t]);
 
   const executeReadyZipDownload = useCallback(async () => {
     if (!readyExport) return;
@@ -1982,7 +2000,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     try {
       if (snap.items.length === 1) {
         triggerLocalFileDownload(snap.items[0].blob, snap.items[0].filename);
-        showToast('已导出到本地');
+        showToast(t('album.exported_local', undefined, '已导出到本地'));
         return;
       }
       const buffers = await Promise.all(snap.items.map((it) => it.blob.arrayBuffer()));
@@ -2004,11 +2022,11 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       const zipBlob = new Blob([zipBytes.slice()], { type: 'application/zip' });
       const zipName = `KIGTTS_Album_${formatExportStamp(Date.now())}.zip`;
       triggerLocalFileDownload(zipBlob, zipName);
-      showToast(`已打包导出 ${snap.items.length} 项 (ZIP)`);
+      showToast(t('album.zip_exported', { count: snap.items.length }, `已打包导出 ${snap.items.length} 项 (ZIP)`));
     } catch {
-      showToast('打包 ZIP 失败，请重试');
+      showToast(t('album.zip_failed', undefined, '打包 ZIP 失败，请重试'));
     }
-  }, [readyExport, showToast]);
+  }, [readyExport, showToast, t]);
 
   const executeReadySequentialDownload = useCallback(() => {
     if (!readyExport) return;
@@ -2019,13 +2037,16 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         triggerLocalFileDownload(it.blob, it.filename);
       }, idx * 260);
     });
-    showToast(`正在逐张保存 ${items.length} 项到本地`);
-  }, [readyExport, showToast]);
+    showToast(t('album.saving_one_by_one', { count: items.length }, `正在逐张保存 ${items.length} 项到本地`));
+  }, [readyExport, showToast, t]);
 
   const handleBatchAddQuickCards = useCallback(() => {
     const targets = persisted.albumPhotos.filter((p) => selectedIds.has(p.id));
     if (targets.length === 0) return;
-    const cat = persisted.selectedCategory || persisted.categories[0]?.name || '常用';
+    const cat =
+      persisted.selectedCategory ||
+      persisted.categories[0]?.name ||
+      t('quick_presets.general.name', undefined, '常用');
     const baseTs = Date.now();
     updatePersisted((prev) => ({
       ...prev,
@@ -2034,7 +2055,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         ...targets.map((photo, idx) => ({
           id: `phrase_${baseTs + idx}_${Math.random().toString(36).slice(2, 5)}`,
           category: cat,
-          title: photo.caption || '相册照片',
+          title: photo.caption || t('album.default_photo_title', undefined, '相册照片'),
           text: '',
           type: 'MEDIA' as const,
           mediaId: photo.mediaId,
@@ -2044,9 +2065,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         })),
       ],
     }));
-    showToast(`已将 ${targets.length} 项添加到「${cat}」快捷卡片`);
+    showToast(t('album.added_batch_to_quick', { count: targets.length, group: cat }, `已将 ${targets.length} 项添加到「${cat}」快捷卡片`));
     exitSelectionMode();
-  }, [persisted.albumPhotos, selectedIds, persisted.selectedCategory, persisted.categories, updatePersisted, showToast, exitSelectionMode]);
+  }, [persisted.albumPhotos, selectedIds, persisted.selectedCategory, persisted.categories, updatePersisted, showToast, exitSelectionMode, t]);
 
   const handleBatchDeleteConfirm = useCallback(() => {
     const targets = persisted.albumPhotos.filter((p) => selectedIds.has(p.id));
@@ -2063,8 +2084,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     cleanupUnreferencedMedia(targets, remaining);
     setBatchDeleteOpen(false);
     exitSelectionMode();
-    showToast(`已删除 ${targets.length} 项`);
-  }, [persisted.albumPhotos, selectedIds, updatePersisted, cleanupUnreferencedMedia, exitSelectionMode, showToast]);
+    showToast(t('album.deleted_batch', { count: targets.length }, `已删除 ${targets.length} 项`));
+  }, [persisted.albumPhotos, selectedIds, updatePersisted, cleanupUnreferencedMedia, exitSelectionMode, showToast, t]);
 
   const modalReadyExport = readyExport ?? lastReadyExportRef.current;
   const renderExportModal = (
@@ -2072,14 +2093,14 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       open={Boolean(readyExport)}
       title={
         modalReadyExport?.singleShareFallback
-          ? '准备就绪'
-          : `已准备好 ${modalReadyExport?.items.length ?? 0} 项`
+          ? t('album.ready_title', undefined, '准备就绪')
+          : t('album.ready_count_title', { count: modalReadyExport?.items.length ?? 0 }, `已准备好 ${modalReadyExport?.items.length ?? 0} 项`)
       }
       onClose={() => setReadyExport(null)}
       maxWidth={380}
       actions={
         <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setReadyExport(null)}>
-          取消
+          {t('action.cancel', undefined, '取消')}
         </button>
       }
     >
@@ -2090,10 +2111,22 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         >
           <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)' }}>
             {modalReadyExport.singleShareFallback
-              ? `文件大小约 ${formatByteSize(modalReadyExport.totalBytes)}，轻点下方按钮即可保存。`
+              ? t(
+                  'album.ready_single_desc',
+                  { size: formatByteSize(modalReadyExport.totalBytes) },
+                  `文件大小约 ${formatByteSize(modalReadyExport.totalBytes)}，轻点下方按钮即可保存。`,
+                )
               : isIos && modalReadyExport.canShare
-              ? `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}）。选择「存至系统相册」可在系统分享菜单中点击「存储 ${modalReadyExport.items.length} 张图像」直接写入相册。`
-              : `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}），请选择导出方式：`}
+              ? t(
+                  'album.ready_ios_batch_desc',
+                  { count: modalReadyExport.items.length, size: formatByteSize(modalReadyExport.totalBytes) },
+                  `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}）。选择「存至系统相册」可在系统分享菜单中点击「存储 ${modalReadyExport.items.length} 张图像」直接写入相册。`,
+                )
+              : t(
+                  'album.ready_batch_desc',
+                  { count: modalReadyExport.items.length, size: formatByteSize(modalReadyExport.totalBytes) },
+                  `共 ${modalReadyExport.items.length} 项（约 ${formatByteSize(modalReadyExport.totalBytes)}），请选择导出方式：`,
+                )}
           </div>
 
           {isIos && modalReadyExport.canShare && (
@@ -2107,8 +2140,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               <SymbolIcon name="ios_share" size={18} />
               <span>
                 {modalReadyExport.items.length === 1
-                  ? '存至系统相册 / 分享'
-                  : `存至系统相册 / 分享 (${modalReadyExport.items.length} 项)`}
+                  ? t('album.save_share_single', undefined, '存至系统相册 / 分享')
+                  : t('album.save_share_batch', { count: modalReadyExport.items.length }, `存至系统相册 / 分享 (${modalReadyExport.items.length} 项)`)}
               </span>
             </button>
           )}
@@ -2123,8 +2156,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
             <SymbolIcon name={modalReadyExport.items.length === 1 ? 'download' : 'folder_zip'} size={18} />
             <span>
               {modalReadyExport.items.length === 1
-                ? '下载文件到本地'
-                : `打包为 ZIP 下载 (${modalReadyExport.items.length} 项)`}
+                ? t('album.download_single', undefined, '下载文件到本地')
+                : t('album.download_zip', { count: modalReadyExport.items.length }, `打包为 ZIP 下载 (${modalReadyExport.items.length} 项)`)}
             </span>
           </button>
 
@@ -2137,7 +2170,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               onClick={executeReadyShare}
             >
               <SymbolIcon name="share" size={18} />
-              <span>系统分享 ({modalReadyExport.items.length} 项)</span>
+              <span>
+                {t('album.system_share_batch', { count: modalReadyExport.items.length }, `系统分享 (${modalReadyExport.items.length} 项)`)}
+              </span>
             </button>
           )}
 
@@ -2150,7 +2185,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               onClick={executeReadySequentialDownload}
             >
               <SymbolIcon name="download" size={18} />
-              <span>逐张保存到本地 ({modalReadyExport.items.length} 项)</span>
+              <span>
+                {t('album.save_each_batch', { count: modalReadyExport.items.length }, `逐张保存到本地 (${modalReadyExport.items.length} 项)`)}
+              </span>
             </button>
           )}
         </div>
@@ -2174,7 +2211,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           onSave={(patch) => {
             updatePhoto(editingPhoto.id, patch);
             setEditingId(null);
-            showToast('已保存编辑');
+            showToast(t('album.edits_saved', undefined, '已保存编辑'));
           }}
           onExportDraft={exportRenderedImage}
         />
@@ -2218,8 +2255,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         title={
           selectionMode
             ? selectedCount > 0
-              ? `已选 ${selectedCount} 项`
-              : '选择照片'
+              ? t('file.selected_count', { count: selectedCount }, `已选 ${selectedCount} 项`)
+              : t('camera.choose_photos', undefined, '选择照片')
             : t('nav.album', undefined, '相册')
         }
         large={!selectionMode}
@@ -2234,7 +2271,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                 style={{ minHeight: 36, padding: '0 14px', fontSize: 13 }}
                 onClick={handleSelectAllToggle}
               >
-                {allSelected ? '取消全选' : '全选'}
+                {allSelected ? t('album.deselect_all', undefined, '取消全选') : t('album.select_all', undefined, '全选')}
               </button>
               <button
                 type="button"
@@ -2243,7 +2280,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                 style={{ minHeight: 36, padding: '0 10px', fontSize: 13 }}
                 onClick={exitSelectionMode}
               >
-                完成
+                {t('action.done', undefined, '完成')}
               </button>
             </>
           ) : (
@@ -2253,8 +2290,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                   type="button"
                   className="plain-icon-btn"
                   data-testid="album-select-toggle"
-                  title="多选管理"
-                  aria-label="多选管理"
+                  title={t('album.multi_select', undefined, '多选管理')}
+                  aria-label={t('album.multi_select', undefined, '多选管理')}
                   onClick={() => {
                     haptic(8);
                     setSelectionMode(true);
@@ -2265,7 +2302,11 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                   <SymbolIcon name="checklist" size={22} />
                 </button>
               )}
-              <label className="plain-icon-btn" title="导入照片" style={{ cursor: 'pointer' }}>
+              <label
+                className="plain-icon-btn"
+                title={t('camera.import_photo', undefined, '导入照片')}
+                style={{ cursor: 'pointer' }}
+              >
                 <SymbolIcon name="add_photo_alternate" size={22} />
                 <input
                   type="file"
@@ -2288,7 +2329,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                 onClick={() => navigate({ name: 'camera' })}
               >
                 <SymbolIcon name="photo_camera" size={18} />
-                <span>去拍照</span>
+                <span>{t('album.go_shoot', undefined, '去拍照')}</span>
               </button>
             </>
           )
@@ -2309,7 +2350,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
             }}
           >
             <SymbolIcon name="photo_library" size={44} />
-            <div>内置相册还是空的，拍一张照片或导入本地照片试试吧！</div>
+            <div>{t('album.empty_web', undefined, '内置相册还是空的，拍一张照片或导入本地照片试试吧！')}</div>
           </div>
         ) : (
           <div
@@ -2394,7 +2435,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
                     ) : urls[p.id] ? (
                       <img
                         src={urls[p.id]}
-                        alt={p.caption || '照片'}
+                        alt={p.caption || t('album.photos', undefined, '照片')}
                         draggable={false}
                         style={{
                           filter:
@@ -2425,7 +2466,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
             className={`album-selection-bar ${selectionBarPresence.visible ? 'is-open' : selectionBarPresence.closing ? 'is-closing' : ''}`}
             data-testid="album-selection-bar"
             role="toolbar"
-            aria-label="相册多选操作栏"
+            aria-label={t('album.batch_bar_label', undefined, '相册多选操作栏')}
             style={{ pointerEvents: selectionMode ? 'auto' : 'none' }}
           >
             <button
@@ -2439,10 +2480,10 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               <SymbolIcon name="download" size={18} />
               <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {batchProgress
-                  ? `处理 ${batchProgress.done}/${batchProgress.total}…`
+                  ? t('album.batch_progress', { done: batchProgress.done, total: batchProgress.total }, `处理 ${batchProgress.done}/${batchProgress.total}…`)
                   : displayCount > 0
-                  ? `导出 (${displayCount})`
-                  : '批量导出'}
+                  ? t('album.export_count', { count: displayCount }, `导出 (${displayCount})`)
+                  : t('album.batch_export', undefined, '批量导出')}
               </span>
             </button>
 
@@ -2451,12 +2492,12 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               className="m3e-btn m3e-btn-tonal"
               data-testid="album-batch-quickcard"
               disabled={displayCount === 0 || exportBusy || Boolean(batchProgress)}
-              title="添加到快捷卡片"
+              title={t('album.add_to_quick_card', undefined, '添加到快捷卡片')}
               style={{ padding: '0 12px', flexShrink: 0 }}
               onClick={handleBatchAddQuickCards}
             >
               <SymbolIcon name="add_to_photos" size={18} />
-              <span>卡片</span>
+              <span>{t('album.quick_card_short', undefined, '卡片')}</span>
             </button>
 
             <button
@@ -2479,7 +2520,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               onClick={() => setBatchDeleteOpen(true)}
             >
               <SymbolIcon name="delete_outline" size={18} />
-              <span>删除</span>
+              <span>{t('action.delete', undefined, '删除')}</span>
             </button>
           </div>
         );
@@ -2488,13 +2529,13 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       {/* Batch Delete Confirmation Dialog */}
       <ModalDialog
         open={batchDeleteOpen}
-        title={`删除选中的 ${selectedCount} 项？`}
+        title={t('album.delete_selected_title', { count: selectedCount }, `删除选中的 ${selectedCount} 项？`)}
         onClose={() => setBatchDeleteOpen(false)}
         maxWidth={360}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setBatchDeleteOpen(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -2503,13 +2544,17 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
               style={{ background: 'var(--md-sys-color-error)', color: 'var(--md-sys-color-on-error)' }}
               onClick={handleBatchDeleteConfirm}
             >
-              确认删除
+              {t('album.delete_selected_confirm', undefined, '确认删除')}
             </button>
           </>
         }
       >
         <div style={{ fontSize: 13.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
-          删除后将从网页本地相册移除这 {selectedCount} 项内容，无法撤销。
+          {t(
+            'album.delete_selected_body',
+            { count: selectedCount },
+            `删除后将从网页本地相册移除这 ${selectedCount} 项内容，无法撤销。`,
+          )}
         </div>
       </ModalDialog>
 

@@ -8,6 +8,7 @@ import {
   SettingsGroup,
   ToggleSetting,
 } from '../../components/M3Controls';
+import { useI18n } from '../../i18n/i18n';
 
 function buildLampSprite(
   radius: number,
@@ -327,39 +328,40 @@ export const LedStyleDialog: React.FC<{
   onChange: (next: LedSettings) => void;
   onClose: () => void;
 }> = ({ open, settings, onChange, onClose }) => {
+  const { t } = useI18n();
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
 
   return (
     <>
       <ModalDialog
         open={open}
-        title="LED 点阵灯牌设置"
+        title={t('led.settings_title', undefined, 'LED 点阵灯牌设置')}
         onClose={onClose}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={onClose}>
-            完成
+            {t('action.done', undefined, '完成')}
           </button>
         }
       >
         <SettingsGroup>
           <ToggleSetting
-            title="强制滚动弹幕"
-            summary="短文字也循环横向滚动"
+            title={t('led.force_scroll', undefined, '强制滚动弹幕')}
+            summary={t('led.force_scroll_hint', undefined, '短文字也循环横向滚动')}
             icon="animation"
             position="FIRST"
             checked={settings.scroll}
             onChange={(v) => onChange({ ...settings, scroll: v })}
           />
           <ToggleSetting
-            title="方形灯珠"
-            summary="关闭时使用经典圆形 LED 灯珠"
+            title={t('led.square_dots', undefined, '方形灯珠')}
+            summary={t('led.square_dots_hint', undefined, '关闭时使用经典圆形 LED 灯珠')}
             icon="grid_view"
             position="MIDDLE"
             checked={settings.squareDots}
             onChange={(v) => onChange({ ...settings, squareDots: v })}
           />
           <SettingItem
-            title="灯珠颜色"
+            title={t('led.color', undefined, '灯珠颜色')}
             summary={(settings.foreground || '#FFFFFF').toUpperCase()}
             icon="palette"
             position="LAST"
@@ -383,7 +385,7 @@ export const LedStyleDialog: React.FC<{
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-            <span>点距密度</span>
+            <span>{t('led.pitch', undefined, '点距密度')}</span>
             <span>{settings.pitch}px</span>
           </div>
           <DetentSlider
@@ -398,7 +400,7 @@ export const LedStyleDialog: React.FC<{
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-            <span>辉光强度</span>
+            <span>{t('led.glow', undefined, '辉光强度')}</span>
             <span>{Math.round(settings.glow * 100)}%</span>
           </div>
           <DetentSlider
@@ -413,7 +415,7 @@ export const LedStyleDialog: React.FC<{
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-            <span>滚动速度</span>
+            <span>{t('led.speed', undefined, '滚动速度')}</span>
             <span>{Math.round(settings.speed)} px/s</span>
           </div>
           <DetentSlider
@@ -429,7 +431,7 @@ export const LedStyleDialog: React.FC<{
 
       <ColorPickerModal
         open={colorPickerOpen}
-        title="选择灯珠颜色"
+        title={t('led.choose_color', undefined, '选择灯珠颜色')}
         value={settings.foreground || '#FFFFFF'}
         swatches={LED_PRESET_COLORS}
         onConfirm={(hex) => {

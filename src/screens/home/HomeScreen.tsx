@@ -185,11 +185,13 @@ export const HomeScreen: React.FC = () => {
       iosShortcutName: persisted.camera.iosCameraShortcutName,
       onNotice: (msg) => showToast(msg),
       onUnsupported: () => {
-        showToast('桌面设备暂不支持直接打开系统相机，已打开 KIGTTS 相机');
+        showToast(
+          t('camera.desktop_system_unsupported', undefined, '桌面设备暂不支持直接打开系统相机，已打开 KIGTTS 相机'),
+        );
         navigate({ name: 'camera' });
       },
     });
-  }, [persisted.camera.iosCameraShortcutName, navigate, showToast]);
+  }, [persisted.camera.iosCameraShortcutName, navigate, showToast, t]);
 
   // Direct camera launch: tap opens KIGTTS Camera by default (or System Camera if preferred in Settings);
   // long-press opens the alternate camera (including iOS Shortcuts direct Camera.app launch).
@@ -224,12 +226,12 @@ export const HomeScreen: React.FC = () => {
       updatePersisted((prev) => ({ ...prev, albumPhotos: [photo, ...prev.albumPhotos] }));
       if (persisted.camera.autoSaveToDevice) {
         triggerLocalFileDownload(file, file.name || `KIGTTS-${Date.now()}.jpg`);
-        showToast('照片已存入相册并保存到本地');
+        showToast(t('camera.photo_saved_and_exported', undefined, '照片已存入相册并保存到本地'));
       } else {
-        showToast('照片已存入相册');
+        showToast(t('camera.photo_saved_to_album', undefined, '照片已存入相册'));
       }
     },
-    [persisted.camera.watermark, persisted.camera.autoSaveToDevice, updatePersisted, showToast],
+    [persisted.camera.watermark, persisted.camera.autoSaveToDevice, updatePersisted, showToast, t],
   );
 
   swipeStateRef.current = {
@@ -671,7 +673,7 @@ export const HomeScreen: React.FC = () => {
       if (res === 'accepted') {
         dismissInstallBanner();
         setInstallBannerDismissed(true);
-        showToast('已开始添加到桌面');
+        showToast(t('install.started', undefined, '已开始添加到桌面'));
         return;
       }
     }
@@ -698,19 +700,21 @@ export const HomeScreen: React.FC = () => {
           data-banner-stage="android-app"
         >
           <img src="./assets/icons/apple-touch-icon.png" alt="" className="install-prompt-icon" />
-          <span className="install-prompt-text">推荐使用安卓客户端，完整离线与原生体验</span>
+          <span className="install-prompt-text">
+            {t('install.banner_android', undefined, '推荐使用安卓客户端，完整离线与原生体验')}
+          </span>
           <a
             href={ANDROID_APP_WEBSITE}
             target="_blank"
             rel="noopener noreferrer"
             className="install-prompt-cta"
           >
-            前往下载
+            {t('install.banner_android_cta', undefined, '前往下载')}
           </a>
           <button
             type="button"
             className="install-prompt-close"
-            aria-label="关闭安装应用推荐"
+            aria-label={t('install.banner_android_close', undefined, '关闭安装应用推荐')}
             onClick={handleDismissAndroidAppBanner}
           >
             <SymbolIcon name="close" size={16} />
@@ -728,18 +732,22 @@ export const HomeScreen: React.FC = () => {
           data-banner-stage="pwa"
         >
           <img src="./assets/icons/apple-touch-icon.png" alt="" className="install-prompt-icon" />
-          <span className="install-prompt-text">添加到桌面，全屏秒开体验更佳</span>
+          <span className="install-prompt-text">
+            {t('install.banner_pwa', undefined, '添加到桌面，全屏秒开体验更佳')}
+          </span>
           <button
             type="button"
             className="install-prompt-cta"
             onClick={handleInstallBannerAction}
           >
-            {pwa.canNativePrompt ? '一键添加' : '查看引导'}
+            {pwa.canNativePrompt
+              ? t('install.banner_pwa_native', undefined, '一键添加')
+              : t('install.banner_pwa_guide', undefined, '查看引导')}
           </button>
           <button
             type="button"
             className="install-prompt-close"
-            aria-label="关闭添加到桌面提示"
+            aria-label={t('install.banner_pwa_close', undefined, '关闭添加到桌面提示')}
             onClick={handleDismissInstallBanner}
           >
             <SymbolIcon name="close" size={16} />
@@ -804,7 +812,7 @@ export const HomeScreen: React.FC = () => {
         aria-hidden="true"
       >
         <SymbolIcon name="draw" size={20} />
-        <span>画板</span>
+        <span>{t('quick.sketch', undefined, '画板')}</span>
       </div>
       <div
         ref={swipeHintRightRef}
@@ -813,7 +821,7 @@ export const HomeScreen: React.FC = () => {
         aria-hidden="true"
       >
         <SymbolIcon name="photo_camera" size={20} />
-        <span>相机</span>
+        <span>{t('quick.camera', undefined, '相机')}</span>
       </div>
     </>,
     document.body,
@@ -850,8 +858,8 @@ export const HomeScreen: React.FC = () => {
           <button
             type="button"
             className="plain-icon-btn"
-            aria-label={persisted.autoPlayback ? '关闭自动朗读' : '开启自动朗读'}
-            title={persisted.autoPlayback ? '自动朗读已开启' : '自动朗读已关闭'}
+            aria-label={t(persisted.autoPlayback ? 'subtitle.auto_off' : 'subtitle.auto_on', undefined, persisted.autoPlayback ? '关闭自动朗读' : '开启自动朗读')}
+            title={t(persisted.autoPlayback ? 'subtitle.auto_on_status' : 'subtitle.auto_off_status', undefined, persisted.autoPlayback ? '自动朗读已开启' : '自动朗读已关闭')}
             onClick={toggleAutoPlayback}
           >
             <SymbolIcon name={persisted.autoPlayback ? 'volume_up' : 'volume_off'} size={24} />
@@ -926,8 +934,8 @@ export const HomeScreen: React.FC = () => {
           <button
             type="button"
             className="plain-icon-btn"
-            aria-label={persisted.autoPlayback ? '关闭自动朗读' : '开启自动朗读'}
-            title={persisted.autoPlayback ? '自动朗读已开启' : '自动朗读已关闭'}
+            aria-label={t(persisted.autoPlayback ? 'subtitle.auto_off' : 'subtitle.auto_on', undefined, persisted.autoPlayback ? '关闭自动朗读' : '开启自动朗读')}
+            title={t(persisted.autoPlayback ? 'subtitle.auto_on_status' : 'subtitle.auto_off_status', undefined, persisted.autoPlayback ? '自动朗读已开启' : '自动朗读已关闭')}
             onClick={toggleAutoPlayback}
           >
             <SymbolIcon name={persisted.autoPlayback ? 'volume_up' : 'volume_off'} size={24} />

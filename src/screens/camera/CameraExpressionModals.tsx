@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExpressionAnchor, ExpressionEffect, ExpressionLayer } from '../../types/app';
 import { SymbolIcon } from '../../components/BrandMark';
 import { DetentSlider, M3Switch, ModalDialog } from '../../components/M3Controls';
+import { useI18n } from '../../i18n/i18n';
 import {
   compileExpressionEffect,
   computeLayerPlacement,
@@ -269,7 +270,7 @@ export const CameraExpressionPickerDrawer: React.FC<CameraExpressionPickerDrawer
             </button>
             {trackerState === 'loading' && (
               <span
-                title="正在初始化面部追踪模型"
+                title={t('expression.model_loading_title', undefined, '正在初始化面部追踪模型')}
                 style={{
                   fontSize: 10,
                   color: 'var(--md-sys-color-primary)',
@@ -278,7 +279,7 @@ export const CameraExpressionPickerDrawer: React.FC<CameraExpressionPickerDrawer
                   opacity: 0.85,
                 }}
               >
-                加载模型…
+                {t('expression.model_loading_btn', undefined, '加载模型…')}
               </span>
             )}
           </div>
@@ -320,7 +321,7 @@ export const CameraExpressionPickerDrawer: React.FC<CameraExpressionPickerDrawer
                     color: 'var(--md-sys-color-primary)',
                   }}
                 >
-                  模型加载中…
+                  {t('expression.model_loading', undefined, '模型加载中…')}
                 </span>
               )}
               {trackerState === 'error' && (
@@ -331,7 +332,7 @@ export const CameraExpressionPickerDrawer: React.FC<CameraExpressionPickerDrawer
                     color: 'var(--md-sys-color-error)',
                   }}
                 >
-                  追踪模型加载失败
+                  {t('expression.model_failed', undefined, '追踪模型加载失败')}
                 </span>
               )}
             </span>
@@ -382,6 +383,7 @@ const ExpressionArtPreviewCanvas: React.FC<{
   selectedLayerIdx: number;
   onChangeLayer: (idx: number, next: ExpressionLayer) => void;
 }> = ({ effect, selectedLayerIdx, onChangeLayer }) => {
+  const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const compiledRef = useRef<CompiledWebExpression | null>(null);
   const portraitRef = useRef<{ faceless: boolean; img: HTMLImageElement } | null>(null);
@@ -556,7 +558,7 @@ const ExpressionArtPreviewCanvas: React.FC<{
         }}
       />
       <span style={{ fontSize: 11.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
-        可直接拖动预览图微调当前图层位置
+        {t('expression.drag_preview_hint', undefined, '可直接拖动预览图微调当前图层位置')}
       </span>
     </div>
   );
@@ -628,7 +630,7 @@ export const CameraExpressionManagerModal: React.FC<CameraExpressionManagerModal
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-      showToast('已导出 .kigexpression 文件');
+      showToast(t('expression.exported', undefined, '已导出 .kigexpression 文件'));
     } catch {
       showToast(t('expression.file_invalid', undefined, '无法读取或保存贴纸'));
     }
@@ -697,7 +699,7 @@ export const CameraExpressionManagerModal: React.FC<CameraExpressionManagerModal
                 setLayerIdx(0);
               }}
             >
-              返回列表
+              {t('expression.back_list', undefined, '返回列表')}
             </button>
             <button
               type="button"
@@ -711,7 +713,7 @@ export const CameraExpressionManagerModal: React.FC<CameraExpressionManagerModal
                 onApply(saved.id);
                 setDraft(null);
                 setLayerIdx(0);
-                showToast('贴纸已保存并启用');
+                showToast(t('expression.saved_applied', undefined, '贴纸已保存并启用'));
               }}
             >
               {t('action.save', undefined, '保存')}
@@ -844,7 +846,8 @@ export const CameraExpressionManagerModal: React.FC<CameraExpressionManagerModal
                         {fx.name}
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                        {fx.layers.length} 个图层{isSelected ? ' · 使用中' : ''}
+                        {t('expression.layer_count', { count: fx.layers.length }, `${fx.layers.length} 个图层`)}
+                        {isSelected ? ` · ${t('expression.in_use', undefined, '使用中')}` : ''}
                       </div>
                     </div>
                   </button>
@@ -990,7 +993,7 @@ export const CameraExpressionManagerModal: React.FC<CameraExpressionManagerModal
                   onClick={() => updateDraftLayer(layerIdx, { ...activeLayer, flipX: !activeLayer.flipX })}
                 >
                   <SymbolIcon name="flip" size={16} />
-                  <span>水平翻转</span>
+                  <span>{t('expression.flip_h', undefined, '水平翻转')}</span>
                 </button>
               </div>
 

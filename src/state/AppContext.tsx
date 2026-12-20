@@ -42,6 +42,7 @@ import {
   saveMediaBlob,
 } from '../storage/db';
 import { DEFAULT_PRESET_IDS } from '../data/presets';
+import { translateUi } from '../i18n/i18n';
 
 const STORAGE_KEY = 'kigtts_web_state_v1';
 
@@ -818,7 +819,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const target = (overrideText ?? subtitleText).trim();
       if (!target) return;
       if (!('speechSynthesis' in window)) {
-        showToast('当前浏览器不支持内置语音合成 (Web Speech API)');
+        showToast(translateUi('speech.unsupported', undefined, '当前浏览器不支持内置语音合成 (Web Speech API)'));
         return;
       }
       window.speechSynthesis.cancel();
@@ -939,7 +940,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const w = window as any;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) {
-      showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）');
+      showToast(translateUi('listening.browser_unsupported', undefined, '当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）'));
       return false;
     }
 
@@ -1011,7 +1012,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     rec.onerror = (e: any) => {
       if (epoch !== voiceSessionIdRef.current) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        showToast('未获得麦克风权限，请在浏览器地址栏允许麦克风权限');
+        showToast(translateUi('listening.mic_denied_web', undefined, '未获得麦克风权限，请在浏览器地址栏允许麦克风权限'));
         tearDownRecognition(true);
       } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
         if (voiceSubmittingRef.current) {
@@ -1022,8 +1023,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           showToast(
             e.error === 'network'
-              ? '语音识别需要网络连接，请检查网络后重试'
-              : `语音识别中断：${e.error}`,
+              ? translateUi('listening.network_required', undefined, '语音识别需要网络连接，请检查网络后重试')
+              : translateUi('listening.interrupted', { error: e.error }, `语音识别中断：${e.error}`),
           );
           tearDownRecognition(true);
         }
@@ -1056,7 +1057,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return true;
     } catch {
       tearDownRecognition(true);
-      showToast('无法启动语音输入，请重试');
+      showToast(translateUi('listening.start_failed', undefined, '无法启动语音输入，请重试'));
       return false;
     }
   }, [persisted.recognition.lang, showToast, tearDownRecognition, deliverVoiceInputText]);
@@ -1106,7 +1107,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSubtitleHtml('');
     }
     voiceCommittedRef.current = '';
-    showToast('已进入持续语音输入，长按底栏可停止');
+    showToast(translateUi('listening.continuous_voice_started', undefined, '已进入持续语音输入，长按底栏可停止'));
   }, [showToast]);
 
   const startRecognitionSession = useCallback(
@@ -1114,7 +1115,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const w = window as any;
       const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
       if (!Ctor) {
-        showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge）');
+        showToast(translateUi('listening.browser_unsupported', undefined, '当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）'));
         return;
       }
       tearDownRecognition(true);
@@ -1160,11 +1161,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rec.onerror = (e: any) => {
         if (epoch !== voiceSessionIdRef.current) return;
         if (e.error === 'not-allowed') {
-          showToast('麦克风权限被拒绝，请在浏览器地址栏允许麦克风权限');
+          showToast(translateUi('listening.mic_denied_web', undefined, '未获得麦克风权限，请在浏览器地址栏允许麦克风权限'));
           shouldKeepListeningRef.current = false;
           setListening(false);
         } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
-          showToast(`语音识别中断：${e.error}`);
+          showToast(translateUi('listening.interrupted', { error: e.error }, `语音识别中断：${e.error}`));
         }
       };
       rec.onend = () => {
@@ -1236,7 +1237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     a.download = `kigtts-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('备份已导出');
+    showToast(translateUi('backup.exported_toast', undefined, '备份已导出'));
   }, [persisted, showToast]);
 
   const importFullBackup = useCallback(
@@ -1245,7 +1246,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const text = await file.text();
         const data = JSON.parse(text);
         if (data.format !== 'kigtts-web-backup' || !data.state) {
-          showToast('无法识别的备份文件格式');
+          showToast(translateUi('backup.unrecognized_format', undefined, '无法识别的备份文件格式'));
           return;
         }
         if (Array.isArray(data.media)) {
@@ -1266,9 +1267,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           feedback: { ...DEFAULT_FEEDBACK, ...(data.state.feedback ?? {}) },
           onboardingDone: true,
         }));
-        showToast('备份还原成功');
+        showToast(translateUi('backup.restored_toast', undefined, '备份还原成功'));
       } catch {
-        showToast('备份解析失败，请检查文件');
+        showToast(translateUi('backup.parse_error_toast', undefined, '备份解析失败，请检查文件'));
       }
     },
     [showToast],
@@ -1284,7 +1285,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       phrases: prev.phrases,
       selectedCategory: prev.selectedCategory,
     }));
-    showToast('网页缓存与媒体数据已清除');
+    showToast(translateUi('backup.web_cache_cleared', undefined, '网页缓存与媒体数据已清除'));
   }, [showToast]);
 
   const dismissIncomingCard = useCallback(() => {
@@ -1303,7 +1304,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : [incomingSharedCard, ...prev.favorites];
       return { ...prev, favorites: nextFavs };
     });
-    showToast(`已将「${incomingSharedCard.nickname}」收进扩列收藏夹`);
+    showToast(
+      translateUi(
+        'profile.incoming_saved',
+        { name: incomingSharedCard.nickname },
+        `已将「${incomingSharedCard.nickname}」收进扩列收藏夹`,
+      ),
+    );
     dismissIncomingCard();
   }, [incomingSharedCard, dismissIncomingCard, showToast]);
 

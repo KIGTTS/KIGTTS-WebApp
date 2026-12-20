@@ -52,11 +52,11 @@ function editorTabCorners(
   return `${left}px ${right}px ${right}px ${left}px`;
 }
 
-const PHRASE_TYPE_OPTIONS: { type: QuickCardType; label: string; icon: string }[] = [
-  { type: 'TEXT', label: '无', icon: 'block' },
-  { type: 'AUDIO', label: '音频', icon: 'audio_file' },
-  { type: 'MEDIA', label: '媒体', icon: 'perm_media' },
-  { type: 'PAGE', label: '网页', icon: 'language' },
+const PHRASE_TYPE_OPTIONS: { type: QuickCardType; labelKey: string; label: string; icon: string }[] = [
+  { type: 'TEXT', labelKey: 'quick.type_none', label: '无', icon: 'block' },
+  { type: 'AUDIO', labelKey: 'media.kind_audio', label: '音频', icon: 'audio_file' },
+  { type: 'MEDIA', labelKey: 'experiments.media', label: '媒体', icon: 'perm_media' },
+  { type: 'PAGE', labelKey: 'media.kind_web', label: '网页', icon: 'language' },
 ];
 
 export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -154,7 +154,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
   const deleteCategory = (name: string) => {
     if (persisted.categories.length <= 1) {
-      showToast('至少保留一个分组');
+      showToast(t('quick.keep_one_group', undefined, '请至少保留一个分组'));
       return;
     }
     const nextCats = persisted.categories.filter((c) => c.name !== name);
@@ -220,7 +220,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
     setGroupMenuOpen(false);
     setPhraseDraft({
       id: `phrase_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      category: activeCat || persisted.categories[0]?.name || '常用',
+      category: activeCat || persisted.categories[0]?.name || t('quick_presets.general.name', undefined, '常用'),
       title: '',
       text: '',
       type: 'TEXT',
@@ -253,7 +253,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
     const normalized: QuickPhrase = {
       ...phraseDraft,
       title: phraseDraft.title.trim(),
-      text: phraseDraft.text.trim() || phraseDraft.title.trim() || '未命名卡片',
+      text: phraseDraft.text.trim() || phraseDraft.title.trim() || t('quick.untitled_card', undefined, '未命名卡片'),
     };
     updatePersisted((prev) => ({
       ...prev,
@@ -263,7 +263,11 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
       selectedCategory: normalized.category,
     }));
     setPhraseDraft(null);
-    showToast(isNewPhrase ? '已添加快捷文本' : '已保存修改');
+    showToast(
+      isNewPhrase
+        ? t('quick.added', undefined, '已添加快捷文本')
+        : t('quick.saved', undefined, '已保存修改'),
+    );
   };
 
   const handleUploadMedia = async (file: File, kind: 'MEDIA' | 'AUDIO') => {
@@ -280,7 +284,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           }
         : null,
     );
-    showToast(`已导入：${file.name}`);
+    showToast(t('quick.file_imported', { name: file.name }, `已导入：${file.name}`));
   };
 
   // Exact 1.0.2 PhraseEditorScreen.kt + PhraseDetailsForm.kt (full PageScaffold, double-layer SettingsGroups!)
@@ -304,13 +308,13 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
         }
       >
         {/* Group 1: 字幕与标题 (PhraseDetailsForm.kt:44) */}
-        <SettingsGroup title="字幕与标题">
-          <SettingItem title={t('quick.content', undefined, '大字幕正文')} position="FIRST">
+        <SettingsGroup title={t('quick.section_text', undefined, '字幕与标题')}>
+          <SettingItem title={t('editor.content', undefined, '文本内容')} position="FIRST">
             <textarea
               autoFocus={isNewPhrase}
               className="m3e-textarea"
               rows={3}
-              placeholder="点击卡片后显示与朗读的文本内容"
+              placeholder={t('quick.content_placeholder', undefined, '点击卡片后显示与朗读的文本内容')}
               value={phraseDraft.text}
               onChange={(e) => setPhraseDraft({ ...phraseDraft, text: e.target.value })}
             />
@@ -319,7 +323,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           <SettingItem title={t('quick.short_title', undefined, '简短标题（可选）')} position="MIDDLE">
             <input
               className="m3e-input"
-              placeholder="留空则直接显示正文"
+              placeholder={t('quick.title_placeholder', undefined, '留空则直接显示正文')}
               value={phraseDraft.title}
               onChange={(e) =>
                 setPhraseDraft({ ...phraseDraft, title: e.target.value.replace(/\n/g, ' ') })
@@ -328,7 +332,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           </SettingItem>
 
           <SettingItem
-            title="分组"
+            title={t('quick.group', undefined, '分组')}
             summary={phraseDraft.category}
             icon="folder"
             position="LAST"
@@ -363,7 +367,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
         {/* Group 2: 卡片外观 (PhraseAppearanceSettings.kt) */}
         {!ink && (
-          <SettingsGroup title="卡片外观">
+          <SettingsGroup title={t('quick.section_appearance', undefined, '卡片外观')}>
             <SettingItem
               title={t('quick.card_color', undefined, '卡片颜色')}
               position={phraseDraft.colorMode === 'CUSTOM' ? 'FIRST' : 'SINGLE'}
@@ -405,7 +409,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
         )}
 
         {/* Group 3: 附加内容 + PhraseTypeTabs.kt */}
-        <SettingsGroup title="附加内容">
+        <SettingsGroup title={t('quick.section_attachment', undefined, '附加内容')}>
           <SettingItem
             title=""
             position={phraseDraft.type === 'TEXT' ? 'SINGLE' : 'FIRST'}
@@ -423,7 +427,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                     onClick={() => setPhraseDraft({ ...phraseDraft, type: opt.type })}
                   >
                     <SymbolIcon name={opt.icon} size={22} />
-                    <span>{opt.label}</span>
+                    <span>{t(opt.labelKey, undefined, opt.label)}</span>
                   </button>
                 );
               })}
@@ -433,13 +437,21 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           {phraseDraft.type === 'AUDIO' && (
             <>
               <SettingItem
-                title="音频文件"
-                summary={phraseDraft.mediaId ? '已选择音频文件' : '选择本地音频 / 语音包音效'}
+                title={t('quick.audio_file', undefined, '音频文件')}
+                summary={
+                  phraseDraft.mediaId
+                    ? t('quick.audio_selected', undefined, '已选择音频文件')
+                    : t('quick.audio_hint', undefined, '选择本地音频 / 语音包音效')
+                }
                 icon="audio_file"
                 position="MIDDLE"
                 trailing={
                   <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 36, padding: '0 14px', fontSize: 13, cursor: 'pointer' }}>
-                    <span>{phraseDraft.mediaId ? '更换' : '选择'}</span>
+                    <span>
+                      {phraseDraft.mediaId
+                        ? t('quick.replace', undefined, '更换')
+                        : t('action.select', undefined, '选择')}
+                    </span>
                     <input
                       type="file"
                       accept="audio/*"
@@ -453,7 +465,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 }
               />
               <ToggleSetting
-                title="打开卡片时自动播放"
+                title={t('quick.autoplay_hint', undefined, '打开卡片时自动播放')}
                 icon="play_circle"
                 position="LAST"
                 checked={phraseDraft.autoPlay}
@@ -464,13 +476,21 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
 
           {phraseDraft.type === 'MEDIA' && (
             <SettingItem
-              title="图片 / GIF / 视频"
-              summary={phraseDraft.mediaId ? '已选择媒体文件' : '点击卡片后在大字幕区全幅显示'}
+              title={t('quick.media_title', undefined, '图片 / GIF / 视频')}
+              summary={
+                phraseDraft.mediaId
+                  ? t('quick.media_selected', undefined, '已选择媒体文件')
+                  : t('quick.media_hint', undefined, '点击卡片后在大字幕区全幅显示')
+              }
               icon="perm_media"
               position="LAST"
               trailing={
                 <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 36, padding: '0 14px', fontSize: 13, cursor: 'pointer' }}>
-                  <span>{phraseDraft.mediaId ? '更换' : '选择'}</span>
+                  <span>
+                    {phraseDraft.mediaId
+                      ? t('quick.replace', undefined, '更换')
+                      : t('action.select', undefined, '选择')}
+                  </span>
                   <input
                     type="file"
                     accept="image/*,video/*"
@@ -486,17 +506,17 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
           )}
 
           {phraseDraft.type === 'PAGE' && (
-            <SettingItem title="网页链接或内嵌 HTML" icon="language" position="LAST">
+            <SettingItem title={t('quick.web_title', undefined, '网页链接或内嵌 HTML')} icon="language" position="LAST">
               <input
                 className="m3e-input"
-                placeholder="HTTPS 网址（可选，留空则渲染下方 HTML）"
+                placeholder={t('quick.web_url_placeholder', undefined, 'HTTPS 网址（可选，留空则渲染下方 HTML）')}
                 value={phraseDraft.webUrl || ''}
                 onChange={(e) => setPhraseDraft({ ...phraseDraft, webUrl: e.target.value })}
               />
               <textarea
                 className="m3e-textarea"
                 rows={4}
-                placeholder="自定义内嵌 HTML 代码（例如动画灯牌、互动表情页）"
+                placeholder={t('quick.web_html_placeholder', undefined, '自定义内嵌 HTML 代码（例如动画灯牌、互动表情页）')}
                 value={phraseDraft.webHtml || ''}
                 onChange={(e) => setPhraseDraft({ ...phraseDraft, webHtml: e.target.value })}
               />
@@ -631,7 +651,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 >
                   <span
                     className="editable-phrase-grip"
-                    title="拖拽排序"
+                    title={t('accessibility.drag_reorder', undefined, '拖动排序')}
                     onPointerDown={(e) => phraseReorder.startHandleDrag(phrase.id, e)}
                     onClick={(e) => e.stopPropagation()}
                   >
@@ -904,7 +924,7 @@ export const QuickTextEditor: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 style={{ color: 'var(--md-sys-color-error)', marginRight: 'auto' }}
                 onClick={() => deleteCategory(catDialog.originalName!)}
               >
-                删除分组
+                {t('quick.delete_group_action', undefined, '删除分组')}
               </button>
             )}
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setCatDialog(null)}>

@@ -6,22 +6,26 @@ import type { WatermarkStyle } from '../types/app';
 import { SegmentedChoice } from './M3Controls';
 import { LogoWordmark, SymbolIcon } from './BrandMark';
 import { CAMERA_REFERENCE_PHOTO_URL } from '../utils/cameraLookThumbnails';
+import { translateUi, useI18n, type I18nContextValue } from '../i18n/i18n';
 
 export interface WatermarkMeta {
   id: Exclude<WatermarkStyle, 'NONE'>;
+  labelKey: string;
+  descKey: string;
   label: string;
   desc: string;
 }
 
 export const WATERMARK_STYLES: WatermarkMeta[] = [
-  { id: 'STANDARD', label: '标准水印', desc: '深色品牌底栏' },
-  { id: 'CLASSIC', label: '经典水印', desc: '白色画廊边框' },
-  { id: 'CHECK_IN', label: '打卡水印', desc: '全画幅时间水印' },
+  { id: 'STANDARD', labelKey: 'camera.watermark.standard', descKey: 'camera.watermark_desc.standard', label: '标准水印', desc: '深色品牌底栏' },
+  { id: 'CLASSIC', labelKey: 'camera.watermark.classic', descKey: 'camera.watermark_desc.classic', label: '经典水印', desc: '白色画廊边框' },
+  { id: 'CHECK_IN', labelKey: 'camera.watermark.check-in', descKey: 'camera.watermark_desc.check_in', label: '打卡水印', desc: '全画幅时间水印' },
 ];
 
-export function watermarkStyleLabel(style: WatermarkStyle): string {
-  if (style === 'NONE') return '关闭';
-  return WATERMARK_STYLES.find((w) => w.id === style)?.label ?? '关闭';
+export function watermarkStyleLabel(style: WatermarkStyle, t: I18nContextValue['t'] = translateUi): string {
+  if (style === 'NONE') return t('option.off', undefined, '关闭');
+  const found = WATERMARK_STYLES.find((w) => w.id === style);
+  return found ? t(found.labelKey, undefined, found.label) : t('option.off', undefined, '关闭');
 }
 
 const WatermarkCardPreview: React.FC<{ styleId: Exclude<WatermarkStyle, 'NONE'> }> = ({ styleId }) => {
@@ -113,6 +117,7 @@ export const WatermarkPickerContent: React.FC<{
   onChange: (next: WatermarkStyle) => void;
   layout?: 'row' | 'grid';
 }> = ({ value, onChange, layout = 'row' }) => {
+  const { t } = useI18n();
   const enabled = value !== 'NONE';
   const lastActiveRef = React.useRef<Exclude<WatermarkStyle, 'NONE'>>(
     value === 'NONE' ? 'STANDARD' : value,
@@ -124,15 +129,15 @@ export const WatermarkPickerContent: React.FC<{
   return (
     <div data-testid="camera-watermark-page" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <SegmentedChoice<'OFF' | 'ON'>
-        ariaLabel="边框水印开关"
+        ariaLabel={t('camera.watermark_toggle', undefined, '边框水印开关')}
         value={enabled ? 'ON' : 'OFF'}
         onChange={(mode) => {
           if (mode === 'OFF') onChange('NONE');
           else onChange(lastActiveRef.current);
         }}
         options={[
-          { value: 'OFF', label: '关闭' },
-          { value: 'ON', label: '开启' },
+          { value: 'OFF', label: t('option.off', undefined, '关闭') },
+          { value: 'ON', label: t('option.on', undefined, '开启') },
         ]}
       />
 
@@ -186,7 +191,7 @@ export const WatermarkPickerContent: React.FC<{
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px' }}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', lineHeight: 1.25 }}>
-                    {wm.label}
+                    {t(wm.labelKey, undefined, wm.label)}
                   </div>
                   <div
                     style={{
@@ -198,7 +203,7 @@ export const WatermarkPickerContent: React.FC<{
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {wm.desc}
+                    {t(wm.descKey, undefined, wm.desc)}
                   </div>
                 </div>
                 {selected && (

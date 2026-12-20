@@ -1,4 +1,5 @@
 import React from 'react';
+import { translateUi } from '../../i18n/i18n';
 
 export const CAMERA_ZOOM_MIN = 1;
 export const CAMERA_ZOOM_MAX = 5;
@@ -280,7 +281,7 @@ export const CameraZoomDial: React.FC<CameraZoomDialProps> = ({
         data-no-drag-scroll="true"
         role="slider"
         tabIndex={visible ? 0 : -1}
-        aria-label="变焦轮盘"
+        aria-label={translateUi('camera.zoom_dial', undefined, '变焦轮盘')}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={Number(value.toFixed(2))}

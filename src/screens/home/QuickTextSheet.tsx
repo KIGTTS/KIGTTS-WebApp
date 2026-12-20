@@ -222,6 +222,7 @@ const QuickPhraseList = React.memo<{
   onTileContextMenu,
   onEditQuickTexts,
 }) => {
+  const { t } = useI18n();
   const listWrapRef = useRef<HTMLDivElement | null>(null);
   const pressedIdxRef = useRef<number | null>(null);
 
@@ -306,14 +307,14 @@ const QuickPhraseList = React.memo<{
             fontSize: 13.5,
           }}
         >
-          <span>此分组暂无快捷文本</span>
+          <span>{t('quick.group_empty', undefined, '此分组暂无快捷文本')}</span>
           <button
             type="button"
             className="m3e-btn m3e-btn-tonal"
             style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
             onClick={onEditQuickTexts}
           >
-            去添加
+            {t('quick.go_add', undefined, '去添加')}
           </button>
         </div>
       ) : (
@@ -1505,7 +1506,7 @@ export const QuickTextSheet: React.FC<{
         if (continuousVoiceInput) {
           haptic(14);
           endVoiceInput(false);
-          showToast('已停止持续语音输入');
+          showToast(t('listening.continuous_voice_stopped', undefined, '已停止持续语音输入'));
         } else if (onStartVoiceInputHold && speechRecognitionSupported) {
           haptic(16);
           onStartVoiceInputHold({
@@ -1516,11 +1517,11 @@ export const QuickTextSheet: React.FC<{
             pointerId,
           });
         } else {
-          showToast('当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）');
+          showToast(t('listening.browser_unsupported', undefined, '当前浏览器不支持实时语音识别（建议使用 Chrome / Edge / Safari）'));
         }
       }, 380);
     },
-    [open, continuousVoiceInput, endVoiceInput, haptic, onStartVoiceInputHold, speechRecognitionSupported, showToast],
+    [open, continuousVoiceInput, endVoiceInput, haptic, onStartVoiceInputHold, speechRecognitionSupported, showToast, t],
   );
 
   const handleTileClick = useCallback(
@@ -1727,7 +1728,7 @@ export const QuickTextSheet: React.FC<{
           }}
         >
           <SymbolIcon name="volume_up" size={20} />
-          <span>直接朗读</span>
+          <span>{t('quick.read_now', undefined, '直接朗读')}</span>
         </button>
         <button
           type="button"
@@ -1738,7 +1739,7 @@ export const QuickTextSheet: React.FC<{
           }}
         >
           <SymbolIcon name="edit" size={20} />
-          <span>管理快捷文本</span>
+          <span>{t('quick.manage', undefined, '管理快捷文本')}</span>
         </button>
         <button
           type="button"
@@ -1752,12 +1753,12 @@ export const QuickTextSheet: React.FC<{
                 { ...p, id: `phrase_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` },
               ],
             }));
-            showToast('已复制卡片');
+            showToast(t('quick.duplicated', undefined, '已复制卡片'));
             setContextPhrase(null);
           }}
         >
           <SymbolIcon name="content_copy" size={20} />
-          <span>复制卡片</span>
+          <span>{t('quick.duplicate', undefined, '复制卡片')}</span>
         </button>
         <button
           type="button"
@@ -1769,12 +1770,12 @@ export const QuickTextSheet: React.FC<{
               ...prev,
               phrases: prev.phrases.filter((p) => p.id !== id),
             }));
-            showToast('已删除卡片');
+            showToast(t('quick.deleted', undefined, '已删除卡片'));
             setContextPhrase(null);
           }}
         >
           <SymbolIcon name="delete_outline" size={20} />
-          <span>删除</span>
+          <span>{t('action.delete', undefined, '删除')}</span>
         </button>
       </PopupMenu>
     );

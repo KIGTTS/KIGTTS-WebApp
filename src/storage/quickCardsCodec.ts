@@ -15,6 +15,7 @@ import type {
   QuickPhrase,
 } from '../types/app';
 import { getMediaRecord, saveMediaBlob } from './db';
+import { translateUi } from '../i18n/i18n';
 
 export interface QuickGroupDto {
   id: string;
@@ -329,26 +330,26 @@ export async function exportQuickCardsZip(
  */
 export function inspectQuickCardsZipBytes(bytes: Uint8Array): InspectedQuickCardsArchive {
   if (!isZipBytes(bytes)) {
-    throw new Error('文件不是有效的 .kigcards / .kigcard ZIP 归档');
+    throw new Error(translateUi('error.quickcards_invalid_zip', undefined, '文件不是有效的 .kigcards / .kigcard ZIP 归档'));
   }
   const files = unzipSync(bytes);
   for (const name of Object.keys(files)) {
     const clean = name.replace(/\/$/, '');
     if (clean && !isSafeArchivePath(clean)) {
-      throw new Error(`归档内包含不安全路径: ${name}`);
+      throw new Error(translateUi('error.quickcards_unsafe_path', { path: name }, `归档内包含不安全路径: ${name}`));
     }
   }
   const cardsBytes = files['cards.json'];
   if (!cardsBytes) {
-    throw new Error('归档中缺少 cards.json');
+    throw new Error(translateUi('error.quickcards_no_json', undefined, '归档中缺少 cards.json'));
   }
   const jsonText = new TextDecoder('utf-8').decode(cardsBytes).replace(/^\uFEFF/, '');
   const bundle = JSON.parse(jsonText) as QuickCardsBundleDto;
   if (bundle.schema !== 1 || !Array.isArray(bundle.groups) || !Array.isArray(bundle.entries)) {
-    throw new Error('不支持的快捷文本归档版本或格式');
+    throw new Error(translateUi('error.quickcards_unsupported', undefined, '不支持的快捷文本归档版本或格式'));
   }
   if (bundle.groups.length === 0) {
-    throw new Error('归档中没有任何分组');
+    throw new Error(translateUi('error.quickcards_no_groups', undefined, '归档中没有任何分组'));
   }
   const groupCounts: Record<string, number> = {};
   for (const g of bundle.groups) groupCounts[g.id] = 0;
@@ -377,7 +378,7 @@ export async function materializeQuickCardsImport(
   const { bundle, files } = inspected;
   const chosenGroups = bundle.groups.filter((g) => selectedGroupIds.has(g.id));
   if (chosenGroups.length === 0) {
-    throw new Error('请至少选择一个分组');
+    throw new Error(translateUi('error.quickcards_pick_one', undefined, '请至少选择一个分组'));
   }
 
   const chosenEntries = bundle.entries.filter((e) => selectedGroupIds.has(e.groupId));
@@ -443,11 +444,12 @@ export async function materializeQuickCardsImport(
   const resolvedGroupName = new Map<string, string>();
   const addedCategories: CategoryItem[] = [];
 
+  const defaultGroupName = translateUi('quick.imported_group_default', undefined, '导入分组');
   for (const g of chosenGroups) {
-    let name = g.name.trim() || '导入分组';
+    let name = g.name.trim() || defaultGroupName;
     let idx = 2;
     while (existingNames.has(name)) {
-      name = `${g.name.trim() || '导入分组'} (${idx++})`;
+      name = `${g.name.trim() || defaultGroupName} (${idx++})`;
     }
     existingNames.add(name);
     resolvedGroupName.set(g.id, name);

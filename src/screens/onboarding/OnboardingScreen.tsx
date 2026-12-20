@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, saveMediaBlob } from '../../state/AppContext';
-import { buildLocalizedPresets, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
+import { buildLocalizedPresets, getUiLanguageLabel, materializePresetSelection, UI_LANGUAGES, useI18n } from '../../i18n/i18n';
 import type { ContrastLevel, CornerLevel, ThemeMode, UiLanguageCode } from '../../types/app';
 import { DEFAULT_PRESET_IDS } from '../../data/presets';
 import { extractSeedFromBlob } from '../../theme/colorEngine';
@@ -79,7 +79,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
       const text = await res.text();
       setLegalDoc({ title, content: text });
     } catch {
-      setLegalDoc({ title, content: '无法读取本地协议文档。' });
+      setLegalDoc({ title, content: t('about.legal_read_failed', undefined, '无法读取本地协议文档。') });
     }
   };
 
@@ -219,7 +219,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             <button
               type="button"
               className="plain-icon-btn"
-              aria-label="上一步"
+              aria-label={t('onboarding.prev_step', undefined, '上一步')}
               tabIndex={step > 0 ? 0 : -1}
               onClick={() => setStep((s) => Math.max(0, s - 1))}
             >
@@ -237,7 +237,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
               tabIndex={step === 0 ? 0 : -1}
               onClick={finishOnboarding}
             >
-              直接进入
+              {t('onboarding.skip', undefined, '直接进入')}
             </button>
           </div>
         </div>
@@ -282,7 +282,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     >
                       <SymbolIcon name="language" size={18} />
                       <select
-                        aria-label="界面语言"
+                        aria-label={t('settings.category.language', undefined, '界面语言')}
                         value={persisted.language}
                         onChange={(e) => setLanguage(e.target.value as UiLanguageCode)}
                         style={{
@@ -297,7 +297,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                       >
                         {UI_LANGUAGES.map((l) => (
                           <option key={l.code} value={l.code} style={{ color: '#111' }}>
-                            {l.label}
+                            {getUiLanguageLabel(l.code, t)}
                           </option>
                         ))}
                       </select>
@@ -353,9 +353,9 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                       value={theme.mode}
                       onChange={(m) => setTheme((prev) => ({ ...prev, mode: m }))}
                       options={[
-                        { value: 'SYSTEM', label: '跟随系统' },
-                        { value: 'LIGHT', label: '亮色' },
-                        { value: 'DARK', label: '深色' },
+                        { value: 'SYSTEM', label: t('appearance.mode.system', undefined, '跟随系统') },
+                        { value: 'LIGHT', label: t('appearance.mode.light', undefined, '亮色') },
+                        { value: 'DARK', label: t('appearance.mode.dark', undefined, '深色') },
                       ]}
                     />
                   </SettingItem>
@@ -381,13 +381,17 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                         }
                       />
                       <SettingItem
-                        title="背景图片"
-                        summary={theme.backgroundId ? '已设置自定义背景' : '未设置'}
+                        title={t('appearance.background_image', undefined, '背景图片')}
+                        summary={
+                          theme.backgroundId
+                            ? t('onboarding.bg_custom', undefined, '已设置自定义背景')
+                            : t('appearance.not_selected', undefined, '未设置')
+                        }
                         icon="image"
                         position="LAST"
                         trailing={
                           <label className="m3e-btn m3e-btn-tonal" style={{ minHeight: 34, padding: '0 12px', fontSize: 13, cursor: 'pointer' }}>
-                            <span>选择</span>
+                            <span>{t('action.select', undefined, '选择')}</span>
                             <input
                               type="file"
                               accept="image/*"
@@ -403,7 +407,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                                   backgroundSeed: seed,
                                   colorSource: seed ? 'BACKGROUND' : prev.colorSource,
                                 }));
-                                showToast('已设置背景并自动提取配色');
+                                showToast(t('onboarding.bg_extracted', undefined, '已设置背景并自动提取配色'));
                               }}
                             />
                           </label>
@@ -423,26 +427,26 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     onChange={(v) => setTheme((prev) => ({ ...prev, inkScreen: v }))}
                   />
                   {!theme.inkScreen && (
-                    <SettingItem title="对比度" icon="tonality" position="MIDDLE">
+                    <SettingItem title={t('appearance.contrast', undefined, '对比度')} icon="tonality" position="MIDDLE">
                       <SegmentedChoice<ContrastLevel>
                         value={theme.contrast}
                         onChange={(c) => setTheme((prev) => ({ ...prev, contrast: c }))}
                         options={[
-                          { value: 'DEFAULT', label: '默认' },
-                          { value: 'MEDIUM', label: '中' },
-                          { value: 'HIGH', label: '高' },
+                          { value: 'DEFAULT', label: t('appearance.contrast_choice.default', undefined, '默认') },
+                          { value: 'MEDIUM', label: t('appearance.contrast_choice.medium', undefined, '中') },
+                          { value: 'HIGH', label: t('appearance.contrast_choice.high', undefined, '高') },
                         ]}
                       />
                     </SettingItem>
                   )}
-                  <SettingItem title="圆角大小" icon="rounded_corner" position="LAST">
+                  <SettingItem title={t('appearance.corners', undefined, '圆角大小')} icon="rounded_corner" position="LAST">
                     <SegmentedChoice<CornerLevel>
                       value={theme.cornerLevel}
                       onChange={(r) => setTheme((prev) => ({ ...prev, cornerLevel: r }))}
                       options={[
-                        { value: 'SMALL', label: '小' },
-                        { value: 'MEDIUM', label: '中' },
-                        { value: 'LARGE', label: '大' },
+                        { value: 'SMALL', label: t('appearance.corner_choice.small', undefined, '小') },
+                        { value: 'MEDIUM', label: t('appearance.corner_choice.medium', undefined, '中') },
+                        { value: 'LARGE', label: t('appearance.corner_choice.large', undefined, '大') },
                       ]}
                     />
                   </SettingItem>
@@ -465,7 +469,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
                     {t('onboarding.presets.title', undefined, '挑选常用的快捷短语')}
                   </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    已内置 9 组 51 张预设卡片，按需勾选，之后随时可以编辑增删。
+                    {t('onboarding.presets_count_hint', undefined, '已内置 9 组 51 张预设卡片，按需勾选，之后随时可以编辑增删。')}
                   </p>
                 </div>
 
@@ -536,41 +540,59 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
             >
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <div>
-                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 'var(--kigtts-weight-medium)' }}>准备就绪</h2>
+                  <h2 style={{ margin: 0, fontSize: 28, fontWeight: 'var(--kigtts-weight-medium)' }}>
+                    {t('onboarding.ready_title', undefined, '准备就绪')}
+                  </h2>
                   <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                    纯网页版所有快捷文本、画板、相册和名片均仅保存在本地浏览器，不会上传到任何服务器。
+                    {t(
+                      'onboarding.ready_body',
+                      undefined,
+                      '纯网页版所有快捷文本、画板、相册和名片均仅保存在本地浏览器，不会上传到任何服务器。',
+                    )}
                   </p>
                 </div>
 
-                <SettingsGroup title="网页端功能说明">
+                <SettingsGroup title={t('onboarding.web_notes_group', undefined, '网页端功能说明')}>
                   <SettingItem
-                    title="语音朗读与聆听字幕"
-                    summary="调用浏览器内置语音合成与实时语音识别，使用时按需申请麦克风权限"
+                    title={t('onboarding.web_speech_title', undefined, '语音朗读与聆听字幕')}
+                    summary={t(
+                      'onboarding.web_speech_summary',
+                      undefined,
+                      '调用浏览器内置语音合成与实时语音识别，使用时按需申请麦克风权限',
+                    )}
                     icon="hearing"
                     position="FIRST"
                   />
                   <SettingItem
-                    title="滤镜相机"
-                    summary="调用浏览器摄像头拍照与录像；无摄像头时也可导入本地照片"
+                    title={t('onboarding.web_camera_title', undefined, '滤镜相机')}
+                    summary={t(
+                      'onboarding.web_camera_summary',
+                      undefined,
+                      '调用浏览器摄像头拍照与录像；无摄像头时也可导入本地照片',
+                    )}
                     icon="photo_camera"
                     position="MIDDLE"
                   />
                   <SettingItem
-                    title="仅设备级特性已精简"
-                    summary="系统全局悬浮球、锁屏常驻通知、桌面小工具、蓝牙字幕与本地 APK 插件运行时在纯网页中不适用"
+                    title={t('onboarding.web_trimmed_title', undefined, '仅设备级特性已精简')}
+                    summary={t(
+                      'onboarding.web_trimmed_summary',
+                      undefined,
+                      '系统全局悬浮球、锁屏常驻通知、桌面小工具、蓝牙字幕与本地 APK 插件运行时在纯网页中不适用',
+                    )}
                     icon="info"
                     position="LAST"
                   />
                 </SettingsGroup>
 
                 {!pwa.isStandalone && (
-                  <SettingsGroup title="添加到桌面">
+                  <SettingsGroup title={t('install.title', undefined, '添加到桌面')}>
                     <SettingItem
-                      title="添加到主屏幕 / 桌面（推荐）"
+                      title={t('onboarding.install_title', undefined, '添加到主屏幕 / 桌面（推荐）')}
                       summary={
                         pwa.canNativePrompt
-                          ? '一键安装为独立应用，无网也能全屏打开'
-                          : '按引导添加到主屏幕，支持全屏与离线使用'
+                          ? t('onboarding.install_summary_native', undefined, '一键安装为独立应用，无网也能全屏打开')
+                          : t('onboarding.install_summary_guide', undefined, '按引导添加到主屏幕，支持全屏与离线使用')
                       }
                       icon="add_to_home_screen"
                       position="SINGLE"
@@ -651,7 +673,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
 
       <ColorPickerModal
         open={colorPickerOpen}
-        title="选择主题色"
+        title={t('appearance.choose_color', undefined, '选择主题色')}
         value={theme.seed}
         onConfirm={(hex) => {
           setTheme((prev) => ({ ...prev, seed: hex, colorSource: 'CUSTOM' }));
@@ -667,7 +689,7 @@ export const OnboardingScreen: React.FC<{ interactive?: boolean }> = ({ interact
         maxWidth={560}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setLegalDoc(null)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >

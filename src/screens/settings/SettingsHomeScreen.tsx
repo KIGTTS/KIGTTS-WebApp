@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../../state/AppContext';
-import { useI18n } from '../../i18n/i18n';
+import { getDisplayFontName, useI18n } from '../../i18n/i18n';
 import type { Destination } from '../../types/app';
 import { ModalDialog, PageScaffold, SettingItem, SettingsGroup } from '../../components/M3Controls';
 import { SymbolIcon } from '../../components/BrandMark';
@@ -30,6 +30,8 @@ export const SettingsHomeScreen: React.FC = () => {
 
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
 
+  const displayFontName = getDisplayFontName(persisted.theme, t);
+
   const sections: { id: string; title: string; subtitle?: string; items: SettingsNavItem[] }[] = useMemo(
     () => [
       {
@@ -39,18 +41,24 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'favorites',
             title: t('nav.favorites', undefined, '扩列收藏夹'),
-            summary: persisted.favorites.length > 0 ? `${persisted.favorites.length} 张名片` : '暂无收藏',
+            summary:
+              persisted.favorites.length > 0
+                ? t('settings.favorites_count', { count: persisted.favorites.length }, `${persisted.favorites.length} 张名片`)
+                : t('settings.favorites_empty', undefined, '暂无收藏'),
             icon: 'bookmarks',
             dest: { name: 'favorites' },
-            keywords: '名片 收藏 扩列 好友 contacts favorites',
+            keywords: '名片 收藏 扩列 好友 contacts favorites profile card',
           },
           {
             id: 'album',
             title: t('nav.album', undefined, '相册'),
-            summary: persisted.albumPhotos.length > 0 ? `${persisted.albumPhotos.length} 项` : '暂无照片',
+            summary:
+              persisted.albumPhotos.length > 0
+                ? t('album.item_count', { count: persisted.albumPhotos.length }, `${persisted.albumPhotos.length} 项`)
+                : t('settings.album_empty', undefined, '暂无照片'),
             icon: 'photo_library',
             dest: { name: 'album' },
-            keywords: '相册 滤镜 照片 水印 album',
+            keywords: '相册 滤镜 照片 水印 album photo',
           },
         ],
       },
@@ -62,15 +70,15 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'appearance',
             title: t('settings.category.appearance', undefined, '外观'),
-            summary: '主题配色、墨水屏、背景图、圆角、字体与语言',
+            summary: t('settings.appearance_summary', undefined, '主题配色、墨水屏、背景图、圆角、字体与语言'),
             icon: 'palette',
             dest: { name: 'settings-appearance' },
-            keywords: '主题 颜色 暗黑 深色 墨水屏 圆角 背景 动效 字体 语言 theme ink color',
+            keywords: '主题 颜色 暗黑 深色 墨水屏 圆角 背景 动效 字体 语言 theme ink color language',
           },
           {
             id: 'feedback',
             title: t('settings.category.feedback', undefined, '操作反馈'),
-            summary: '触感振动、翻页键、边缘滑动返回与快捷栏行为',
+            summary: t('settings.feedback_summary', undefined, '触感振动、翻页键、边缘滑动返回与快捷栏行为'),
             icon: 'vibration',
             dest: { name: 'settings-feedback' },
             keywords: '震动 触感 反馈 翻页 翻页键 快捷文本翻页键 上一页 下一页 分组 边缘 滑动 返回 手势 haptics paging page keys swipe back edge gesture',
@@ -78,10 +86,10 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'quick-actions',
             title: t('settings.category.quick_actions', undefined, '快捷操作'),
-            summary: '字幕手势触发与网页快捷键',
+            summary: t('settings.quick_actions_summary', undefined, '字幕手势触发与网页快捷键'),
             icon: 'bolt',
             dest: { name: 'settings-quick-actions' },
-            keywords: '手势 快捷键 触发 gesture',
+            keywords: '手势 快捷键 触发 gesture shortcut',
           },
         ],
       },
@@ -91,19 +99,19 @@ export const SettingsHomeScreen: React.FC = () => {
         items: [
           {
             id: 'speech',
-            title: '语音朗读',
-            summary: `语速 ${persisted.speech.rate.toFixed(1)}×`,
+            title: t('settings.speech', undefined, '语音朗读'),
+            summary: t('settings.speech_summary', { rate: persisted.speech.rate.toFixed(1) }, `语速 ${persisted.speech.rate.toFixed(1)}×`),
             icon: 'record_voice_over',
             dest: { name: 'settings-speech' },
-            keywords: '朗读 语音 语速 音调 音色 tts voice',
+            keywords: '朗读 语音 语速 音调 音色 tts voice speech',
           },
           {
             id: 'recognition',
-            title: '语音识别',
+            title: t('listening.notification_channel', undefined, '语音识别'),
             summary: persisted.recognition.lang,
             icon: 'hearing',
             dest: { name: 'settings-recognition' },
-            keywords: '聆听 字幕 麦克风 语音识别 asr listen',
+            keywords: '聆听 字幕 麦克风 语音识别 asr listen recognition',
           },
         ],
       },
@@ -114,7 +122,11 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'fonts',
             title: t('nav.fonts', undefined, '字体设置'),
-            summary: `${persisted.theme.fontName} · 字重 ${persisted.theme.fontWeight}`,
+            summary: t(
+              'appearance.font_summary',
+              { name: displayFontName, weight: persisted.theme.fontWeight },
+              `${displayFontName} · 字重 ${persisted.theme.fontWeight}`,
+            ),
             icon: 'font_download',
             dest: { name: 'settings-fonts' },
             keywords: '字体 字重 粗体 导入 ttf otf font',
@@ -122,15 +134,15 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'camera',
             title: t('settings.category.camera', undefined, '相机设置'),
-            summary: '快门音、参考线、默认滤镜与水印',
+            summary: t('settings.camera_summary', undefined, '快门音、参考线、默认滤镜与水印'),
             icon: 'photo_camera',
             dest: { name: 'settings-camera' },
-            keywords: '相机 快门 水印 镜像 滤镜 camera',
+            keywords: '相机 快门 水印 镜像 滤镜 camera filter watermark',
           },
           {
             id: 'backup',
             title: t('settings.category.backup_restore', undefined, '备份与还原'),
-            summary: '备份、还原与预设分组',
+            summary: t('settings.backup_summary', undefined, '备份、还原与预设分组'),
             icon: 'settings_backup_restore',
             dest: { name: 'settings-backup' },
             keywords: '备份 还原 导出 导入 预设 backup restore',
@@ -138,7 +150,7 @@ export const SettingsHomeScreen: React.FC = () => {
           {
             id: 'clear-web',
             title: t('web.clear_data', undefined, '清除网页数据'),
-            summary: '清除缓存并保留快捷文本',
+            summary: t('settings.clear_cache_summary', undefined, '清除缓存并保留快捷文本'),
             icon: 'delete_sweep',
             action: () => setClearConfirm(true),
             keywords: '清除 缓存 数据 clear cache',
@@ -151,12 +163,12 @@ export const SettingsHomeScreen: React.FC = () => {
         items: [
           {
             id: 'install-pwa',
-            title: '添加到桌面',
+            title: t('install.title', undefined, '添加到桌面'),
             summary: pwa.isStandalone
-              ? '已作为独立桌面应用运行'
+              ? t('settings.install_summary_standalone', undefined, '已作为独立桌面应用运行')
               : pwa.canNativePrompt
-                ? '一键添加到桌面，离线全屏使用'
-                : '查看添加到主屏幕 / 桌面步骤',
+                ? t('settings.install_summary_native', undefined, '一键添加到桌面，离线全屏使用')
+                : t('settings.install_summary_guide', undefined, '查看添加到主屏幕 / 桌面步骤'),
             icon: 'add_to_home_screen',
             action: () => {
               if (!pwa.isStandalone && pwa.canNativePrompt) {
@@ -182,11 +194,11 @@ export const SettingsHomeScreen: React.FC = () => {
     ],
     [
       t,
+      displayFontName,
       persisted.favorites.length,
       persisted.albumPhotos.length,
       persisted.speech.rate,
       persisted.recognition.lang,
-      persisted.theme.fontName,
       persisted.theme.fontWeight,
       pwa.isStandalone,
       pwa.canNativePrompt,
@@ -294,14 +306,14 @@ export const SettingsHomeScreen: React.FC = () => {
         onClose={() => setSearchOpen(false)}
         actions={
           <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setSearchOpen(false)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >
         <input
           autoFocus
           className="m3e-input"
-          placeholder="输入关键词，例如：墨水屏、字体、语速、备份…"
+          placeholder={t('settings.search_placeholder', undefined, '输入关键词，例如：墨水屏、字体、语速、备份…')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -331,12 +343,12 @@ export const SettingsHomeScreen: React.FC = () => {
       {/* Clear Web Data Confirm */}
       <ModalDialog
         open={clearConfirm}
-        title={t('web.clear_data', undefined, '清除网页数据？')}
+        title={t('web.data_confirm', undefined, '清除网页数据？')}
         onClose={() => setClearConfirm(false)}
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setClearConfirm(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -346,12 +358,18 @@ export const SettingsHomeScreen: React.FC = () => {
                 await clearWebData();
               }}
             >
-              确认清除
+              {t('settings.clear_cache_confirm', undefined, '确认清除')}
             </button>
           </>
         }
       >
-        <span>将清除本地媒体缓存、背景图和临时数据，同时保留你现有的快捷文本与分组。</span>
+        <span>
+          {t(
+            'settings.clear_cache_body',
+            undefined,
+            '将清除本地媒体缓存、背景图和临时数据，同时保留你现有的快捷文本与分组。',
+          )}
+        </span>
       </ModalDialog>
       <InstallAppGuideDialog open={installGuideOpen} onClose={() => setInstallGuideOpen(false)} />
     </PageScaffold>

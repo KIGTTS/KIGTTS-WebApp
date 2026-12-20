@@ -5,6 +5,7 @@
 // - Exact CPU trilinear sampler for reference look thumbnails and non-WebGL fallback.
 
 import type { PhotoFilterId } from '../types/app';
+import { translateUi } from '../i18n/i18n';
 
 export interface CubeLut {
   title: string;
@@ -143,11 +144,11 @@ export function getPresetCubeLut(filter: PhotoFilterId): CubeLut | null {
 const MAX_CUBE_BYTES = 16 * 1024 * 1024;
 
 /** Exact port of `CubeLut.read` for standard 3D `.cube` files. */
-export function parseCubeLut(rawText: string, fallbackTitle = '自定义 LUT'): CubeLut {
+export function parseCubeLut(rawText: string, fallbackTitle?: string): CubeLut {
   if (rawText.length > MAX_CUBE_BYTES) {
-    throw new Error('LUT 文件过大');
+    throw new Error(translateUi('camera.lut_too_large', undefined, 'LUT 文件过大'));
   }
-  let title = fallbackTitle;
+  let title = fallbackTitle ?? translateUi('camera.filter.custom', undefined, '自定义 LUT');
   let size = 0;
   let count = 0;
   let domainMin: [number, number, number] = [0, 0, 0];
@@ -168,39 +169,43 @@ export function parseCubeLut(rawText: string, fallbackTitle = '自定义 LUT'): 
       const rest = line.slice(5).trim().replace(/^"+|"+$/g, '').slice(0, 80);
       if (rest) title = rest;
     } else if (head === 'LUT_3D_SIZE') {
-      if (size !== 0 || fields.length !== 2) throw new Error('LUT_3D_SIZE 格式无效');
+      if (size !== 0 || fields.length !== 2) {
+        throw new Error(translateUi('error.lut_invalid_size', undefined, 'LUT_3D_SIZE 格式无效'));
+      }
       const parsed = Number.parseInt(fields[1], 10);
       if (!Number.isInteger(parsed) || parsed < 2 || parsed > 65) {
-        throw new Error('支持 2–65 阶 3D LUT');
+        throw new Error(translateUi('error.lut_size_range', undefined, '支持 2–65 阶 3D LUT'));
       }
       size = parsed;
       samples = new Float32Array(size * size * size * 3);
     } else if (head === 'DOMAIN_MIN' || head === 'DOMAIN_MAX') {
-      if (fields.length !== 4) throw new Error('LUT 范围需要三个数值');
+      if (fields.length !== 4) {
+        throw new Error(translateUi('error.lut_domain_count', undefined, 'LUT 范围需要三个数值'));
+      }
       const vec: [number, number, number] = [
         Number.parseFloat(fields[1]),
         Number.parseFloat(fields[2]),
         Number.parseFloat(fields[3]),
       ];
       if (!vec.every((v) => Number.isFinite(v) && v >= -64 && v <= 64)) {
-        throw new Error('LUT 范围数值无效');
+        throw new Error(translateUi('error.lut_domain_invalid', undefined, 'LUT 范围数值无效'));
       }
       if (head === 'DOMAIN_MIN') domainMin = vec;
       else domainMax = vec;
     } else if (head === 'LUT_1D_SIZE') {
-      throw new Error('请选择独立的 3D .cube LUT，暂不支持混合 1D LUT');
+      throw new Error(translateUi('error.lut_no_1d', undefined, '请选择独立的 3D .cube LUT，暂不支持混合 1D LUT'));
     } else if (/^[A-Z0-9_]+$/.test(head)) {
       // Skip benign optional metadata keywords (e.g. LUT_3D_INPUT_RANGE)
       continue;
     } else {
-      if (!samples) throw new Error('缺少 LUT_3D_SIZE');
+      if (!samples) throw new Error(translateUi('error.lut_missing_size', undefined, '缺少 LUT_3D_SIZE'));
       if (fields.length !== 3 || count + 3 > samples.length) {
-        throw new Error('LUT 数据行数不正确');
+        throw new Error(translateUi('error.lut_row_count', undefined, 'LUT 数据行数不正确'));
       }
       for (let c = 0; c < 3; c++) {
         const v = Number.parseFloat(fields[c]);
         if (!Number.isFinite(v) || v < -64 || v > 64) {
-          throw new Error('LUT 数据无效');
+          throw new Error(translateUi('error.lut_data_invalid', undefined, 'LUT 数据无效'));
         }
         samples[count++] = clamp01(v);
       }
@@ -208,11 +213,11 @@ export function parseCubeLut(rawText: string, fallbackTitle = '自定义 LUT'): 
   }
 
   if (!samples || count !== samples.length) {
-    throw new Error('LUT 数据不完整');
+    throw new Error(translateUi('error.lut_data_incomplete', undefined, 'LUT 数据不完整'));
   }
   for (let c = 0; c < 3; c++) {
     if (!(domainMax[c] > domainMin[c])) {
-      throw new Error('LUT 范围无效');
+      throw new Error(translateUi('error.lut_range_invalid', undefined, 'LUT 范围无效'));
     }
   }
 

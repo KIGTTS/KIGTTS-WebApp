@@ -252,5 +252,12 @@
   "quick.page_up": "上一页",
   "quick.page_down": "下一页",
   "quick.prev_group": "上一组",
-  "quick.next_group": "下一组"
+  "quick.next_group": "下一组",
+  "link.browser_failed": "浏览器没能打开",
+  "link.open_failed": "这个链接打不开",
+  "link.add_prompt": "加到快捷文本里？",
+  "link.external_prompt": "即将打开第三方网站",
+  "link.quick_prompt": "打开快捷文本？",
+  "link.add_open": "添加并打开",
+  "link.continue": "继续打开"
 }

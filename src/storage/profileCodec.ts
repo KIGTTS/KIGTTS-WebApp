@@ -19,6 +19,7 @@ import type {
 } from '../types/app';
 import { getMediaBlob, getMediaObjectUrl, saveMediaBlob } from './db';
 import { AVATAR_FRAMES } from '../data/presets';
+import { translateUi } from '../i18n/i18n';
 
 // ---------------------------------------------------------------------------
 // 1. IEEE CRC-32 (exact match to java.util.zip.CRC32)
@@ -262,9 +263,9 @@ export interface GrayCodeGrid {
 
 export function encodeProfileGrayCode(json: string): GrayCodeGrid {
   const plain = new TextEncoder().encode(json);
-  if (plain.length > GRAY_PLAIN_LIMIT) throw new Error('名片资料过多，无法生成还原码');
+  if (plain.length > GRAY_PLAIN_LIMIT) throw new Error(translateUi('error.profile_too_large', undefined, '名片资料过多，无法生成还原码'));
   const data = zlibSync(plain);
-  if (data.length < 1 || data.length > GRAY_DATA_LIMIT) throw new Error('名片资料过多，无法生成还原码');
+  if (data.length < 1 || data.length > GRAY_DATA_LIMIT) throw new Error(translateUi('error.profile_too_large', undefined, '名片资料过多，无法生成还原码'));
 
   const checksum = crc32(data);
   const header = new Uint8Array(GRAY_ROW_BYTES);
@@ -477,7 +478,7 @@ function isPngSignature(bytes: Uint8Array): boolean {
 }
 
 export function embedPngKiGT(pngBytes: Uint8Array, payload: Uint8Array): Uint8Array {
-  if (!isPngSignature(pngBytes)) throw new Error('无效的 PNG 数据');
+  if (!isPngSignature(pngBytes)) throw new Error(translateUi('error.png_invalid', undefined, '无效的 PNG 数据'));
   const view = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength);
   let pos = 8;
   let iendOffset = -1;
@@ -490,7 +491,7 @@ export function embedPngKiGT(pngBytes: Uint8Array, payload: Uint8Array): Uint8Ar
     }
     pos += 12 + len;
   }
-  if (iendOffset < 0) throw new Error('PNG 缺少 IEND 块');
+  if (iendOffset < 0) throw new Error(translateUi('error.png_no_iend', undefined, 'PNG 缺少 IEND 块'));
 
   const chunk = new Uint8Array(12 + payload.length);
   const cView = new DataView(chunk.buffer);
@@ -570,13 +571,13 @@ async function blobToJpegBytes(blob: Blob, maxDim = 1280, quality = 0.88): Promi
   ctx.drawImage(bmp, 0, 0, w, h);
   bmp.close();
   const jpegBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', quality));
-  if (!jpegBlob) throw new Error('JPEG 编码失败');
+  if (!jpegBlob) throw new Error(translateUi('error.jpeg_encode', undefined, 'JPEG 编码失败'));
   return new Uint8Array(await jpegBlob.arrayBuffer());
 }
 
 function toNativePublicProfileJson(profile: PersonalProfile, avatarBase64?: string) {
   return {
-    nickname: profile.nickname || '我的名片',
+    nickname: profile.nickname || translateUi('profile.my_card', undefined, '我的名片'),
     bio: profile.bio || '',
     avatar: avatarBase64 || '',
     avatarFrame: profile.avatarFrame || 'circle',
@@ -631,7 +632,9 @@ function buildStandaloneProfileHtml(profile: PersonalProfile): string {
       return `<div class="tile"><strong>${escapeHtml(t.title || t.kind)}</strong><p>${escapeHtml(t.text || t.contact || '')}</p></div>`;
     })
     .join('');
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(profile.nickname || 'KIGTTS 名片')}</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;background:#f6fafa;color:#2a3435}.hero{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:16/9;background:#245e63;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:20px;box-sizing:border-box}.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}.hero>*:not(img){position:relative;z-index:1;margin:2px 0}.tags{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.tag{padding:6px 12px;border-radius:999px;background:#cce8e9;color:#3d5657;font-size:13px}.tile,.row{background:#e1eaea;border-radius:20px;padding:14px 16px;margin:10px 0}.row{display:flex;justify-content:space-between;gap:12px}</style></head><body><div class="hero"><img src="${MHTML_ORIGIN}cover.jpg" alt=""/><h1>${escapeHtml(profile.nickname || '我的名片')}</h1><p>${escapeHtml(profile.bio || '')}</p></div><div class="tags">${tagsHtml}</div>${contactsHtml}${tilesHtml}</body></html>`;
+  const fallbackTitle = translateUi('profile.my_card', undefined, '我的名片');
+  const htmlLang = document.documentElement.lang || 'zh-CN';
+  return `<!doctype html><html lang="${escapeHtml(htmlLang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(profile.nickname || fallbackTitle)}</title><style>body{font-family:system-ui,sans-serif;max-width:560px;margin:24px auto;padding:0 16px;background:#f6fafa;color:#2a3435}.hero{position:relative;border-radius:24px;overflow:hidden;aspect-ratio:16/9;background:#245e63;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;padding:20px;box-sizing:border-box}.hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}.hero>*:not(img){position:relative;z-index:1;margin:2px 0}.tags{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.tag{padding:6px 12px;border-radius:999px;background:#cce8e9;color:#3d5657;font-size:13px}.tile,.row{background:#e1eaea;border-radius:20px;padding:14px 16px;margin:10px 0}.row{display:flex;justify-content:space-between;gap:12px}</style></head><body><div class="hero"><img src="${MHTML_ORIGIN}cover.jpg" alt=""/><h1>${escapeHtml(profile.nickname || fallbackTitle)}</h1><p>${escapeHtml(profile.bio || '')}</p></div><div class="tags">${tagsHtml}</div>${contactsHtml}${tilesHtml}</body></html>`;
 }
 
 async function renderCoverJpegBytes(profile: PersonalProfile): Promise<Uint8Array> {
@@ -665,7 +668,7 @@ async function renderCoverJpegBytes(profile: PersonalProfile): Promise<Uint8Arra
     }
   }
   const jpegBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
-  if (!jpegBlob) throw new Error('无法生成名片封面');
+  if (!jpegBlob) throw new Error(translateUi('error.cover_generate', undefined, '无法生成名片封面'));
   return new Uint8Array(await jpegBlob.arrayBuffer());
 }
 
@@ -872,10 +875,10 @@ async function normalizeSnapshotToProfile(
 export async function parseProfileMhtmlBytes(bytes: Uint8Array): Promise<PersonalProfile> {
   const text = new TextDecoder('utf-8').decode(bytes);
   if (!text.includes(MHTML_MARKER)) {
-    throw new Error('只能导入 KIGTTS 导出的 MHTML 名片');
+    throw new Error(translateUi('error.mhtml_not_kigtts', undefined, '只能导入 KIGTTS 导出的 MHTML 名片'));
   }
   const bMatch = text.match(/boundary="([^"]+)"/);
-  if (!bMatch) throw new Error('名片归档缺少边界标记');
+  if (!bMatch) throw new Error(translateUi('error.mhtml_no_boundary', undefined, '名片归档缺少边界标记'));
   const boundary = bMatch[1];
   const rawParts = text.split(`--${boundary}`);
 
@@ -910,7 +913,7 @@ export async function parseProfileMhtmlBytes(bytes: Uint8Array): Promise<Persona
   }
 
   if (!metadata?.profile) {
-    throw new Error('名片归档中未找到有效的 profile.json 数据');
+    throw new Error(translateUi('error.mhtml_no_profile', undefined, '名片归档中未找到有效的 profile.json 数据'));
   }
 
   const tileBlobs: Record<string, Blob> = {};
@@ -1103,7 +1106,7 @@ export async function exportProfileLongPngBytes(
 
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 40px sans-serif';
-  ctx.fillText(profile.nickname || '我的名片', avX + avSize + 22, avY + 46);
+  ctx.fillText(profile.nickname || translateUi('profile.my_card', undefined, '我的名片'), avX + avSize + 22, avY + 46);
   if (profile.bio) {
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.font = '24px sans-serif';
@@ -1214,7 +1217,7 @@ export async function exportProfileLongPngBytes(
   drawProfileGrayCode(ctx, grayGrid, totalH, priCol);
 
   const pngBlob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'));
-  if (!pngBlob) throw new Error('PNG 导出失败');
+  if (!pngBlob) throw new Error(translateUi('error.png_export', undefined, 'PNG 导出失败'));
   const rawPng = new Uint8Array(await pngBlob.arrayBuffer());
   if (!embedSource) return rawPng;
 
@@ -1259,7 +1262,9 @@ export async function importAnyProfileFile(file: File): Promise<{
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const jsonStr = decodeProfileGrayCode(imgData.data, canvas.width, canvas.height);
       if (!jsonStr) {
-        throw new Error('图片中未识别到 KIGTTS 名片数据（可能被过度压缩或裁剪）');
+        throw new Error(
+          translateUi('error.image_no_card', undefined, '图片中未识别到 KIGTTS 名片数据（可能被过度压缩或裁剪）'),
+        );
       }
       const data = JSON.parse(jsonStr) as {
         profile?: Record<string, unknown>;
@@ -1267,7 +1272,7 @@ export async function importAnyProfileFile(file: File): Promise<{
         avatarCrop?: [number, number, number, number];
         tileCrops?: { id: string; left: number; top: number; right: number; bottom: number }[];
       };
-      if (!data.profile) throw new Error('还原码中缺少名片内容');
+      if (!data.profile) throw new Error(translateUi('error.graycode_no_profile', undefined, '还原码中缺少名片内容'));
 
       const scale = canvas.width / GRAY_WIDTH;
       const coverBlob = data.cover ? await cropCanvasRegion(canvas, data.cover, scale) : null;

@@ -228,6 +228,7 @@ export function applyColorMatrixToCanvas(
 // Exact Polaroid frames from KIGTTS 1.0.2 PolaroidFrames.kt
 export interface PolaroidFrameDef {
   id: PolaroidFrameKey;
+  i18nKey: string;
   label: string;
   bg: string;
   textColor: string;
@@ -236,10 +237,10 @@ export interface PolaroidFrameDef {
 }
 
 export const POLAROID_FRAMES: PolaroidFrameDef[] = [
-  { id: 'classic', label: '经典', bg: '#FAF9F6', textColor: '#2B2B2B', photoRadius: 0.006 },
-  { id: 'night', label: '深色', bg: '#24282A', textColor: '#EFEFEF', photoRadius: 0.006 },
-  { id: 'slim', label: '细框', bg: '#FAF9F6', textColor: '#2B2B2B', borderColor: '#777777', photoRadius: 0.004 },
-  { id: 'soft', label: '柔色', bg: '#F2E6EB', textColor: '#3B2831', photoRadius: 0.032 },
+  { id: 'classic', i18nKey: 'camera.paper.legacy', label: '经典', bg: '#FAF9F6', textColor: '#2B2B2B', photoRadius: 0.006 },
+  { id: 'night', i18nKey: 'camera.palette.dark', label: '深色', bg: '#24282A', textColor: '#EFEFEF', photoRadius: 0.006 },
+  { id: 'slim', i18nKey: 'polaroid.frame.slim', label: '细框', bg: '#FAF9F6', textColor: '#2B2B2B', borderColor: '#777777', photoRadius: 0.004 },
+  { id: 'soft', i18nKey: 'polaroid.frame.soft', label: '柔色', bg: '#F2E6EB', textColor: '#3B2831', photoRadius: 0.032 },
 ];
 
 export const POLAROID_FORMATS: Record<
@@ -254,6 +255,7 @@ export const POLAROID_FORMATS: Record<
 // Material 3 Expressive Avatar Frame Shapes (normalized 0..100 SVG clip paths)
 export interface AvatarFrameDef {
   id: string;
+  i18nKey: string;
   label: string;
   clipPath: string;
   svgPath: string; // viewBox 0 0 100 100
@@ -278,72 +280,84 @@ function makeFlowerPath(petals: number, innerR: number, outerR: number): string 
 export const AVATAR_FRAMES: AvatarFrameDef[] = [
   {
     id: 'circle',
+    i18nKey: 'profile.shape.circle',
     label: '圆形',
     clipPath: 'circle(50% at 50% 50%)',
     svgPath: 'M50,2 A48,48 0 1,1 49.99,2 Z',
   },
   {
     id: 'flower',
+    i18nKey: 'profile.shape.scallop_8',
     label: '花朵',
     clipPath: `path('${makeFlowerPath(8, 39, 49)}')`,
     svgPath: makeFlowerPath(8, 39, 49),
   },
   {
     id: 'cookie',
+    i18nKey: 'profile.shape.scallop_12',
     label: '十二瓣',
     clipPath: `path('${makeFlowerPath(12, 41, 49)}')`,
     svgPath: makeFlowerPath(12, 41, 49),
   },
   {
     id: 'clover',
+    i18nKey: 'profile.shape.clover_4',
     label: '四叶',
     clipPath: `path('${makeFlowerPath(4, 34, 49)}')`,
     svgPath: makeFlowerPath(4, 34, 49),
   },
   {
     id: 'cookie6',
+    i18nKey: 'profile.shape.clover_6',
     label: '六瓣',
     clipPath: `path('${makeFlowerPath(6, 38, 49)}')`,
     svgPath: makeFlowerPath(6, 38, 49),
   },
   {
     id: 'sun',
+    i18nKey: 'profile.shape.starburst',
     label: '太阳',
     clipPath: `path('${makeFlowerPath(10, 38, 50)}')`,
     svgPath: makeFlowerPath(10, 38, 50),
   },
   {
     id: 'square',
+    i18nKey: 'camera.paper.square',
     label: '方形',
     clipPath: 'inset(2% round 22%)',
     svgPath: 'M24,2 H76 A22,22 0 0 1 98,24 V76 A22,22 0 0 1 76,98 H24 A22,22 0 0 1 2,76 V24 A22,22 0 0 1 24,2 Z',
   },
   {
     id: 'arch',
+    i18nKey: 'profile.shape.arch',
     label: '拱形',
     clipPath: 'inset(2% round 50% 50% 18% 18%)',
     svgPath: 'M50,2 A48,48 0 0 1 98,50 V80 A18,18 0 0 1 80,98 H20 A18,18 0 0 1 2,80 V50 A48,48 0 0 1 50,2 Z',
   },
   {
     id: 'diamond',
+    i18nKey: 'profile.shape.diamond',
     label: '菱形',
     clipPath: 'polygon(50% 2%, 98% 50%, 50% 98%, 2% 50%)',
     svgPath: 'M50,4 Q54,4 58,8 L92,42 Q96,46 96,50 Q96,54 92,58 L58,92 Q54,96 50,96 Q46,96 42,92 L8,58 Q4,54 4,50 Q4,46 8,42 L42,8 Q46,4 50,4 Z',
   },
   {
     id: 'heart',
+    i18nKey: 'profile.shape.heart',
     label: '爱心',
     clipPath: 'path(\'M50,90 C25,74 4,56 4,33 C4,17 17,6 32,6 C41,6 47,11 50,18 C53,11 59,6 68,6 C83,6 96,17 96,33 C96,56 75,74 50,90 Z\')',
     svgPath: 'M50,90 C25,74 4,56 4,33 C4,17 17,6 32,6 C41,6 47,11 50,18 C53,11 59,6 68,6 C83,6 96,17 96,33 C96,56 75,74 50,90 Z',
   },
   {
     id: 'pill',
+    i18nKey: 'profile.shape.pill',
     label: '胶囊',
     clipPath: 'inset(12% 2% round 48%)',
     svgPath: 'M40,12 H60 A38,38 0 0 1 98,50 A38,38 0 0 1 60,88 H40 A38,38 0 0 1 2,50 A38,38 0 0 1 40,12 Z',
   },
   {
     id: 'pentagon',
+    i18nKey: 'profile.shape.pentagon',
     label: '五边',
     clipPath: 'polygon(50% 3%, 96% 37%, 79% 94%, 21% 94%, 4% 37%)',
     svgPath: 'M50,4 L95,37 L78,94 L22,94 L5,37 Z',
@@ -352,6 +366,7 @@ export const AVATAR_FRAMES: AvatarFrameDef[] = [
 
 export interface SocialPlatformDef {
   id: string;
+  i18nKey?: string;
   label: string;
   iconKey: string; // key in REMIX_ICONS
   keywords: string[];
@@ -360,11 +375,11 @@ export interface SocialPlatformDef {
 
 export const SOCIAL_PLATFORMS: SocialPlatformDef[] = [
   { id: 'QQ', label: 'QQ', iconKey: 'qq_fill', keywords: ['qq', 'qq号', 'qq群'], hosts: ['qm.qq.com', 'qzone.qq.com'] },
-  { id: 'WECHAT', label: '微信', iconKey: 'wechat_fill', keywords: ['微信', 'wechat', 'weixin'], hosts: ['weixin.qq.com'] },
-  { id: 'BILIBILI', label: '哔哩哔哩', iconKey: 'bilibili_fill', keywords: ['b站', 'bilibili', '哔哩哔哩'], hosts: ['bilibili.com', 'b23.tv'] },
-  { id: 'XIAOHONGSHU', label: '小红书', iconKey: 'book_2_fill', keywords: ['小红书', 'xhs', 'rednote'], hosts: ['xiaohongshu.com'] },
-  { id: 'WEIBO', label: '微博', iconKey: 'weibo_fill', keywords: ['微博', 'weibo'], hosts: ['weibo.com', 'weibo.cn'] },
-  { id: 'DOUYIN', label: '抖音', iconKey: 'tiktok_fill', keywords: ['抖音', 'douyin'], hosts: ['douyin.com'] },
+  { id: 'WECHAT', i18nKey: 'profile.platform.wechat', label: '微信', iconKey: 'wechat_fill', keywords: ['微信', 'wechat', 'weixin'], hosts: ['weixin.qq.com'] },
+  { id: 'BILIBILI', i18nKey: 'profile.platform.bilibili', label: '哔哩哔哩', iconKey: 'bilibili_fill', keywords: ['b站', 'bilibili', '哔哩哔哩'], hosts: ['bilibili.com', 'b23.tv'] },
+  { id: 'XIAOHONGSHU', i18nKey: 'profile.platform.xiaohongshu', label: '小红书', iconKey: 'book_2_fill', keywords: ['小红书', 'xhs', 'rednote', 'red'], hosts: ['xiaohongshu.com'] },
+  { id: 'WEIBO', i18nKey: 'profile.platform.weibo', label: '微博', iconKey: 'weibo_fill', keywords: ['微博', 'weibo'], hosts: ['weibo.com', 'weibo.cn'] },
+  { id: 'DOUYIN', i18nKey: 'profile.platform.douyin', label: '抖音', iconKey: 'tiktok_fill', keywords: ['抖音', 'douyin'], hosts: ['douyin.com'] },
   { id: 'X', label: 'X / Twitter', iconKey: 'twitter_x_fill', keywords: ['x', 'twitter', '推特'], hosts: ['x.com', 'twitter.com'] },
   { id: 'INSTAGRAM', label: 'Instagram', iconKey: 'instagram_fill', keywords: ['instagram', 'ins', 'ig'], hosts: ['instagram.com'] },
   { id: 'DISCORD', label: 'Discord', iconKey: 'discord_fill', keywords: ['discord', 'dc'], hosts: ['discord.com', 'discord.gg'] },
@@ -376,10 +391,10 @@ export const SOCIAL_PLATFORMS: SocialPlatformDef[] = [
   { id: 'BLUESKY', label: 'Bluesky', iconKey: 'bluesky_fill', keywords: ['bluesky', 'bsky'], hosts: ['bsky.app'] },
   { id: 'LINE', label: 'LINE', iconKey: 'line_fill', keywords: ['line'], hosts: ['line.me'] },
   { id: 'STEAM', label: 'Steam', iconKey: 'steam_fill', keywords: ['steam'], hosts: ['steamcommunity.com'] },
-  { id: 'NETEASE', label: '网易云音乐', iconKey: 'netease_cloud_music_fill', keywords: ['网易云', 'netease'], hosts: ['music.163.com'] },
-  { id: 'AFDIAN', label: '爱发电', iconKey: 'hand_heart_fill', keywords: ['爱发电', 'afdian'], hosts: ['afdian.com'] },
-  { id: 'EMAIL', label: '邮箱', iconKey: 'mail_line', keywords: ['邮箱', 'email', 'mail'], hosts: [] },
-  { id: 'LINK', label: '自定义链接', iconKey: 'links_line', keywords: ['链接', 'link', 'url'], hosts: [] },
+  { id: 'NETEASE', i18nKey: 'profile.platform.netease', label: '网易云音乐', iconKey: 'netease_cloud_music_fill', keywords: ['网易云', 'netease', 'neteasemusic'], hosts: ['music.163.com'] },
+  { id: 'AFDIAN', i18nKey: 'profile.platform.afdian', label: '爱发电', iconKey: 'hand_heart_fill', keywords: ['爱发电', 'afdian'], hosts: ['afdian.com'] },
+  { id: 'EMAIL', i18nKey: 'profile.platform.email', label: '邮箱', iconKey: 'mail_line', keywords: ['邮箱', 'email', 'mail', 'メール', '이메일'], hosts: [] },
+  { id: 'LINK', i18nKey: 'profile.platform.link', label: '自定义链接', iconKey: 'links_line', keywords: ['链接', 'link', 'url', 'customlink', 'カスタムリンク'], hosts: [] },
 ];
 
 export function matchSocialPlatform(label: string, value: string): SocialPlatformDef {

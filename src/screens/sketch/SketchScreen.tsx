@@ -26,12 +26,12 @@ const SKETCH_COLORS = [
   '#4F7D3B',
 ];
 
-const PAPER_TINTS: { label: string; value: string | null }[] = [
-  { label: '跟随主题', value: null },
-  { label: '纯白', value: '#FFFFFF' },
-  { label: '米白', value: '#FDF9F0' },
-  { label: '浅青', value: '#EFF7F6' },
-  { label: '深黑', value: '#16191A' },
+const PAPER_TINTS: { labelKey: string; label: string; value: string | null }[] = [
+  { labelKey: 'sketch.tint.theme', label: '跟随主题', value: null },
+  { labelKey: 'sketch.tint.white', label: '纯白', value: '#FFFFFF' },
+  { labelKey: 'sketch.tint.cream', label: '米白', value: '#FDF9F0' },
+  { labelKey: 'sketch.tint.mint', label: '浅青', value: '#EFF7F6' },
+  { labelKey: 'sketch.tint.dark', label: '深黑', value: '#16191A' },
 ];
 
 function colorLuminance(color: string, fallbackDark: boolean): number {
@@ -257,7 +257,7 @@ export const SketchScreen: React.FC = () => {
         ...prev,
         sketchDraft: {
           id: activeArtworkId || 'draft',
-          title: '未保存草稿',
+          title: t('sketch.unsaved_draft', undefined, '未保存草稿'),
           strokes,
           paperPattern,
           paperPatternEdited,
@@ -518,16 +518,17 @@ export const SketchScreen: React.FC = () => {
     a.href = url;
     a.download = `kigtts-sketch-${Date.now()}.png`;
     a.click();
-    showToast('已导出画板 PNG');
+    showToast(t('sketch.exported_png', undefined, '已导出画板 PNG'));
   };
 
   const saveToGallery = () => {
     const canvas = canvasRef.current;
     const thumb = canvas ? canvas.toDataURL('image/webp', 0.65) : undefined;
     const id = activeArtworkId && activeArtworkId !== 'draft' ? activeArtworkId : `sketch_${Date.now()}`;
+    const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const art: SketchArtwork = {
       id,
-      title: `签名画板 ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+      title: t('sketch.default_title', { time: timeStr }, `签名画板 ${timeStr}`),
       strokes,
       paperPattern,
       paperColor,
@@ -544,7 +545,7 @@ export const SketchScreen: React.FC = () => {
           : [art, ...prev.sketchGallery],
       };
     });
-    showToast('已保存到画板作品集（随时可打开续画）');
+    showToast(t('sketch.saved_web', undefined, '已保存到画板作品集（随时可打开续画）'));
   };
 
   const loadArtwork = (art: SketchArtwork) => {
@@ -555,7 +556,7 @@ export const SketchScreen: React.FC = () => {
     setRedoStack([]);
     setTransform({ scale: 1, x: 0, y: 0 });
     setGalleryOpen(false);
-    showToast(`已打开「${art.title}」`);
+    showToast(t('sketch.opened_toast', { title: art.title }, `已打开「${art.title}」`));
   };
 
   return (
@@ -593,7 +594,7 @@ export const SketchScreen: React.FC = () => {
           <button
             type="button"
             className="plain-icon-btn"
-            title="导出 PNG"
+            title={t('sketch.export_png', undefined, '导出 PNG')}
             onClick={exportPng}
           >
             <SymbolIcon name="download" size={22} />
@@ -637,7 +638,7 @@ export const SketchScreen: React.FC = () => {
               boxShadow: '0 2px 10px rgba(0,0,0,0.12)',
             }}
           >
-            {Math.round(transform.scale * 100)}% · 重置
+            {t('sketch.zoom_reset', { percent: Math.round(transform.scale * 100) }, `${Math.round(transform.scale * 100)}% · 重置`)}
           </button>
         )}
 
@@ -712,7 +713,7 @@ export const SketchScreen: React.FC = () => {
           {/* Pan / Hand tool */}
           <button
             type="button"
-            title="平移画布"
+            title={t('sketch.pan_canvas', undefined, '平移画布')}
             onClick={() => {
               setTool((cur) => (cur === 'PAN' ? 'PEN' : 'PAN'));
               setToolMenu(null);
@@ -763,7 +764,7 @@ export const SketchScreen: React.FC = () => {
 
           <button
             type="button"
-            title="撤销"
+            title={t('accessibility.undo', undefined, '撤销')}
             disabled={strokes.length === 0}
             onClick={handleUndo}
             style={{ width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -773,7 +774,7 @@ export const SketchScreen: React.FC = () => {
 
           <button
             type="button"
-            title="重做"
+            title={t('accessibility.redo', undefined, '重做')}
             disabled={redoStack.length === 0}
             onClick={handleRedo}
             style={{ width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -810,7 +811,7 @@ export const SketchScreen: React.FC = () => {
             {lastToolMenuRef.current === 'PEN' ? (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>
-                  <span>画笔粗细</span>
+                  <span>{t('sketch.pen_width', undefined, '画笔粗细')}</span>
                   <span>{penSize}px</span>
                 </div>
                 <DetentSlider min={1} max={36} step={1} defaultValue={6} value={penSize} onChange={setPenSize} />
@@ -818,17 +819,17 @@ export const SketchScreen: React.FC = () => {
                   value={penType}
                   onChange={setPenType}
                   options={[
-                    { value: 'NORMAL', label: '圆笔' },
-                    { value: 'MARKER', label: '马克' },
-                    { value: 'FOUNTAIN', label: '钢笔' },
-                    { value: 'DASHED', label: '虚线' },
+                    { value: 'NORMAL', label: t('sketch.pen.round', undefined, '圆笔') },
+                    { value: 'MARKER', label: t('sketch.pen.marker', undefined, '马克') },
+                    { value: 'FOUNTAIN', label: t('sketch.pen.fountain', undefined, '钢笔') },
+                    { value: 'DASHED', label: t('sketch.pen.dashed', undefined, '虚线') },
                   ]}
                 />
               </>
             ) : (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'var(--kigtts-weight-semibold)', fontSize: 14 }}>
-                  <span>橡皮尺寸</span>
+                  <span>{t('sketch.eraser_size', undefined, '橡皮擦大小')}</span>
                   <span>{eraserSize}px</span>
                 </div>
                 <DetentSlider min={8} max={96} step={2} defaultValue={28} value={eraserSize} onChange={setEraserSize} />
@@ -836,8 +837,8 @@ export const SketchScreen: React.FC = () => {
                   value={eraserType}
                   onChange={setEraserType}
                   options={[
-                    { value: 'STROKE', label: '整笔擦除' },
-                    { value: 'PIXEL', label: '局部擦除' },
+                    { value: 'STROKE', label: t('sketch.eraser.stroke', undefined, '整笔擦除') },
+                    { value: 'PIXEL', label: t('sketch.eraser.pixel', undefined, '局部擦除') },
                   ]}
                 />
               </>
@@ -868,11 +869,13 @@ export const SketchScreen: React.FC = () => {
         onClose={() => setPaperDialogOpen(false)}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setPaperDialogOpen(false)}>
-            完成
+            {t('action.done', undefined, '完成')}
           </button>
         }
       >
-        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>底纸纹理</div>
+        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)' }}>
+          {t('sketch.paper_pattern', undefined, '底纸纹理')}
+        </div>
         <SegmentedChoice<PaperPattern>
           value={paperPattern}
           onChange={(next) => {
@@ -880,19 +883,21 @@ export const SketchScreen: React.FC = () => {
             setPaperPatternEdited(true);
           }}
           options={[
-            { value: 'PLAIN', label: '纯色' },
-            { value: 'GRID', label: '方格本' },
-            { value: 'DOTS', label: '点阵' },
-            { value: 'LINES', label: '横线' },
+            { value: 'PLAIN', label: t('sketch.pattern.plain', undefined, '纯色') },
+            { value: 'GRID', label: t('sketch.pattern.grid', undefined, '方格本') },
+            { value: 'DOTS', label: t('sketch.pattern.dots', undefined, '点阵') },
+            { value: 'LINES', label: t('sketch.pattern.lines', undefined, '横线') },
           ]}
         />
-        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', marginTop: 4 }}>纸张颜色</div>
+        <div style={{ fontSize: 13.5, fontWeight: 'var(--kigtts-weight-semibold)', marginTop: 4 }}>
+          {t('sketch.paper_color', undefined, '纸张颜色')}
+        </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {PAPER_TINTS.map((tint) => {
             const active = paperColor === tint.value;
             return (
               <button
-                key={tint.label}
+                key={tint.labelKey}
                 type="button"
                 onClick={() => setPaperColor(tint.value)}
                 style={{
@@ -908,7 +913,7 @@ export const SketchScreen: React.FC = () => {
                   fontWeight: 'var(--kigtts-weight-medium)',
                 }}
               >
-                {tint.label}
+                {t(tint.labelKey, undefined, tint.label)}
               </button>
             );
           })}
@@ -923,7 +928,7 @@ export const SketchScreen: React.FC = () => {
         actions={
           <>
             <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setClearDialogOpen(false)}>
-              取消
+              {t('action.cancel', undefined, '取消')}
             </button>
             <button
               type="button"
@@ -934,7 +939,7 @@ export const SketchScreen: React.FC = () => {
                 setClearDialogOpen(false);
               }}
             >
-              清空
+              {t('action.clear', undefined, '清空')}
             </button>
           </>
         }
@@ -950,13 +955,17 @@ export const SketchScreen: React.FC = () => {
         maxWidth={560}
         actions={
           <button type="button" className="m3e-btn m3e-btn-filled" onClick={() => setGalleryOpen(false)}>
-            关闭
+            {t('action.close', undefined, '关闭')}
           </button>
         }
       >
         {persisted.sketchGallery.length === 0 ? (
           <div style={{ padding: 28, textAlign: 'center', color: 'var(--md-sys-color-on-surface-variant)' }}>
-            还没有保存的画板作品。点击工具栏上的保存图标即可收录，之后随时可打开继续添笔。
+            {t(
+              'sketch.gallery_empty_web',
+              undefined,
+              '还没有保存的画板作品。点击工具栏上的保存图标即可收录，之后随时可打开继续添笔。',
+            )}
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
@@ -997,7 +1006,7 @@ export const SketchScreen: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    title="删除"
+                    title={t('action.delete', undefined, '删除')}
                     onClick={() =>
                       updatePersisted((prev) => ({
                         ...prev,
