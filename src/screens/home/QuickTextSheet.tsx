@@ -1094,7 +1094,9 @@ export const QuickTextSheet: React.FC<{
       const itemSize = singleRow
         ? firstTile?.offsetWidth || 164
         : firstTile?.offsetHeight || ROW_HEIGHT;
-      const viewport = singleRow ? el.clientWidth : el.clientHeight;
+      const cs = singleRow ? window.getComputedStyle(el) : null;
+      const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
+      const viewport = singleRow ? Math.max(0, el.clientWidth - padX) : el.clientHeight;
       const distance = quickPageDistance(viewport, itemSize, 4);
       if (distance <= 0) return;
       haptic(8);
