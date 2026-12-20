@@ -2721,7 +2721,11 @@ export const CameraScreen: React.FC<{ initialMode?: CameraMode }> = ({ initialMo
         haptic(8);
         updatePersisted((p) => ({
           ...p,
-          camera: { ...p.camera, autoSaveToDevice: !p.camera.autoSaveToDevice },
+          camera: {
+            ...p.camera,
+            autoSaveToDevice: !p.camera.autoSaveToDevice,
+            autoSaveToDeviceCustomized: true,
+          },
         }));
       },
     },

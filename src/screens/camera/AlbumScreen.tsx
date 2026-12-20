@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp, getMediaObjectUrl, saveMediaBlob } from '../../state/AppContext';
+import { zipSync } from 'fflate';
+import {
+  useApp,
+  deleteMediaRecord,
+  getMediaObjectUrl,
+  getMediaRecord,
+  saveMediaBlob,
+} from '../../state/AppContext';
 import { useI18n } from '../../i18n/i18n';
 import type {
   AlbumPhoto,
@@ -31,13 +38,71 @@ import {
   hasActivePhotoEffects,
   normalizePhotoEffects,
   setPhotoEffectAmount,
+  triggerLocalFileDownload,
   type ActivePhotoEffectId,
   type PhotoEffectId,
 } from '../../utils/photoEffects';
 import { registerBackHandler } from '../../utils/backNavigation';
 import { usePageActive } from '../../utils/pageNavigationMotion';
+import { isIosDevice } from '../../utils/iosViewportFix';
 
 type EditorTab = 'FRAME' | 'FILTER' | 'EFFECTS' | 'CAPTION';
+
+interface RenderedAlbumExport {
+  photoId: string;
+  blob: Blob;
+  filename: string;
+  mime: string;
+}
+
+interface BatchExportReadyState {
+  items: RenderedAlbumExport[];
+  files: File[];
+  canShare: boolean;
+  totalBytes: number;
+  singleShareFallback?: boolean;
+}
+
+function formatExportStamp(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+function buildExportFilename(photo: AlbumPhoto, ext: string, batchIndex?: number): string {
+  const prefix = photo.kind === 'VIDEO' ? 'KIGTTS_VIDEO' : 'KIGTTS';
+  const stamp = formatExportStamp(photo.createdAt);
+  const suffix = batchIndex !== undefined ? `_${String(batchIndex + 1).padStart(2, '0')}` : '';
+  return `${prefix}_${stamp}${suffix}.${ext}`;
+}
+
+function formatByteSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function canNavigatorShareFiles(files: File[]): boolean {
+  if (typeof navigator === 'undefined' || files.length === 0) return false;
+  if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+    return false;
+  }
+  try {
+    return navigator.canShare({ files });
+  } catch {
+    return false;
+  }
+}
+
+function isUneditedAlbumImage(photo: AlbumPhoto): boolean {
+  return (
+    photo.kind === 'IMAGE' &&
+    !photo.polaroidFormat &&
+    photo.watermark === 'NONE' &&
+    (photo.filter === 'ORIGINAL' || (photo.filterStrength ?? 1) <= 0.001) &&
+    !hasActivePhotoEffects(photo.effects)
+  );
+}
 
 const ALBUM_EFFECTS: { id: PhotoEffectId; i18nKey: string; fallbackLabel: string }[] = [
   { id: 'NONE', i18nKey: 'camera.effect.none', fallbackLabel: '无特效' },
@@ -402,10 +467,13 @@ const AlbumPreviewOverlay: React.FC<{
   currentId: string;
   urls: Record<string, string>;
   customLutMap: Record<string, LoadedCustomLut>;
+  exportBusy?: boolean;
+  canShareSheet?: boolean;
   onSelectId: (id: string) => void;
   onClose: () => void;
   onOpenEditor: (photo: AlbumPhoto) => void;
   onExport: (photo: AlbumPhoto) => void;
+  onShare?: (photo: AlbumPhoto) => void;
   onAddQuickCard: (photo: AlbumPhoto) => void;
   onDelete: (photo: AlbumPhoto) => void;
 }> = ({
@@ -413,10 +481,13 @@ const AlbumPreviewOverlay: React.FC<{
   currentId,
   urls,
   customLutMap,
+  exportBusy = false,
+  canShareSheet = false,
   onSelectId,
   onClose,
   onOpenEditor,
   onExport,
+  onShare,
   onAddQuickCard,
   onDelete,
 }) => {
@@ -670,10 +741,10 @@ const AlbumPreviewOverlay: React.FC<{
         )}
       </div>
 
-      {/* Bottom Action Bar (matching AlbumPreview.kt: Download / Quick Card / Edit / Delete) */}
+      {/* Bottom Action Bar (matching AlbumPreview.kt: Download / Share / Quick Card / Edit / Delete) */}
       <footer
         style={{
-          padding: '10px 16px 14px',
+          padding: '10px 10px 14px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-evenly',
@@ -683,17 +754,49 @@ const AlbumPreviewOverlay: React.FC<{
         <button
           type="button"
           className="plain-icon-btn"
-          style={{ color: '#FFFFFF', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 14px', gap: 3 }}
+          data-testid="album-preview-export-btn"
+          disabled={exportBusy}
+          style={{
+            color: '#FFFFFF',
+            flexDirection: 'column',
+            width: 'auto',
+            height: 'auto',
+            padding: '6px 10px',
+            gap: 3,
+            opacity: exportBusy ? 0.55 : 1,
+          }}
           onClick={() => onExport(photo)}
         >
           <SymbolIcon name="download" size={22} />
-          <span style={{ fontSize: 11, opacity: 0.85 }}>导出</span>
+          <span style={{ fontSize: 11, opacity: 0.85 }}>{exportBusy ? '处理中' : '导出'}</span>
         </button>
+
+        {canShareSheet && onShare && (
+          <button
+            type="button"
+            className="plain-icon-btn"
+            data-testid="album-preview-share-btn"
+            disabled={exportBusy}
+            style={{
+              color: '#FFFFFF',
+              flexDirection: 'column',
+              width: 'auto',
+              height: 'auto',
+              padding: '6px 10px',
+              gap: 3,
+              opacity: exportBusy ? 0.55 : 1,
+            }}
+            onClick={() => onShare(photo)}
+          >
+            <SymbolIcon name={isIosDevice() ? 'ios_share' : 'share'} size={22} />
+            <span style={{ fontSize: 11, opacity: 0.85 }}>{isIosDevice() ? '存相册' : '分享'}</span>
+          </button>
+        )}
 
         <button
           type="button"
           className="plain-icon-btn"
-          style={{ color: '#FFFFFF', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 14px', gap: 3 }}
+          style={{ color: '#FFFFFF', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 10px', gap: 3 }}
           onClick={() => onAddQuickCard(photo)}
         >
           <SymbolIcon name="add_to_photos" size={22} />
@@ -705,7 +808,7 @@ const AlbumPreviewOverlay: React.FC<{
             type="button"
             className="plain-icon-btn"
             data-testid="album-preview-edit-btn"
-            style={{ color: '#FFFFFF', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 14px', gap: 3 }}
+            style={{ color: '#FFFFFF', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 10px', gap: 3 }}
             onClick={() => onOpenEditor(photo)}
           >
             <SymbolIcon name="edit" size={22} />
@@ -716,7 +819,7 @@ const AlbumPreviewOverlay: React.FC<{
         <button
           type="button"
           className="plain-icon-btn"
-          style={{ color: '#FFB4AB', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 14px', gap: 3 }}
+          style={{ color: '#FFB4AB', flexDirection: 'column', width: 'auto', height: 'auto', padding: '6px 10px', gap: 3 }}
           onClick={() => setDeleteDialogOpen(true)}
         >
           <SymbolIcon name="delete_outline" size={22} />
@@ -1204,14 +1307,49 @@ const AlbumPhotoEditor: React.FC<{
 };
 
 export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhotoId }) => {
-  const { persisted, updatePersisted, navigate, navigateBack, showToast } = useApp();
+  const { persisted, updatePersisted, navigate, navigateBack, showToast, haptic } = useApp();
   const { t } = useI18n();
   const pageActive = usePageActive();
   const customLutMap = useCustomLutLibrary(persisted.customLuts);
+  const isIos = isIosDevice();
+  const hasNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const [urls, setUrls] = useState<Record<string, string>>({});
   const [previewId, setPreviewId] = useState<string | null>(initialPhotoId || null);
   const [editingId, setEditingId] = useState<string | null>(null);
+
+  // Multi-select mode & batch export / management state
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [exportBusy, setExportBusy] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const [readyExport, setReadyExport] = useState<BatchExportReadyState | null>(null);
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+
+  const lastSelectedIdRef = useRef<string | null>(null);
+  const suppressClickUntilRef = useRef(0);
+  const longPressRef = useRef<{
+    timer: number | null;
+    photoId: string;
+    startX: number;
+    startY: number;
+  }>({ timer: null, photoId: '', startX: 0, startY: 0 });
+
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressRef.current.timer !== null) {
+      window.clearTimeout(longPressRef.current.timer);
+      longPressRef.current.timer = null;
+    }
+  }, []);
+
+  useEffect(() => clearLongPressTimer, [clearLongPressTimer]);
+
+  const exitSelectionMode = useCallback(() => {
+    clearLongPressTimer();
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    lastSelectedIdRef.current = null;
+  }, [clearLongPressTimer]);
 
   useEffect(() => {
     let ok = true;
@@ -1228,9 +1366,28 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     };
   }, [persisted.albumPhotos]);
 
-  // Register edge-swipe back handler cleanly across Editor -> Preview -> Grid
+  // Keep selectedIds synced if albumPhotos shrinks
   useEffect(() => {
-    if (!pageActive || (!editingId && !previewId)) return;
+    if (!selectionMode) return;
+    if (persisted.albumPhotos.length === 0) {
+      exitSelectionMode();
+      return;
+    }
+    const valid = new Set(persisted.albumPhotos.map((p) => p.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [persisted.albumPhotos, selectionMode, exitSelectionMode]);
+
+  // Register edge-swipe back handler cleanly across Editor -> Preview -> Multi-Select -> Grid
+  useEffect(() => {
+    if (!pageActive || (!editingId && !previewId && !selectionMode)) return;
     return registerBackHandler(() => {
       if (editingId) {
         setEditingId(null);
@@ -1240,9 +1397,23 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         setPreviewId(null);
         return true;
       }
+      if (selectionMode) {
+        exitSelectionMode();
+        return true;
+      }
       return false;
     });
-  }, [pageActive, editingId, previewId]);
+  }, [pageActive, editingId, previewId, selectionMode, exitSelectionMode]);
+
+  // Escape key exits multi-select mode cleanly on desktop/keyboard
+  useEffect(() => {
+    if (!pageActive || !selectionMode || editingId || previewId || readyExport || batchDeleteOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitSelectionMode();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pageActive, selectionMode, editingId, previewId, readyExport, batchDeleteOpen, exitSelectionMode]);
 
   const updatePhoto = useCallback(
     (id: string, patch: Partial<AlbumPhoto>) => {
@@ -1254,25 +1425,69 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     [updatePersisted],
   );
 
-  const handleImport = async (file: File) => {
-    const isVideo = file.type.startsWith('video/');
-    const rec = await saveMediaBlob(file, isVideo ? 'VIDEO' : 'IMAGE', file.name);
-    const entry: AlbumPhoto = {
-      id: `alb_${Date.now()}`,
-      kind: isVideo ? 'VIDEO' : 'IMAGE',
-      mediaId: rec.id,
-      createdAt: Date.now(),
-      caption: '',
-      polaroidFormat: null,
-      polaroidFrame: 'classic',
-      filter: 'ORIGINAL',
-      filterStrength: 1,
-      watermark: 'NONE',
-      stickers: [],
-    };
-    updatePersisted((prev) => ({ ...prev, albumPhotos: [entry, ...prev.albumPhotos] }));
-    setPreviewId(entry.id);
-    setEditingId(null);
+  const cleanupUnreferencedMedia = useCallback(
+    (removedPhotos: AlbumPhoto[], remainingAlbumPhotos: AlbumPhoto[]) => {
+      const stillReferenced = new Set<string>();
+      for (const p of remainingAlbumPhotos) stillReferenced.add(p.mediaId);
+      for (const ph of persisted.phrases) {
+        if (ph.mediaId) stillReferenced.add(ph.mediaId);
+      }
+      if (persisted.profile) {
+        if (persisted.profile.avatarId) stillReferenced.add(persisted.profile.avatarId);
+        if (persisted.profile.backgroundId) stillReferenced.add(persisted.profile.backgroundId);
+        for (const tile of persisted.profile.tiles) {
+          if (tile.imageId) stillReferenced.add(tile.imageId);
+        }
+      }
+      for (const fav of persisted.favorites) {
+        if (fav.avatarId) stillReferenced.add(fav.avatarId);
+        if (fav.backgroundId) stillReferenced.add(fav.backgroundId);
+        for (const tile of fav.tiles) {
+          if (tile.imageId) stillReferenced.add(tile.imageId);
+        }
+      }
+      for (const lut of persisted.customLuts) {
+        stillReferenced.add(lut.mediaId);
+      }
+      for (const p of removedPhotos) {
+        if (!stillReferenced.has(p.mediaId)) {
+          deleteMediaRecord(p.mediaId).catch(() => {});
+        }
+      }
+    },
+    [persisted.phrases, persisted.profile, persisted.favorites, persisted.customLuts],
+  );
+
+  const handleImportFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const entries: AlbumPhoto[] = [];
+    const baseTs = Date.now();
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const isVideo = file.type.startsWith('video/');
+      const rec = await saveMediaBlob(file, isVideo ? 'VIDEO' : 'IMAGE', file.name);
+      entries.push({
+        id: `alb_${baseTs + i}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: isVideo ? 'VIDEO' : 'IMAGE',
+        mediaId: rec.id,
+        createdAt: baseTs + i,
+        caption: '',
+        polaroidFormat: null,
+        polaroidFrame: 'classic',
+        filter: 'ORIGINAL',
+        filterStrength: 1,
+        watermark: 'NONE',
+        stickers: [],
+      });
+    }
+    updatePersisted((prev) => ({ ...prev, albumPhotos: [...entries.reverse(), ...prev.albumPhotos] }));
+    if (entries.length === 1) {
+      setPreviewId(entries[0].id);
+      setEditingId(null);
+    } else {
+      showToast(`已导入 ${entries.length} 项到相册`);
+    }
   };
 
   const handleAddQuickCard = useCallback(
@@ -1309,6 +1524,7 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         ...prev,
         albumPhotos: prev.albumPhotos.filter((p) => p.id !== photo.id),
       }));
+      cleanupUnreferencedMedia([photo], remaining);
       if (editingId === photo.id) setEditingId(null);
       if (previewId === photo.id) {
         if (remaining.length === 0) {
@@ -1320,21 +1536,51 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
       }
       showToast('已删除');
     },
-    [persisted.albumPhotos, updatePersisted, editingId, previewId, showToast],
+    [persisted.albumPhotos, updatePersisted, cleanupUnreferencedMedia, editingId, previewId, showToast],
   );
 
-  const exportRenderedImage = useCallback(
-    async (photo: AlbumPhoto) => {
-      const src = urls[photo.id];
-      if (!src) return;
+  /** Renders an album photo (with filter/LUT/effects/watermark/polaroid) or video into a downloadable Blob (iOS-safe). */
+  const renderAlbumItemToBlob = useCallback(
+    async (photo: AlbumPhoto, batchIndex?: number): Promise<RenderedAlbumExport | null> => {
       if (photo.kind === 'VIDEO') {
-        const a = document.createElement('a');
-        a.href = src;
-        a.download = `kigtts-video-${photo.createdAt}.webm`;
-        a.click();
-        showToast('视频已开始下载');
-        return;
+        const rec = await getMediaRecord(photo.mediaId).catch(() => null);
+        let blob: Blob | null = rec?.blob ?? null;
+        if (!blob) {
+          const src = urls[photo.id] || (await getMediaObjectUrl(photo.mediaId));
+          if (!src) return null;
+          blob = await fetch(src).then((r) => r.blob());
+        }
+        if (!blob) return null;
+        const mime = blob.type || 'video/webm';
+        const ext = mime.includes('mp4') ? 'mp4' : mime.includes('quicktime') ? 'mov' : 'webm';
+        return {
+          photoId: photo.id,
+          blob,
+          filename: buildExportFilename(photo, ext, batchIndex),
+          mime,
+        };
       }
+
+      // Fast lossless passthrough when photo has no filter/effect/watermark/polaroid edits
+      if (isUneditedAlbumImage(photo)) {
+        const rec = await getMediaRecord(photo.mediaId).catch(() => null);
+        if (rec?.blob && /^image\/(jpeg|jpg|png|webp)$/i.test(rec.blob.type)) {
+          const ext = rec.blob.type.includes('png')
+            ? 'png'
+            : rec.blob.type.includes('webp')
+            ? 'webp'
+            : 'jpg';
+          return {
+            photoId: photo.id,
+            blob: rec.blob,
+            filename: buildExportFilename(photo, ext, batchIndex),
+            mime: rec.blob.type,
+          };
+        }
+      }
+
+      const src = urls[photo.id] || (await getMediaObjectUrl(photo.mediaId));
+      if (!src) return null;
 
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
         const el = new Image();
@@ -1343,9 +1589,11 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         el.src = src;
       });
 
+      const natW = Math.max(1, img.naturalWidth || img.width);
+      const natH = Math.max(1, img.naturalHeight || img.height);
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
-      if (!ctx) return;
+      if (!ctx) return null;
 
       const frameDef = POLAROID_FRAMES.find((f) => f.id === photo.polaroidFrame) ?? POLAROID_FRAMES[0];
       const { time, date } = formatCheckInTime(photo.createdAt);
@@ -1377,8 +1625,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
             : null;
         const renderedOff = renderSourceWithWebGlLookToContext(
           img,
-          img.naturalWidth || img.width,
-          img.naturalHeight || img.height,
+          natW,
+          natH,
           octx,
           photoW,
           photoH,
@@ -1390,9 +1638,9 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           },
         );
         if (!renderedOff) {
-          const scale = Math.max(photoW / img.width, photoH / img.height);
-          const dw = img.width * scale;
-          const dh = img.height * scale;
+          const scale = Math.max(photoW / natW, photoH / natH);
+          const dw = natW * scale;
+          const dh = natH * scale;
           octx.drawImage(img, (photoW - dw) / 2, (photoH - dh) / 2, dw, dh);
           if (hasActivePhotoEffects(photoEffects)) {
             applyPhotoEffectsStackToCanvas(octx, photoW, photoH, photoEffects);
@@ -1408,6 +1656,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         ctx.clip();
         ctx.drawImage(off, padX, padTop);
         ctx.restore();
+        off.width = 0;
+        off.height = 0;
 
         if (frameDef.borderColor) {
           ctx.strokeStyle = frameDef.borderColor;
@@ -1440,8 +1690,10 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         ctx.fillText(date, outW / 2, outH - 28);
         ctx.globalAlpha = 1;
       } else {
-        const outW = Math.min(1600, img.width);
-        const outH = Math.round((outW / img.width) * img.height);
+        // Keep max edge <= 2048 so iOS WebKit canvas allocation stays well inside GPU memory ceiling
+        const scale = Math.min(1, 2048 / Math.max(natW, natH));
+        const outW = Math.max(1, Math.round(natW * scale));
+        const outH = Math.max(1, Math.round(natH * scale));
         const wmExtra =
           photo.watermark === 'CLASSIC' || photo.watermark === 'STANDARD' ? Math.round(outW * 0.12) : 0;
         canvas.width = outW;
@@ -1466,8 +1718,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         const octx = off.getContext('2d')!;
         const renderedOff = renderSourceWithWebGlLookToContext(
           img,
-          img.naturalWidth || img.width,
-          img.naturalHeight || img.height,
+          natW,
+          natH,
           octx,
           outW,
           outH,
@@ -1488,6 +1740,8 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
           }
         }
         ctx.drawImage(off, 0, 0, outW, outH);
+        off.width = 0;
+        off.height = 0;
 
         if (photo.watermark === 'CHECK_IN') {
           // Subtle bottom gradient scrim for readability (matches CameraWatermarkRenderer.kt)
@@ -1545,14 +1799,357 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
         }
       }
 
-      const url = canvas.toDataURL('image/png');
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `kigtts-photo-${photo.createdAt}.png`;
-      a.click();
-      showToast('已导出成片 PNG');
+      const blob =
+        (await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.93))) ||
+        (await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png')));
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!blob) return null;
+      const ext = blob.type === 'image/png' ? 'png' : 'jpg';
+      return {
+        photoId: photo.id,
+        blob,
+        filename: buildExportFilename(photo, ext, batchIndex),
+        mime: blob.type || 'image/jpeg',
+      };
     },
-    [urls, customLutMap, showToast],
+    [urls, customLutMap],
+  );
+
+  /** Single-item export using the exact Blob + DOM-attached anchor path proven on iOS (same as Camera auto-save). */
+  const exportRenderedImage = useCallback(
+    async (photo: AlbumPhoto) => {
+      if (exportBusy) return;
+      setExportBusy(true);
+      try {
+        const rendered = await renderAlbumItemToBlob(photo);
+        if (!rendered) {
+          showToast('导出失败，请稍后重试');
+          return;
+        }
+        triggerLocalFileDownload(rendered.blob, rendered.filename);
+        showToast(photo.kind === 'VIDEO' ? '视频已开始下载' : '已导出到本地');
+      } catch {
+        showToast('导出失败，请稍后重试');
+      } finally {
+        setExportBusy(false);
+      }
+    },
+    [exportBusy, renderAlbumItemToBlob, showToast],
+  );
+
+  /** Native Web Share Sheet export (on iOS opens Share Sheet with "存储图像" directly into Apple Photos). */
+  const shareRenderedImage = useCallback(
+    async (photo: AlbumPhoto) => {
+      if (exportBusy) return;
+      setExportBusy(true);
+      try {
+        const rendered = await renderAlbumItemToBlob(photo);
+        if (!rendered) {
+          showToast('准备分享失败，请重试');
+          return;
+        }
+        const file = new File([rendered.blob], rendered.filename, { type: rendered.mime });
+        const canShare = canNavigatorShareFiles([file]);
+        if (!canShare) {
+          triggerLocalFileDownload(rendered.blob, rendered.filename);
+          showToast('当前环境不支持系统分享，已改为本地下载');
+          return;
+        }
+        try {
+          await navigator.share({ files: [file] });
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          // If async canvas rendering expired iOS transient user gesture, open a fresh-tap modal
+          setReadyExport({
+            items: [rendered],
+            files: [file],
+            canShare: true,
+            totalBytes: rendered.blob.size,
+            singleShareFallback: true,
+          });
+        }
+      } catch {
+        showToast('分享失败，请重试');
+      } finally {
+        setExportBusy(false);
+      }
+    },
+    [exportBusy, renderAlbumItemToBlob, showToast],
+  );
+
+  const toggleSelectPhoto = useCallback(
+    (photoId: string, shiftKey = false) => {
+      haptic(6);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (shiftKey && lastSelectedIdRef.current) {
+          const ids = persisted.albumPhotos.map((p) => p.id);
+          const a = ids.indexOf(lastSelectedIdRef.current);
+          const b = ids.indexOf(photoId);
+          if (a >= 0 && b >= 0) {
+            const [lo, hi] = a < b ? [a, b] : [b, a];
+            for (let i = lo; i <= hi; i++) next.add(ids[i]);
+            return next;
+          }
+        }
+        if (next.has(photoId)) next.delete(photoId);
+        else next.add(photoId);
+        return next;
+      });
+      lastSelectedIdRef.current = photoId;
+    },
+    [haptic, persisted.albumPhotos],
+  );
+
+  const handleSelectAllToggle = useCallback(() => {
+    haptic(8);
+    if (selectedIds.size >= persisted.albumPhotos.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(persisted.albumPhotos.map((p) => p.id)));
+    }
+  }, [haptic, selectedIds.size, persisted.albumPhotos]);
+
+  const handleBatchExport = useCallback(async () => {
+    if (exportBusy || batchProgress) return;
+    const targets = persisted.albumPhotos.filter((p) => selectedIds.has(p.id));
+    if (targets.length === 0) return;
+
+    if (targets.length === 1) {
+      await exportRenderedImage(targets[0]);
+      return;
+    }
+
+    setExportBusy(true);
+    setBatchProgress({ done: 0, total: targets.length });
+    try {
+      const items: RenderedAlbumExport[] = [];
+      for (let i = 0; i < targets.length; i++) {
+        const rendered = await renderAlbumItemToBlob(targets[i], i);
+        if (rendered) items.push(rendered);
+        setBatchProgress({ done: i + 1, total: targets.length });
+        // Yield briefly so progress bar repaints smoothly on mobile
+        await new Promise((res) => window.setTimeout(res, 0));
+      }
+
+      if (items.length === 0) {
+        showToast('未能准备导出文件，请重试');
+        return;
+      }
+      if (items.length === 1) {
+        triggerLocalFileDownload(items[0].blob, items[0].filename);
+        showToast('已导出 1 项到本地');
+        return;
+      }
+
+      const files = items.map((it) => new File([it.blob], it.filename, { type: it.mime }));
+      const totalBytes = items.reduce((acc, it) => acc + it.blob.size, 0);
+      setReadyExport({
+        items,
+        files,
+        canShare: canNavigatorShareFiles(files),
+        totalBytes,
+      });
+    } catch {
+      showToast('批量导出处理失败，请重试');
+    } finally {
+      setBatchProgress(null);
+      setExportBusy(false);
+    }
+  }, [exportBusy, batchProgress, persisted.albumPhotos, selectedIds, exportRenderedImage, renderAlbumItemToBlob, showToast]);
+
+  const executeReadyShare = useCallback(async () => {
+    if (!readyExport) return;
+    try {
+      await navigator.share({ files: readyExport.files });
+      setReadyExport(null);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      showToast('系统分享暂不可用，可改用打包下载');
+    }
+  }, [readyExport, showToast]);
+
+  const executeReadyZipDownload = useCallback(async () => {
+    if (!readyExport) return;
+    const snap = readyExport;
+    setReadyExport(null);
+    try {
+      if (snap.items.length === 1) {
+        triggerLocalFileDownload(snap.items[0].blob, snap.items[0].filename);
+        showToast('已导出到本地');
+        return;
+      }
+      const buffers = await Promise.all(snap.items.map((it) => it.blob.arrayBuffer()));
+      const entries: Record<string, Uint8Array> = {};
+      const usedNames = new Set<string>();
+      for (let i = 0; i < snap.items.length; i++) {
+        let name = snap.items[i].filename;
+        let dup = 2;
+        while (usedNames.has(name)) {
+          const dot = name.lastIndexOf('.');
+          name = dot > 0 ? `${name.slice(0, dot)}_${dup}${name.slice(dot)}` : `${name}_${dup}`;
+          dup++;
+        }
+        usedNames.add(name);
+        entries[name] = new Uint8Array(buffers[i]);
+      }
+      // Level 0 (STORE): JPEG/WebM are already compressed, so packing is instant & low-memory
+      const zipBytes = zipSync(entries, { level: 0 });
+      const zipBlob = new Blob([zipBytes.slice()], { type: 'application/zip' });
+      const zipName = `KIGTTS_Album_${formatExportStamp(Date.now())}.zip`;
+      triggerLocalFileDownload(zipBlob, zipName);
+      showToast(`已打包导出 ${snap.items.length} 项 (ZIP)`);
+    } catch {
+      showToast('打包 ZIP 失败，请重试');
+    }
+  }, [readyExport, showToast]);
+
+  const executeReadySequentialDownload = useCallback(() => {
+    if (!readyExport) return;
+    const items = readyExport.items;
+    setReadyExport(null);
+    items.forEach((it, idx) => {
+      window.setTimeout(() => {
+        triggerLocalFileDownload(it.blob, it.filename);
+      }, idx * 260);
+    });
+    showToast(`正在逐张保存 ${items.length} 项到本地`);
+  }, [readyExport, showToast]);
+
+  const handleBatchAddQuickCards = useCallback(() => {
+    const targets = persisted.albumPhotos.filter((p) => selectedIds.has(p.id));
+    if (targets.length === 0) return;
+    const cat = persisted.selectedCategory || persisted.categories[0]?.name || '常用';
+    const baseTs = Date.now();
+    updatePersisted((prev) => ({
+      ...prev,
+      phrases: [
+        ...prev.phrases,
+        ...targets.map((photo, idx) => ({
+          id: `phrase_${baseTs + idx}_${Math.random().toString(36).slice(2, 5)}`,
+          category: cat,
+          title: photo.caption || '相册照片',
+          text: '',
+          type: 'MEDIA' as const,
+          mediaId: photo.mediaId,
+          colorMode: 'DEFAULT' as const,
+          color: '#038387',
+          autoPlay: true,
+        })),
+      ],
+    }));
+    showToast(`已将 ${targets.length} 项添加到「${cat}」快捷卡片`);
+    exitSelectionMode();
+  }, [persisted.albumPhotos, selectedIds, persisted.selectedCategory, persisted.categories, updatePersisted, showToast, exitSelectionMode]);
+
+  const handleBatchDeleteConfirm = useCallback(() => {
+    const targets = persisted.albumPhotos.filter((p) => selectedIds.has(p.id));
+    if (targets.length === 0) {
+      setBatchDeleteOpen(false);
+      return;
+    }
+    const removedSet = new Set(targets.map((p) => p.id));
+    const remaining = persisted.albumPhotos.filter((p) => !removedSet.has(p.id));
+    updatePersisted((prev) => ({
+      ...prev,
+      albumPhotos: prev.albumPhotos.filter((p) => !removedSet.has(p.id)),
+    }));
+    cleanupUnreferencedMedia(targets, remaining);
+    setBatchDeleteOpen(false);
+    exitSelectionMode();
+    showToast(`已删除 ${targets.length} 项`);
+  }, [persisted.albumPhotos, selectedIds, updatePersisted, cleanupUnreferencedMedia, exitSelectionMode, showToast]);
+
+  const renderExportModal = (
+    <ModalDialog
+      open={Boolean(readyExport)}
+      title={
+        readyExport?.singleShareFallback
+          ? '准备就绪'
+          : `已准备好 ${readyExport?.items.length ?? 0} 项`
+      }
+      onClose={() => setReadyExport(null)}
+      maxWidth={380}
+      actions={
+        <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setReadyExport(null)}>
+          取消
+        </button>
+      }
+    >
+      {readyExport && (
+        <div
+          data-testid="album-batch-export-modal"
+          style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+        >
+          <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)' }}>
+            {readyExport.singleShareFallback
+              ? `文件大小约 ${formatByteSize(readyExport.totalBytes)}，轻点下方按钮即可保存。`
+              : isIos && readyExport.canShare
+              ? `共 ${readyExport.items.length} 项（约 ${formatByteSize(readyExport.totalBytes)}）。选择「存至系统相册」可在系统分享菜单中点击「存储 ${readyExport.items.length} 张图像」直接写入相册。`
+              : `共 ${readyExport.items.length} 项（约 ${formatByteSize(readyExport.totalBytes)}），请选择导出方式：`}
+          </div>
+
+          {isIos && readyExport.canShare && (
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              data-testid="album-batch-share-btn"
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={executeReadyShare}
+            >
+              <SymbolIcon name="ios_share" size={18} />
+              <span>
+                {readyExport.items.length === 1
+                  ? '存至系统相册 / 分享'
+                  : `存至系统相册 / 分享 (${readyExport.items.length} 项)`}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`m3e-btn ${isIos && readyExport.canShare ? 'm3e-btn-tonal' : 'm3e-btn-filled'}`}
+            data-testid="album-batch-zip-btn"
+            style={{ width: '100%', justifyContent: 'center' }}
+            onClick={executeReadyZipDownload}
+          >
+            <SymbolIcon name={readyExport.items.length === 1 ? 'download' : 'folder_zip'} size={18} />
+            <span>
+              {readyExport.items.length === 1
+                ? '下载文件到本地'
+                : `打包为 ZIP 下载 (${readyExport.items.length} 项)`}
+            </span>
+          </button>
+
+          {!isIos && readyExport.canShare && (
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-tonal"
+              data-testid="album-batch-share-btn"
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={executeReadyShare}
+            >
+              <SymbolIcon name="share" size={18} />
+              <span>系统分享 ({readyExport.items.length} 项)</span>
+            </button>
+          )}
+
+          {!isIos && readyExport.items.length > 1 && (
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-tonal"
+              data-testid="album-batch-seq-btn"
+              style={{ width: '100%', justifyContent: 'center' }}
+              onClick={executeReadySequentialDownload}
+            >
+              <SymbolIcon name="download" size={18} />
+              <span>逐张保存到本地 ({readyExport.items.length} 项)</span>
+            </button>
+          )}
+        </div>
+      )}
+    </ModalDialog>
   );
 
   // Layer 3: Dedicated Photo Editor (separate from Preview)
@@ -1561,146 +2158,352 @@ export const AlbumScreen: React.FC<{ initialPhotoId?: string }> = ({ initialPhot
     : null;
   if (editingPhoto) {
     return (
-      <AlbumPhotoEditor
-        photo={editingPhoto}
-        src={urls[editingPhoto.id]}
-        customLuts={persisted.customLuts}
-        customLutMap={customLutMap}
-        onCancel={() => setEditingId(null)}
-        onSave={(patch) => {
-          updatePhoto(editingPhoto.id, patch);
-          setEditingId(null);
-          showToast('已保存编辑');
-        }}
-        onExportDraft={exportRenderedImage}
-      />
+      <>
+        <AlbumPhotoEditor
+          photo={editingPhoto}
+          src={urls[editingPhoto.id]}
+          customLuts={persisted.customLuts}
+          customLutMap={customLutMap}
+          onCancel={() => setEditingId(null)}
+          onSave={(patch) => {
+            updatePhoto(editingPhoto.id, patch);
+            setEditingId(null);
+            showToast('已保存编辑');
+          }}
+          onExportDraft={exportRenderedImage}
+        />
+        {renderExportModal}
+      </>
     );
   }
 
   // Layer 2: Immersive Full-Screen Preview (separate from Editor)
   if (previewId && persisted.albumPhotos.some((p) => p.id === previewId)) {
     return (
-      <AlbumPreviewOverlay
-        photos={persisted.albumPhotos}
-        currentId={previewId}
-        urls={urls}
-        customLutMap={customLutMap}
-        onSelectId={setPreviewId}
-        onClose={() => setPreviewId(null)}
-        onOpenEditor={(photo) => setEditingId(photo.id)}
-        onExport={exportRenderedImage}
-        onAddQuickCard={handleAddQuickCard}
-        onDelete={handleDeletePhoto}
-      />
+      <>
+        <AlbumPreviewOverlay
+          photos={persisted.albumPhotos}
+          currentId={previewId}
+          urls={urls}
+          customLutMap={customLutMap}
+          exportBusy={exportBusy}
+          canShareSheet={hasNativeShare}
+          onSelectId={setPreviewId}
+          onClose={() => setPreviewId(null)}
+          onOpenEditor={(photo) => setEditingId(photo.id)}
+          onExport={exportRenderedImage}
+          onShare={shareRenderedImage}
+          onAddQuickCard={handleAddQuickCard}
+          onDelete={handleDeletePhoto}
+        />
+        {renderExportModal}
+      </>
     );
   }
 
-  // Layer 1: Album Grid Overview
+  const allSelected =
+    persisted.albumPhotos.length > 0 && selectedIds.size >= persisted.albumPhotos.length;
+  const selectedCount = selectedIds.size;
+
+  // Layer 1: Album Grid Overview (supports long-press multi-select & batch export/delete)
   return (
-    <PageScaffold
-      title={t('nav.album', undefined, '相册')}
-      onBack={navigateBack}
-      actions={
-        <>
-          <label className="plain-icon-btn" title="导入照片" style={{ cursor: 'pointer' }}>
-            <SymbolIcon name="add_photo_alternate" size={22} />
-            <input
-              type="file"
-              accept="image/*,video/*"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handleImport(f);
-              }}
-            />
-          </label>
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <PageScaffold
+        title={
+          selectionMode
+            ? selectedCount > 0
+              ? `已选 ${selectedCount} 项`
+              : '选择照片'
+            : t('nav.album', undefined, '相册')
+        }
+        large={!selectionMode}
+        onBack={selectionMode ? exitSelectionMode : navigateBack}
+        actions={
+          selectionMode ? (
+            <>
+              <button
+                type="button"
+                className="m3e-btn m3e-btn-tonal"
+                data-testid="album-select-all"
+                style={{ minHeight: 36, padding: '0 14px', fontSize: 13 }}
+                onClick={handleSelectAllToggle}
+              >
+                {allSelected ? '取消全选' : '全选'}
+              </button>
+              <button
+                type="button"
+                className="m3e-btn m3e-btn-text"
+                data-testid="album-select-done"
+                style={{ minHeight: 36, padding: '0 10px', fontSize: 13 }}
+                onClick={exitSelectionMode}
+              >
+                完成
+              </button>
+            </>
+          ) : (
+            <>
+              {persisted.albumPhotos.length > 0 && (
+                <button
+                  type="button"
+                  className="plain-icon-btn"
+                  data-testid="album-select-toggle"
+                  title="多选管理"
+                  aria-label="多选管理"
+                  onClick={() => {
+                    haptic(8);
+                    setSelectionMode(true);
+                    setSelectedIds(new Set());
+                    lastSelectedIdRef.current = null;
+                  }}
+                >
+                  <SymbolIcon name="checklist" size={22} />
+                </button>
+              )}
+              <label className="plain-icon-btn" title="导入照片" style={{ cursor: 'pointer' }}>
+                <SymbolIcon name="add_photo_alternate" size={22} />
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  data-testid="album-import-input"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      handleImportFiles(e.target.files);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className="m3e-btn m3e-btn-tonal"
+                style={{ minHeight: 38, padding: '0 14px' }}
+                onClick={() => navigate({ name: 'camera' })}
+              >
+                <SymbolIcon name="photo_camera" size={18} />
+                <span>去拍照</span>
+              </button>
+            </>
+          )
+        }
+      >
+        {persisted.albumPhotos.length === 0 ? (
+          <div
+            style={{
+              padding: 40,
+              borderRadius: 'var(--kigtts-corner)',
+              background: 'var(--md-sys-color-surface-container)',
+              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+              color: 'var(--md-sys-color-on-surface-variant)',
+            }}
+          >
+            <SymbolIcon name="photo_library" size={44} />
+            <div>内置相册还是空的，拍一张照片或导入本地照片试试吧！</div>
+          </div>
+        ) : (
+          <div
+            data-testid="album-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+              gap: 10,
+              paddingBottom: selectionMode ? 104 : 16,
+            }}
+          >
+            {persisted.albumPhotos.map((p) => {
+              const filterDef = PHOTO_FILTERS.find((f) => f.id === p.filter);
+              const isSelected = selectionMode && selectedIds.has(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  data-testid={`album-item-${p.id}`}
+                  data-selected={isSelected ? 'true' : 'false'}
+                  className={`album-grid-tile ${isSelected ? 'is-selected' : ''}`}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse' && e.button !== 0) return;
+                    if (selectionMode) return;
+                    clearLongPressTimer();
+                    const startX = e.clientX;
+                    const startY = e.clientY;
+                    longPressRef.current = {
+                      photoId: p.id,
+                      startX,
+                      startY,
+                      timer: window.setTimeout(() => {
+                        longPressRef.current.timer = null;
+                        suppressClickUntilRef.current = performance.now() + 450;
+                        haptic(16);
+                        setSelectionMode(true);
+                        setSelectedIds(new Set([p.id]));
+                        lastSelectedIdRef.current = p.id;
+                      }, 420),
+                    };
+                  }}
+                  onPointerMove={(e) => {
+                    if (longPressRef.current.timer === null) return;
+                    const dist = Math.hypot(
+                      e.clientX - longPressRef.current.startX,
+                      e.clientY - longPressRef.current.startY,
+                    );
+                    if (dist > 10) clearLongPressTimer();
+                  }}
+                  onPointerUp={clearLongPressTimer}
+                  onPointerCancel={clearLongPressTimer}
+                  onPointerLeave={clearLongPressTimer}
+                  onClick={(e) => {
+                    if (performance.now() < suppressClickUntilRef.current) {
+                      e.preventDefault();
+                      return;
+                    }
+                    if (selectionMode) {
+                      toggleSelectPhoto(p.id, e.shiftKey);
+                      return;
+                    }
+                    setPreviewId(p.id);
+                    setEditingId(null);
+                  }}
+                >
+                  <div className="album-grid-tile-media">
+                    {p.kind === 'VIDEO' ? (
+                      <div
+                        style={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: '#181c1d',
+                          color: '#fff',
+                        }}
+                      >
+                        <SymbolIcon name="videocam" size={34} />
+                      </div>
+                    ) : urls[p.id] ? (
+                      <img
+                        src={urls[p.id]}
+                        alt={p.caption || '照片'}
+                        draggable={false}
+                        style={{
+                          filter:
+                            p.filter !== 'ORIGINAL' && filterDef && filterDef.cssPreview !== 'none'
+                              ? filterDef.cssPreview
+                              : undefined,
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                  {selectionMode && (
+                    <span className="album-grid-check" aria-hidden="true">
+                      {isSelected && <SymbolIcon name="check" size={16} />}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </PageScaffold>
+
+      {/* Sticky Floating M3E Multi-Select Bottom Action Bar */}
+      {selectionMode && (
+        <div
+          className="album-selection-bar"
+          data-testid="album-selection-bar"
+          role="toolbar"
+          aria-label="相册多选操作栏"
+        >
+          <button
+            type="button"
+            className="m3e-btn m3e-btn-filled"
+            data-testid="album-batch-export"
+            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
+            style={{ flex: 1, minWidth: 0, justifyContent: 'center', padding: '0 14px' }}
+            onClick={handleBatchExport}
+          >
+            <SymbolIcon name="download" size={18} />
+            <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {batchProgress
+                ? `处理 ${batchProgress.done}/${batchProgress.total}…`
+                : selectedCount > 0
+                ? `导出 (${selectedCount})`
+                : '批量导出'}
+            </span>
+          </button>
+
           <button
             type="button"
             className="m3e-btn m3e-btn-tonal"
-            style={{ minHeight: 38, padding: '0 14px' }}
-            onClick={() => navigate({ name: 'camera' })}
+            data-testid="album-batch-quickcard"
+            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
+            title="添加到快捷卡片"
+            style={{ padding: '0 12px', flexShrink: 0 }}
+            onClick={handleBatchAddQuickCards}
           >
-            <SymbolIcon name="photo_camera" size={18} />
-            <span>去拍照</span>
+            <SymbolIcon name="add_to_photos" size={18} />
+            <span>卡片</span>
           </button>
-        </>
-      }
-    >
-      {persisted.albumPhotos.length === 0 ? (
-        <div
-          style={{
-            padding: 40,
-            borderRadius: 'var(--kigtts-corner)',
-            background: 'var(--md-sys-color-surface-container)',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 12,
-            color: 'var(--md-sys-color-on-surface-variant)',
-          }}
-        >
-          <SymbolIcon name="photo_library" size={44} />
-          <div>内置相册还是空的，拍一张照片或导入本地照片试试吧！</div>
-        </div>
-      ) : (
-        <div
-          data-testid="album-grid"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}
-        >
-          {persisted.albumPhotos.map((p) => {
-            const filterDef = PHOTO_FILTERS.find((f) => f.id === p.filter);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                data-testid={`album-item-${p.id}`}
-                onClick={() => {
-                  setPreviewId(p.id);
-                  setEditingId(null);
-                }}
-                style={{
-                  position: 'relative',
-                  aspectRatio: '1 / 1',
-                  borderRadius: 'var(--kigtts-corner-home)',
-                  overflow: 'hidden',
-                  background: 'var(--md-sys-color-surface-container-low)',
-                }}
-              >
-                {p.kind === 'VIDEO' ? (
-                  <div
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: '#181c1d',
-                      color: '#fff',
-                    }}
-                  >
-                    <SymbolIcon name="videocam" size={34} />
-                  </div>
-                ) : urls[p.id] ? (
-                  <img
-                    src={urls[p.id]}
-                    alt={p.caption || '照片'}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      filter:
-                        p.filter !== 'ORIGINAL' && filterDef && filterDef.cssPreview !== 'none'
-                          ? filterDef.cssPreview
-                          : undefined,
-                    }}
-                  />
-                ) : null}
-              </button>
-            );
-          })}
+
+          <button
+            type="button"
+            className="m3e-btn m3e-btn-tonal"
+            data-testid="album-batch-delete"
+            disabled={selectedCount === 0 || exportBusy || Boolean(batchProgress)}
+            style={{
+              padding: '0 12px',
+              flexShrink: 0,
+              background:
+                selectedCount > 0
+                  ? 'var(--md-sys-color-error-container)'
+                  : undefined,
+              color:
+                selectedCount > 0
+                  ? 'var(--md-sys-color-on-error-container)'
+                  : undefined,
+            }}
+            onClick={() => setBatchDeleteOpen(true)}
+          >
+            <SymbolIcon name="delete_outline" size={18} />
+            <span>删除</span>
+          </button>
         </div>
       )}
-    </PageScaffold>
+
+      {/* Batch Delete Confirmation Dialog */}
+      <ModalDialog
+        open={batchDeleteOpen}
+        title={`删除选中的 ${selectedCount} 项？`}
+        onClose={() => setBatchDeleteOpen(false)}
+        maxWidth={360}
+        actions={
+          <>
+            <button type="button" className="m3e-btn m3e-btn-text" onClick={() => setBatchDeleteOpen(false)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              data-testid="album-batch-delete-confirm"
+              style={{ background: 'var(--md-sys-color-error)', color: 'var(--md-sys-color-on-error)' }}
+              onClick={handleBatchDeleteConfirm}
+            >
+              确认删除
+            </button>
+          </>
+        }
+      >
+        <div style={{ fontSize: 13.5, color: 'var(--md-sys-color-on-surface-variant)' }}>
+          删除后将从网页本地相册移除这 {selectedCount} 项内容，无法撤销。
+        </div>
+      </ModalDialog>
+
+      {renderExportModal}
+    </div>
   );
 };

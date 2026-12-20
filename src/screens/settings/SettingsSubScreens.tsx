@@ -900,12 +900,23 @@ export const CameraSettingsScreen: React.FC = () => {
         )}
         <ToggleSetting
           title="拍照自动保存到本地"
-          summary="在 KIGTTS 相机拍照后自动下载保存一份到设备本地"
+          summary={
+            isIos
+              ? 'iOS 端默认关闭，避免拍照频繁弹出下载确认；开启后在 KIGTTS 相机拍照会自动下载保存到本地'
+              : '在 KIGTTS 相机拍照后自动下载保存一份到设备本地'
+          }
           icon="download"
           position="LAST"
           checked={cam.autoSaveToDevice}
           onChange={(v) =>
-            updatePersisted((p) => ({ ...p, camera: { ...p.camera, autoSaveToDevice: v } }))
+            updatePersisted((p) => ({
+              ...p,
+              camera: {
+                ...p.camera,
+                autoSaveToDevice: v,
+                autoSaveToDeviceCustomized: true,
+              },
+            }))
           }
         />
       </SettingsGroup>

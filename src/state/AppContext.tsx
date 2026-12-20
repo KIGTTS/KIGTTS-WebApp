@@ -135,7 +135,8 @@ export const DEFAULT_CAMERA: CameraSettings = {
   timerSeconds: 0,
   preferSystemCamera: false,
   cameraChoicePrompted: false,
-  autoSaveToDevice: true,
+  autoSaveToDevice: !isIosDevice(),
+  autoSaveToDeviceCustomized: false,
   iosCameraShortcutName: '',
 };
 
@@ -249,14 +250,26 @@ function loadPersisted(): PersistedState {
           ...(parsed.quickActions?.gestureBindings ?? {}),
         },
       },
-      camera: {
-        ...DEFAULT_CAMERA,
-        ...(parsed.camera ?? {}),
-        effects: {
-          ...DEFAULT_CAMERA.effects!,
-          ...(parsed.camera?.effects ?? {}),
-        },
-      },
+      camera: (() => {
+        const rawCam: Partial<CameraSettings> = parsed.camera ?? {};
+        const autoSaveCustomized = Boolean(rawCam.autoSaveToDeviceCustomized);
+        const resolvedAutoSave =
+          isIosDevice() && !autoSaveCustomized
+            ? false
+            : typeof rawCam.autoSaveToDevice === 'boolean'
+            ? rawCam.autoSaveToDevice
+            : !isIosDevice();
+        return {
+          ...DEFAULT_CAMERA,
+          ...rawCam,
+          autoSaveToDevice: resolvedAutoSave,
+          autoSaveToDeviceCustomized: autoSaveCustomized,
+          effects: {
+            ...DEFAULT_CAMERA.effects!,
+            ...(rawCam.effects ?? {}),
+          },
+        };
+      })(),
       customLuts: Array.isArray(parsed.customLuts) ? parsed.customLuts : [],
       customExpressions: Array.isArray(parsed.customExpressions) ? parsed.customExpressions : [],
       expressionOrder: Array.isArray(parsed.expressionOrder) ? parsed.expressionOrder : [],
@@ -1389,4 +1402,4 @@ export function useApp() {
   return ctx;
 }
 
-export { DEFAULT_PRESET_IDS, deleteMediaRecord, getMediaObjectUrl, saveMediaBlob };
+export { DEFAULT_PRESET_IDS, deleteMediaRecord, getMediaObjectUrl, getMediaRecord, saveMediaBlob };

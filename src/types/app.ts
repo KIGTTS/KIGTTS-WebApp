@@ -276,8 +276,10 @@ export interface CameraSettings {
   preferSystemCamera: boolean;
   /** Whether the first-run camera choice modal has been answered */
   cameraChoicePrompted: boolean;
-  /** Auto-download captured KIGTTS photos to local device storage */
+  /** Auto-download captured KIGTTS photos to local device storage (defaults to false on iOS, true on Android/Desktop) */
   autoSaveToDevice: boolean;
+  /** Whether the user has explicitly toggled autoSaveToDevice (used to migrate legacy iOS defaults cleanly) */
+  autoSaveToDeviceCustomized?: boolean;
   /** Optional iOS Shortcuts name (e.g. "打开相机") to jump straight into standalone Camera.app on iOS */
   iosCameraShortcutName?: string;
 }
