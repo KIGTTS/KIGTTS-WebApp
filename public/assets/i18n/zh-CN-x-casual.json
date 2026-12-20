@@ -244,5 +244,13 @@
   "backup.presets_restored": "选中的分组加好啦",
   "camera.temporary_shutter": "临时快门",
   "camera.volume_shutter_tip": "音量键也能拍照",
-  "camera.volume_shutter_tip_body": "按一下音量加或减，就能拍一张"
+  "camera.volume_shutter_tip_body": "按一下音量加或减，就能拍一张",
+  "feedback.page_keys": "快捷文本翻页键",
+  "feedback.page_keys.hint": "上下翻页，左右换组",
+  "feedback.page_keys.prompt": "要打开快捷文本翻页键吗？",
+  "feedback.page_keys.explain": "用墨水屏时，点一下就能翻页，不用来回滑。上下翻页，左右换组，之后也能在「操作反馈」里改",
+  "quick.page_up": "上一页",
+  "quick.page_down": "下一页",
+  "quick.prev_group": "上一组",
+  "quick.next_group": "下一组"
 }

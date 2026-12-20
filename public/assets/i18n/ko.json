@@ -1758,5 +1758,13 @@
   "camera.palette.white": "흰색",
   "camera.palette.black": "검은색",
   "camera.palette.custom": "사용자 지정",
-  "camera.watermark_custom_color": "테두리 색상 선택"
+  "camera.watermark_custom_color": "테두리 색상 선택",
+  "feedback.page_keys": "빠른 문구 페이지 버튼",
+  "feedback.page_keys.hint": "위아래로 페이지를 넘기고 좌우로 그룹을 전환합니다",
+  "feedback.page_keys.prompt": "빠른 문구 페이지 버튼을 켤까요?",
+  "feedback.page_keys.explain": "전자잉크 화면에서는 스와이프보다 탭이 편해요. 위아래 버튼으로 페이지를 넘기고 좌우 버튼으로 그룹을 바꿀 수 있어요. 나중에 ‘조작 피드백’에서 변경할 수 있어요.",
+  "quick.page_up": "이전 페이지",
+  "quick.page_down": "다음 페이지",
+  "quick.prev_group": "이전 그룹",
+  "quick.next_group": "다음 그룹"
 }

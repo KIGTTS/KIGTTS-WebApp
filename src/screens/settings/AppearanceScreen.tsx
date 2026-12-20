@@ -11,6 +11,7 @@ import { extractSeedFromBlob } from '../../theme/colorEngine';
 import {
   ColorPickerModal,
   DetentSlider,
+  M3Checkbox,
   ModalDialog,
   PageScaffold,
   SegmentedChoice,
@@ -30,12 +31,19 @@ export const AppearanceScreen: React.FC = () => {
     navigateBack,
     backgroundUrl,
     showToast,
+    quickPageKeysPromptOpen,
+    answerQuickPageKeysPrompt,
   } = useApp();
   const { t } = useI18n();
 
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [placeholderDialog, setPlaceholderDialog] = useState(false);
   const [placeholderDraft, setPlaceholderDraft] = useState('');
+  const [skipPageKeysPrompt, setSkipPageKeysPrompt] = useState(false);
+
+  useEffect(() => {
+    if (quickPageKeysPromptOpen) setSkipPageKeysPrompt(false);
+  }, [quickPageKeysPromptOpen]);
 
   // Draggable bottom sheet state matching AppearanceSettingsScreen.kt
   const layoutRef = useRef<HTMLDivElement | null>(null);
@@ -715,6 +723,75 @@ export const AppearanceScreen: React.FC = () => {
         }}
         onClose={() => setColorPickerOpen(false)}
       />
+
+      {/* E-Ink Recommendation Prompt for Quick Phrase Paging Controls (`QuickPageKeysPrompt.kt`) */}
+      <ModalDialog
+        open={quickPageKeysPromptOpen}
+        title={t('feedback.page_keys.prompt', undefined, '开启快捷文本翻页键？')}
+        onClose={() => answerQuickPageKeysPrompt(false, skipPageKeysPrompt)}
+        maxWidth={400}
+        actions={
+          <>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-text"
+              data-testid="page-keys-prompt-dismiss"
+              onClick={() => answerQuickPageKeysPrompt(false, skipPageKeysPrompt)}
+            >
+              {t('quick.not_now', undefined, '暂不开启')}
+            </button>
+            <button
+              type="button"
+              className="m3e-btn m3e-btn-filled"
+              data-testid="page-keys-prompt-enable"
+              onClick={() => answerQuickPageKeysPrompt(true, skipPageKeysPrompt)}
+            >
+              {t('action.enable', undefined, '开启')}
+            </button>
+          </>
+        }
+      >
+        <div
+          data-testid="quick-page-keys-prompt"
+          style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
+          <p style={{ margin: 0, lineHeight: 1.55 }}>
+            {t(
+              'feedback.page_keys.explain',
+              undefined,
+              '墨水屏上点按比滑动更清晰。用上下键翻页，左右键切换分组。稍后也可以在「操作反馈」里调整',
+            )}
+          </p>
+          <div
+            role="checkbox"
+            aria-checked={skipPageKeysPrompt}
+            tabIndex={0}
+            data-testid="page-keys-prompt-never"
+            onClick={() => setSkipPageKeysPrompt((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setSkipPageKeysPrompt((v) => !v);
+              }
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              cursor: 'pointer',
+              userSelect: 'none',
+              padding: '4px 0',
+            }}
+          >
+            <M3Checkbox
+              checked={skipPageKeysPrompt}
+              onChange={setSkipPageKeysPrompt}
+              ariaLabel={t('theme.skip_prompt', undefined, '下次不再提醒')}
+            />
+            <span style={{ fontSize: 14 }}>{t('theme.skip_prompt', undefined, '下次不再提醒')}</span>
+          </div>
+        </div>
+      </ModalDialog>
     </PageScaffold>
   );
 };

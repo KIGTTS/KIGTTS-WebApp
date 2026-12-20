@@ -1758,5 +1758,13 @@
   "camera.palette.white": "白",
   "camera.palette.black": "黒",
   "camera.palette.custom": "カスタム",
-  "camera.watermark_custom_color": "フレームの色を選ぶ"
+  "camera.watermark_custom_color": "フレームの色を選ぶ",
+  "feedback.page_keys": "定型文のページ送りボタン",
+  "feedback.page_keys.hint": "上下でページをめくり、左右でグループを切り替えます",
+  "feedback.page_keys.prompt": "定型文のページ送りボタンを使いますか？",
+  "feedback.page_keys.explain": "電子ペーパーではタップでの操作がおすすめです。上下でページを、左右でグループを切り替えます。あとから「操作フィードバック」で変更できます。",
+  "quick.page_up": "前のページ",
+  "quick.page_down": "次のページ",
+  "quick.prev_group": "前のグループ",
+  "quick.next_group": "次のグループ"
 }

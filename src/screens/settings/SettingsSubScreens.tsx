@@ -350,14 +350,19 @@ export const RecognitionSettingsScreen: React.FC = () => {
 };
 
 export const FeedbackSettingsScreen: React.FC = () => {
-  const { persisted, updatePersisted, navigateBack, backgroundUrl } = useApp();
+  const { persisted, updatePersisted, setQuickPageKeys, navigateBack, backgroundUrl } = useApp();
+  const { t } = useI18n();
   const hasBackdrop = Boolean(backgroundUrl) && persisted.theme.secondaryPageBackground && !persisted.theme.inkScreen;
 
   return (
-    <PageScaffold title="操作反馈" onBack={navigateBack} hasBackdrop={hasBackdrop}>
+    <PageScaffold
+      title={t('settings.category.feedback', undefined, '操作反馈')}
+      onBack={navigateBack}
+      hasBackdrop={hasBackdrop}
+    >
       <SettingsGroup title="交互反馈" hasBackdrop={hasBackdrop}>
         <ToggleSetting
-          title="触感反馈"
+          title={t('feedback.haptic', undefined, '触感反馈')}
           icon="vibration"
           position="FIRST"
           checked={persisted.feedback.hapticsEnabled}
@@ -369,13 +374,24 @@ export const FeedbackSettingsScreen: React.FC = () => {
           title="边缘滑动返回"
           summary="在屏幕下方左右边缘向内滑动返回"
           icon="swipe"
-          position="MIDDLE"
+          position="LAST"
           checked={persisted.feedback.edgeSwipeBack}
           onChange={(v) =>
             updatePersisted((p) => ({ ...p, feedback: { ...p.feedback, edgeSwipeBack: v } }))
           }
         />
-        <SettingItem title="展示媒体时快捷栏" icon="view_agenda" position="LAST">
+      </SettingsGroup>
+
+      <SettingsGroup title={t('feedback.quick_phrases', undefined, '快捷文本')} hasBackdrop={hasBackdrop}>
+        <ToggleSetting
+          title={t('feedback.page_keys', undefined, '快捷文本翻页键')}
+          summary={t('feedback.page_keys.hint', undefined, '上下翻页，左右切换分组')}
+          icon="unfold_more"
+          position="FIRST"
+          checked={Boolean(persisted.feedback.quickPageKeys)}
+          onChange={setQuickPageKeys}
+        />
+        <SettingItem title={t('feedback.media_collapse', undefined, '展示媒体时快捷栏')} icon="view_agenda" position="LAST">
           <SegmentedChoice<'KEEP' | 'PEEK' | 'COLLAPSE'>
             value={persisted.feedback.mediaQuickTextCollapse}
             onChange={(m) =>

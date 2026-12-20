@@ -1758,5 +1758,13 @@
   "camera.palette.white": "White",
   "camera.palette.black": "Black",
   "camera.palette.custom": "Custom",
-  "camera.watermark_custom_color": "Custom frame color"
+  "camera.watermark_custom_color": "Custom frame color",
+  "feedback.page_keys": "Quick phrase page buttons",
+  "feedback.page_keys.hint": "Use up and down to turn pages, left and right to switch groups",
+  "feedback.page_keys.prompt": "Enable quick phrase page buttons?",
+  "feedback.page_keys.explain": "Tapping is easier on an e-ink screen. Use up and down to turn pages and left and right to switch groups. You can change this later in Interaction feedback.",
+  "quick.page_up": "Previous page",
+  "quick.page_down": "Next page",
+  "quick.prev_group": "Previous group",
+  "quick.next_group": "Next group"
 }

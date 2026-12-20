@@ -103,6 +103,8 @@ export const DEFAULT_FEEDBACK: FeedbackSettings = {
   hapticsEnabled: true,
   edgeSwipeBack: isIosDevice(),
   mediaQuickTextCollapse: 'KEEP',
+  quickPageKeys: false,
+  skipQuickPageKeysPrompt: false,
 };
 
 export const DEFAULT_QUICK_ACTIONS: QuickActionSettings = {
@@ -306,6 +308,9 @@ export interface AppContextValue {
   setSubtitleAppearance: (next: SubtitleAppearance | ((prev: SubtitleAppearance) => SubtitleAppearance)) => void;
   setLed: (next: LedSettings | ((prev: LedSettings) => LedSettings)) => void;
   setLanguage: (lang: UiLanguageCode) => void;
+  quickPageKeysPromptOpen: boolean;
+  setQuickPageKeys: (enabled: boolean) => void;
+  answerQuickPageKeysPrompt: (enable: boolean, never: boolean) => void;
   // Navigation
   destination: Destination;
   stack: StackEntry[];
@@ -439,6 +444,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  // E-ink recommendation prompt for quick phrase paging controls (`QuickPageKeysPreference.kt`)
+  const [quickPageKeysPromptOpen, setQuickPageKeysPromptOpen] = useState(false);
+  const prevInkScreenRef = useRef(persisted.theme.inkScreen);
+  const quickPageKeysRef = useRef(persisted.feedback.quickPageKeys);
+  quickPageKeysRef.current = persisted.feedback.quickPageKeys;
+  const skipQuickPageKeysPromptRef = useRef(persisted.feedback.skipQuickPageKeysPrompt);
+  skipQuickPageKeysPromptRef.current = persisted.feedback.skipQuickPageKeysPrompt;
+
+  useEffect(() => {
+    const prevInk = prevInkScreenRef.current;
+    const nextInk = persisted.theme.inkScreen;
+    prevInkScreenRef.current = nextInk;
+    if (prevInk === nextInk) return;
+    setQuickPageKeysPromptOpen(
+      nextInk && !quickPageKeysRef.current && !skipQuickPageKeysPromptRef.current,
+    );
+  }, [persisted.theme.inkScreen]);
+
+  const setQuickPageKeys = useCallback((enabled: boolean) => {
+    setPersisted((prev) => ({
+      ...prev,
+      feedback: { ...prev.feedback, quickPageKeys: enabled },
+    }));
+    setQuickPageKeysPromptOpen(false);
+  }, []);
+
+  const answerQuickPageKeysPrompt = useCallback((enable: boolean, never: boolean) => {
+    setPersisted((prev) => ({
+      ...prev,
+      feedback: {
+        ...prev.feedback,
+        ...(never ? { skipQuickPageKeysPrompt: true } : {}),
+        ...(enable ? { quickPageKeys: true } : {}),
+      },
+    }));
+    setQuickPageKeysPromptOpen(false);
+  }, []);
 
   // Shared incoming card via URL hash
   const [incomingSharedCard, setIncomingSharedCard] = useState<PersonalProfile | null>(null);
@@ -1214,9 +1257,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         }
+        const importedInk = Boolean(data.state?.theme?.inkScreen);
+        prevInkScreenRef.current = importedInk;
+        setQuickPageKeysPromptOpen(false);
         setPersisted((prev) => ({
           ...prev,
           ...data.state,
+          feedback: { ...DEFAULT_FEEDBACK, ...(data.state.feedback ?? {}) },
           onboardingDone: true,
         }));
         showToast('备份还原成功');
@@ -1281,6 +1328,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSubtitleAppearance,
       setLed,
       setLanguage,
+      quickPageKeysPromptOpen,
+      setQuickPageKeys,
+      answerQuickPageKeysPrompt,
       destination,
       stack,
       exitingEntries,
@@ -1343,6 +1393,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSubtitleAppearance,
       setLed,
       setLanguage,
+      quickPageKeysPromptOpen,
+      setQuickPageKeys,
+      answerQuickPageKeysPrompt,
       destination,
       stack,
       exitingEntries,

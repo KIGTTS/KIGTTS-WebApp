@@ -19,6 +19,87 @@ import {
 const { COLLAPSED: COLLAPSED_H, PEEK: PEEK_H, ROW_HEIGHT } = HOME_PANEL_SIZES;
 const { COLLAPSED: COLLAPSED_W, CHROME: LANDSCAPE_CHROME } = LANDSCAPE_PANEL_SIZES;
 
+/** Exact port of Android `QuickPageKeys.kt` `quickPageDistance()` (counts whole tiles without skipping an oversized tile). */
+export function quickPageDistance(viewport: number, item: number, spacing: number): number {
+  if (viewport <= 0 || item <= 0) return 0;
+  if (viewport < item) return viewport;
+  const stride = item + spacing;
+  return Math.floor((viewport + spacing) / stride) * stride;
+}
+
+/** Exact port of Android `QuickPageKeys.kt` `QuickPageCapsule()` (horizontal in portrait chrome, vertical in landscape chrome). */
+const QuickPageCapsule = React.memo<{
+  capsuleRef?: React.RefObject<HTMLDivElement | null>;
+  groups: boolean;
+  vertical: boolean;
+  ink: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  backLabel: string;
+  forwardLabel: string;
+  onStep: (step: -1 | 1) => void;
+  style?: React.CSSProperties;
+}>(({
+  capsuleRef,
+  groups,
+  vertical,
+  ink,
+  canBack,
+  canForward,
+  backLabel,
+  forwardLabel,
+  onStep,
+  style,
+}) => {
+  const backIcon = groups ? 'chevron_left' : 'expand_less';
+  const forwardIcon = groups ? 'chevron_right' : 'expand_more';
+  return (
+    <div
+      ref={capsuleRef}
+      className={`quick-page-capsule ${vertical ? 'is-vertical' : ''}`}
+      data-testid={groups ? 'quick-group-keys' : 'quick-page-keys'}
+      style={style}
+    >
+      <button
+        type="button"
+        className={`quick-page-btn ${!canBack ? 'is-disabled' : ''}`}
+        aria-label={backLabel}
+        title={backLabel}
+        disabled={!canBack}
+        onClick={() => onStep(-1)}
+      >
+        <SymbolIcon
+          name={backIcon}
+          size={ink && !canBack ? 16 : 22}
+          className={`quick-page-icon ${!canBack ? 'is-disabled' : ''}`}
+          style={{
+            opacity: ink || canBack ? 1 : 0.38,
+            transition: ink ? 'none' : 'opacity 140ms ease',
+          }}
+        />
+      </button>
+      <button
+        type="button"
+        className={`quick-page-btn ${!canForward ? 'is-disabled' : ''}`}
+        aria-label={forwardLabel}
+        title={forwardLabel}
+        disabled={!canForward}
+        onClick={() => onStep(1)}
+      >
+        <SymbolIcon
+          name={forwardIcon}
+          size={ink && !canForward ? 16 : 22}
+          className={`quick-page-icon ${!canForward ? 'is-disabled' : ''}`}
+          style={{
+            opacity: ink || canForward ? 1 : 0.38,
+            transition: ink ? 'none' : 'opacity 140ms ease',
+          }}
+        />
+      </button>
+    </div>
+  );
+});
+
 function resolveConnectedTileCorners(
   idx: number,
   total: number,
@@ -120,7 +201,7 @@ const QuickPhraseList = React.memo<{
   cornerOuter: number;
   cornerInner: number;
   hiddenKey: string | null;
-  scrollRef: React.RefObject<HTMLDivElement | null>;
+  scrollRef: React.Ref<HTMLDivElement>;
   registerItem: (key: string) => (el: HTMLElement | null) => void;
   onStartReorder: (id: string, e: React.PointerEvent<HTMLButtonElement>) => void;
   onTileClick: (phrase: QuickPhrase) => void;
@@ -320,6 +401,7 @@ const QuickCategoryTabs = React.memo<{
   categories: CategoryItem[];
   selectedCat: string;
   ink: boolean;
+  reducedMotion: boolean;
   initialOpacity: number;
   hiddenKey: string | null;
   tabsRef: React.RefObject<HTMLDivElement | null>;
@@ -331,6 +413,7 @@ const QuickCategoryTabs = React.memo<{
   categories,
   selectedCat,
   ink,
+  reducedMotion,
   initialOpacity,
   hiddenKey,
   tabsRef,
@@ -381,6 +464,24 @@ const QuickCategoryTabs = React.memo<{
       applyPressedTab(null);
     }
   }, [hiddenKey, applyPressedTab]);
+
+  // Keep active category tab visible when switching groups via swipe or page keys (`CategoryTabs.kt:60-64`)
+  useEffect(() => {
+    const bar = tabsRef.current;
+    if (!bar) return;
+    const idx = categories.findIndex((c) => c.name === selectedCat);
+    if (idx < 0) return;
+    const btn = bar.children[idx] as HTMLElement | undefined;
+    if (!btn) return;
+    const left = btn.offsetLeft;
+    const right = left + btn.offsetWidth;
+    const viewLeft = bar.scrollLeft;
+    const viewRight = viewLeft + bar.clientWidth;
+    if (left < viewLeft || right > viewRight) {
+      const target = Math.max(0, left - (bar.clientWidth - btn.offsetWidth) / 2);
+      bar.scrollTo({ left: target, behavior: ink || reducedMotion ? 'auto' : 'smooth' });
+    }
+  }, [categories, selectedCat, ink, reducedMotion, tabsRef]);
 
   return (
     <div ref={tabsRef} className="cat-tabs-bar" data-no-home-swipe="true" style={{ opacity: initialOpacity }}>
@@ -479,6 +580,13 @@ export const QuickTextSheet: React.FC<{
   const contentPaneRef = useRef<HTMLDivElement | null>(null);
   const catTabsRef = useRef<HTMLDivElement | null>(null);
   const phraseScrollRef = useRef<HTMLDivElement | null>(null);
+  const pageCapsuleRef = useRef<HTMLDivElement | null>(null);
+  const groupCapsuleRef = useRef<HTMLDivElement | null>(null);
+  const [phraseScrollEl, setPhraseScrollEl] = useState<HTMLDivElement | null>(null);
+  const bindPhraseScrollRef = useCallback((el: HTMLDivElement | null) => {
+    phraseScrollRef.current = el;
+    setPhraseScrollEl((prev) => (prev === el ? prev : el));
+  }, []);
 
   const [sheetInnerWidth, setSheetInnerWidth] = useState(372);
   const lastInnerWidthRef = useRef(372);
@@ -889,6 +997,8 @@ export const QuickTextSheet: React.FC<{
     toggle(leftBtnRef.current);
     toggle(rightBtnRef.current);
     toggle(pillRef.current);
+    toggle(pageCapsuleRef.current);
+    toggle(groupCapsuleRef.current);
     toggle(leftClosedIconRef.current);
     toggle(leftOpenIconRef.current);
     toggle(rightClosedIconRef.current);
@@ -898,6 +1008,166 @@ export const QuickTextSheet: React.FC<{
     } else {
       delete document.documentElement.dataset.kigttsSheetDragging;
     }
+  }, []);
+
+  const quickPageKeys = Boolean(persisted.feedback.quickPageKeys);
+  const [pageEdges, setPageEdges] = useState<{ canBack: boolean; canForward: boolean }>({
+    canBack: false,
+    canForward: false,
+  });
+  const pageAnimRef = useRef<{ raf: number; target: number; axis: 'x' | 'y' } | null>(null);
+
+  const cancelPageAnim = useCallback(() => {
+    if (pageAnimRef.current !== null) {
+      cancelAnimationFrame(pageAnimRef.current.raf);
+      pageAnimRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancelPageAnim, [cancelPageAnim]);
+
+  const syncPageEdges = useCallback(() => {
+    const el = phraseScrollRef.current;
+    if (!el || !quickPageKeys) {
+      setPageEdges((prev) => (prev.canBack || prev.canForward ? { canBack: false, canForward: false } : prev));
+      return;
+    }
+    const canBack = singleRow ? el.scrollLeft > 1 : el.scrollTop > 1;
+    const canForward = singleRow
+      ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+      : el.scrollTop + el.clientHeight < el.scrollHeight - 1;
+    setPageEdges((prev) =>
+      prev.canBack === canBack && prev.canForward === canForward ? prev : { canBack, canForward },
+    );
+  }, [quickPageKeys, singleRow]);
+
+  useEffect(() => {
+    if (!quickPageKeys || !phraseScrollEl) {
+      setPageEdges((prev) => (prev.canBack || prev.canForward ? { canBack: false, canForward: false } : prev));
+      return;
+    }
+    syncPageEdges();
+    const raf = requestAnimationFrame(syncPageEdges);
+    phraseScrollEl.addEventListener('scroll', syncPageEdges, { passive: true });
+    phraseScrollEl.addEventListener('pointerdown', cancelPageAnim, { passive: true });
+    phraseScrollEl.addEventListener('wheel', cancelPageAnim, { passive: true });
+    const ro = new ResizeObserver(syncPageEdges);
+    ro.observe(phraseScrollEl);
+    if (phraseScrollEl.firstElementChild) {
+      ro.observe(phraseScrollEl.firstElementChild);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      cancelPageAnim();
+      phraseScrollEl.removeEventListener('scroll', syncPageEdges);
+      phraseScrollEl.removeEventListener('pointerdown', cancelPageAnim);
+      phraseScrollEl.removeEventListener('wheel', cancelPageAnim);
+      ro.disconnect();
+    };
+  }, [
+    quickPageKeys,
+    phraseScrollEl,
+    syncPageEdges,
+    cancelPageAnim,
+    visiblePhrases.length,
+    gridCols,
+    selectedCat,
+    settledPortraitH,
+    settledLandscapeW,
+  ]);
+
+  // Reset scroll offset to leading edge on group switch so page-up/down bounds stay crisp
+  useEffect(() => {
+    cancelPageAnim();
+    const el = phraseScrollRef.current;
+    if (!el) return;
+    el.scrollLeft = 0;
+    el.scrollTop = 0;
+    syncPageEdges();
+  }, [selectedCat, syncPageEdges, cancelPageAnim]);
+
+  const handleQuickPageStep = useCallback(
+    (step: -1 | 1) => {
+      const el = phraseScrollRef.current;
+      if (!el) return;
+      const firstTile = el.querySelector<HTMLElement>('.phrase-tile');
+      const itemSize = singleRow
+        ? firstTile?.offsetWidth || 164
+        : firstTile?.offsetHeight || ROW_HEIGHT;
+      const viewport = singleRow ? el.clientWidth : el.clientHeight;
+      const distance = quickPageDistance(viewport, itemSize, 4);
+      if (distance <= 0) return;
+      haptic(8);
+
+      const axis: 'x' | 'y' = singleRow ? 'x' : 'y';
+      const maxScroll = Math.max(0, singleRow ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight);
+      const currentPos = singleRow ? el.scrollLeft : el.scrollTop;
+      const basePos =
+        pageAnimRef.current && pageAnimRef.current.axis === axis
+          ? pageAnimRef.current.target
+          : currentPos;
+      const targetPos = Math.max(0, Math.min(maxScroll, basePos + step * distance));
+
+      cancelPageAnim();
+      if (ink || reducedMotion) {
+        if (singleRow) el.scrollLeft = targetPos;
+        else el.scrollTop = targetPos;
+        syncPageEdges();
+        return;
+      }
+
+      const startPos = currentPos;
+      const delta = targetPos - startPos;
+      if (Math.abs(delta) < 0.5) {
+        syncPageEdges();
+        return;
+      }
+      const durationMs = 200;
+      const startTime = performance.now();
+      const tick = (now: number) => {
+        const tNorm = Math.min(1, (now - startTime) / durationMs);
+        // Snappy cubic-out deceleration matching Compose animateScrollBy
+        const eased = 1 - Math.pow(1 - tNorm, 3);
+        const pos = startPos + delta * eased;
+        if (singleRow) el.scrollLeft = pos;
+        else el.scrollTop = pos;
+        if (tNorm < 1) {
+          pageAnimRef.current = { raf: requestAnimationFrame(tick), target: targetPos, axis };
+        } else {
+          pageAnimRef.current = null;
+          syncPageEdges();
+        }
+      };
+      pageAnimRef.current = { raf: requestAnimationFrame(tick), target: targetPos, axis };
+    },
+    [singleRow, haptic, ink, reducedMotion, cancelPageAnim, syncPageEdges],
+  );
+
+  const canPrevGroup = activeCatIdx > 0;
+  const canNextGroup = activeCatIdx >= 0 && activeCatIdx < catOrder.length - 1;
+
+  const handleQuickGroupStep = useCallback(
+    (step: -1 | 1) => {
+      const idx = catOrder.indexOf(selectedCat);
+      if (idx < 0) return;
+      const nextName = catOrder[idx + step];
+      if (!nextName) return;
+      haptic(8);
+      triggerCategorySlide(nextName, step);
+    },
+    [catOrder, selectedCat, haptic, triggerCategorySlide],
+  );
+
+  const computePortraitCapsuleW = useCallback((p: number, innerW: number) => {
+    const side = 48 - 16 * p;
+    const free = Math.max(0, innerW - 2 * side - 24);
+    const handleMin = 88 - 40 * p;
+    return Math.round(Math.max(0, Math.min(72, (free - handleMin) / 2)) * p);
+  }, []);
+
+  const computeLandscapeCapsuleH = useCallback((p: number, chromeH: number) => {
+    const side = 48 - 16 * p;
+    return Math.round(Math.max(0, Math.min(72, (chromeH - 2 * side - 60) / 2)) * p);
   }, []);
 
   // Direct-DOM paint for every morphing element of the bottom/side dock (0 React re-renders per frame!)
@@ -1014,6 +1284,32 @@ export const QuickTextSheet: React.FC<{
         contentPaneRef.current.style.opacity = Math.min(1, p * 1.45).toFixed(3);
       }
 
+      if (pageCapsuleRef.current || groupCapsuleRef.current) {
+        const capOp = Math.min(1, p * 1.4).toFixed(3);
+        if (landscape) {
+          const chromeH = chromeRef.current?.clientHeight || Math.max(240, window.innerHeight - 24);
+          const capH = `${computeLandscapeCapsuleH(p, chromeH)}px`;
+          if (pageCapsuleRef.current) {
+            pageCapsuleRef.current.style.height = capH;
+            pageCapsuleRef.current.style.opacity = capOp;
+          }
+          if (groupCapsuleRef.current) {
+            groupCapsuleRef.current.style.height = capH;
+            groupCapsuleRef.current.style.opacity = capOp;
+          }
+        } else {
+          const capW = `${computePortraitCapsuleW(p, lastInnerWidthRef.current)}px`;
+          if (pageCapsuleRef.current) {
+            pageCapsuleRef.current.style.width = capW;
+            pageCapsuleRef.current.style.opacity = capOp;
+          }
+          if (groupCapsuleRef.current) {
+            groupCapsuleRef.current.style.width = capW;
+            groupCapsuleRef.current.style.opacity = capOp;
+          }
+        }
+      }
+
       if (catTabsRef.current) {
         const catOp = landscape
           ? Math.min(1, Math.max(0, (extent - 136) / Math.max(1, landscapeGeo.widthFor(1) - 136)))
@@ -1021,7 +1317,7 @@ export const QuickTextSheet: React.FC<{
         catTabsRef.current.style.opacity = catOp.toFixed(3);
       }
     },
-    [landscape, landscapeGeo, open, ink],
+    [landscape, landscapeGeo, open, ink, computeLandscapeCapsuleH, computePortraitCapsuleW],
   );
 
   // Sync DOM immediately whenever settled props or layout orientation change (and not mid-drag)
@@ -1374,7 +1670,7 @@ export const QuickTextSheet: React.FC<{
             cornerOuter={cornerOuter}
             cornerInner={cornerInner}
             hiddenKey={quickReorder.overlay?.key ?? null}
-            scrollRef={phraseScrollRef}
+            scrollRef={bindPhraseScrollRef}
             registerItem={quickReorder.registerItem}
             onStartReorder={handleStartReorder}
             onTileClick={handleTileClick}
@@ -1388,6 +1684,7 @@ export const QuickTextSheet: React.FC<{
         categories={persisted.categories}
         selectedCat={selectedCat}
         ink={ink}
+        reducedMotion={reducedMotion}
         initialOpacity={settledCatOpacity}
         hiddenKey={catReorder.overlay?.key ?? null}
         tabsRef={catTabsRef}
@@ -1618,6 +1915,11 @@ export const QuickTextSheet: React.FC<{
 
   const sideBtnSize = Math.round(48 - 16 * settledProgress);
   const chromeHeight = Math.round(64 - 16 * settledProgress);
+  const showPageCapsules = quickPageKeys && (open || dragRevealContent);
+  const pageUpLabel = t('quick.page_up', undefined, '上一页');
+  const pageDownLabel = t('quick.page_down', undefined, '下一页');
+  const prevGroupLabel = t('quick.prev_group', undefined, '上一组');
+  const nextGroupLabel = t('quick.next_group', undefined, '下一组');
 
   // LANDSCAPE RIGHT SIDE PANEL (LandscapeQuickPanel.kt + LandscapePanelGeometry.kt)
   if (landscape) {
@@ -1625,6 +1927,10 @@ export const QuickTextSheet: React.FC<{
     const pillW = Math.max(2, Math.round(48 - 44 * settledProgress));
     const pillH = Math.round(160 * (1 - settledProgress) + 76 * settledProgress);
     const pillRadius = Math.max(0, Math.round(24 - 22 * settledProgress));
+    const landCapH = computeLandscapeCapsuleH(
+      settledProgress,
+      chromeRef.current?.clientHeight || Math.max(240, window.innerHeight - 24),
+    );
 
     return (
       <>
@@ -1661,6 +1967,21 @@ export const QuickTextSheet: React.FC<{
             >
               {renderBlendedIcon('photo_camera', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
             </button>
+
+            {showPageCapsules && landCapH > 0 && (
+              <QuickPageCapsule
+                capsuleRef={pageCapsuleRef}
+                groups={false}
+                vertical
+                ink={ink}
+                canBack={pageEdges.canBack}
+                canForward={pageEdges.canForward}
+                backLabel={pageUpLabel}
+                forwardLabel={pageDownLabel}
+                onStep={handleQuickPageStep}
+                style={{ width: 32, height: landCapH, opacity: Math.min(1, settledProgress * 1.4) }}
+              />
+            )}
 
             <div
               className="quick-drag-zone"
@@ -1858,6 +2179,21 @@ export const QuickTextSheet: React.FC<{
               </div>
             </div>
 
+            {showPageCapsules && landCapH > 0 && (
+              <QuickPageCapsule
+                capsuleRef={groupCapsuleRef}
+                groups
+                vertical
+                ink={ink}
+                canBack={canPrevGroup}
+                canForward={canNextGroup}
+                backLabel={prevGroupLabel}
+                forwardLabel={nextGroupLabel}
+                onStep={handleQuickGroupStep}
+                style={{ width: 32, height: landCapH, opacity: Math.min(1, settledProgress * 1.4) }}
+              />
+            )}
+
             <button
               ref={rightBtnRef}
               type="button"
@@ -1885,6 +2221,7 @@ export const QuickTextSheet: React.FC<{
   // PORTRAIT BOTTOM SHEET (HomePanels.kt + HomeSheetMotion.kt + PortraitPanelGeometry.kt + SheetChrome.kt)
   const pillHeight = Math.round(48 - 43 * settledProgress);
   const pillRadius = Math.round(24 - 21.5 * settledProgress);
+  const portCapW = computePortraitCapsuleW(settledProgress, sheetInnerWidth);
 
   return (
     <>
@@ -1921,6 +2258,21 @@ export const QuickTextSheet: React.FC<{
           >
             {renderBlendedIcon('draw', 'edit', leftClosedIconRef, leftOpenIconRef, 22, 18)}
           </button>
+
+          {showPageCapsules && portCapW > 0 && (
+            <QuickPageCapsule
+              capsuleRef={pageCapsuleRef}
+              groups={false}
+              vertical={false}
+              ink={ink}
+              canBack={pageEdges.canBack}
+              canForward={pageEdges.canForward}
+              backLabel={pageUpLabel}
+              forwardLabel={pageDownLabel}
+              onStep={handleQuickPageStep}
+              style={{ width: portCapW, height: 32, opacity: Math.min(1, settledProgress * 1.4) }}
+            />
+          )}
 
           {/* Center morphing primary pill / stepped drag handle */}
           <div
@@ -2124,6 +2476,21 @@ export const QuickTextSheet: React.FC<{
               </div>
             </div>
           </div>
+
+          {showPageCapsules && portCapW > 0 && (
+            <QuickPageCapsule
+              capsuleRef={groupCapsuleRef}
+              groups
+              vertical={false}
+              ink={ink}
+              canBack={canPrevGroup}
+              canForward={canNextGroup}
+              backLabel={prevGroupLabel}
+              forwardLabel={nextGroupLabel}
+              onStep={handleQuickGroupStep}
+              style={{ width: portCapW, height: 32, opacity: Math.min(1, settledProgress * 1.4) }}
+            />
+          )}
 
           <button
             ref={rightBtnRef}

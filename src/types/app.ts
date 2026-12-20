@@ -115,6 +115,8 @@ export interface FeedbackSettings {
   hapticsEnabled: boolean;
   edgeSwipeBack: boolean;
   mediaQuickTextCollapse: 'KEEP' | 'PEEK' | 'COLLAPSE';
+  quickPageKeys: boolean;
+  skipQuickPageKeysPrompt: boolean;
 }
 
 export type PenType = 'NORMAL' | 'MARKER' | 'FOUNTAIN' | 'DASHED';

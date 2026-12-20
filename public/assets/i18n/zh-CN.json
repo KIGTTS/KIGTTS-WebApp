@@ -1758,5 +1758,13 @@
   "camera.palette.white": "白色",
   "camera.palette.black": "黑色",
   "camera.palette.custom": "自定义",
-  "camera.watermark_custom_color": "自定义边框颜色"
+  "camera.watermark_custom_color": "自定义边框颜色",
+  "feedback.page_keys": "快捷文本翻页键",
+  "feedback.page_keys.hint": "上下翻页，左右切换分组",
+  "feedback.page_keys.prompt": "开启快捷文本翻页键？",
+  "feedback.page_keys.explain": "墨水屏上点按比滑动更清晰。用上下键翻页，左右键切换分组。稍后也可以在「操作反馈」里调整",
+  "quick.page_up": "上一页",
+  "quick.page_down": "下一页",
+  "quick.prev_group": "上一组",
+  "quick.next_group": "下一组"
 }

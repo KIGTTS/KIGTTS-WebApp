@@ -1758,5 +1758,13 @@
   "camera.palette.white": "白色",
   "camera.palette.black": "黑色",
   "camera.palette.custom": "自訂",
-  "camera.watermark_custom_color": "自訂邊框顏色"
+  "camera.watermark_custom_color": "自訂邊框顏色",
+  "feedback.page_keys": "快速文字翻頁鍵",
+  "feedback.page_keys.hint": "上下翻頁，左右切換群組",
+  "feedback.page_keys.prompt": "開啟快速文字翻頁鍵？",
+  "feedback.page_keys.explain": "在電子紙螢幕上，點按比滑動更清楚。用上下鍵翻頁，左右鍵切換群組。之後也能在「操作回饋」裡調整",
+  "quick.page_up": "上一頁",
+  "quick.page_down": "下一頁",
+  "quick.prev_group": "上一個群組",
+  "quick.next_group": "下一個群組"
 }
